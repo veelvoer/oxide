@@ -206,7 +206,7 @@ impl App {
             toast: None,
             pal: None,
             last_theme: Instant::now() - Duration::from_secs(10),
-            gyro: Gyro::new(GyroCfg { point: true, speed: 1.0, invert_x: false, invert_y: false, pinch: true, pinch_count: false, pinch_level: 7.0, right_wrist: false, send: false }),
+            gyro: Gyro::new(GyroCfg { point: true, speed: 1.0, invert_x: false, invert_y: false, pinch: true, pinch_count: false, pinch_level: 7.0, right_wrist: false, arc: 65.0, send: false }),
             gyro_live: true,
             test_pinches: 0,
             meter: 0.0,

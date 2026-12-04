@@ -44,6 +44,9 @@ pub enum Request {
     WhatsNewSeen,
     /// Emergency: drop a screen lock whose locker is gone (also `oxide-ctl unlock` from another TTY).
     ForceUnlock,
+    /// Count as user activity (resets the idle timers): a phone unlocking the PC is not a key press, and without this the idle
+    /// lock fires again a few seconds later.
+    Activity,
 }
 
 /// Synthetic input, in global logical coordinates for the pointer.

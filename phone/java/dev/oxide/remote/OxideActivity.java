@@ -352,6 +352,31 @@ public class OxideActivity extends NativeActivity {
         if (code == 77) applyBridge();
     }
 
+    // ------------------------------------------------------------------ clipboard (sync with the PCs)
+
+    /** The text on the clipboard ("" when empty, or when Android does not let a background app look). */
+    public String clipboardText() {
+        try {
+            android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            android.content.ClipData d = cm == null ? null : cm.getPrimaryClip();
+            if (d == null || d.getItemCount() == 0) return "";
+            CharSequence t = d.getItemAt(0).coerceToText(this);
+            return t == null ? "" : t.toString();
+        } catch (Throwable e) {
+            return "";
+        }
+    }
+
+    public void setClipboardText(String text) {
+        runOnUiThread(() -> {
+            try {
+                android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("Oxide", text));
+            } catch (Throwable ignored) {
+            }
+        });
+    }
+
     // ------------------------------------------------------------------ identity check (unlock the PC)
 
     private volatile int authState = 0; // 0 idle, 1 asking, 2 passed, 3 failed or cancelled

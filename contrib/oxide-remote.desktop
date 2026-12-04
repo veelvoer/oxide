@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Oxide Remote
+GenericName=Remote PC
+Comment=See and control your other PCs
+Exec=oxide-remote-desktop
+Icon=oxide-settings
+Terminal=false
+Categories=Network;RemoteAccess;
+Keywords=remote;pc;screen;vnc;rdp;connect;
+StartupWMClass=oxide-remote

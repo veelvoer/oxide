@@ -177,6 +177,33 @@ fn session(mut c: TcpStream, sh: Shared, phone_id: String, nonce: String) -> std
     let mut screen_output: Option<String> = None;
     let mut watching = false;
     let mut assistant = crate::assistant::Assistant::default();
+    // clipboard sync: while it is on (Settings > Phone) a change of this PC's clipboard goes to the phone; what the phone sent
+    // is remembered, so it does not come straight back
+    let clip_last = Arc::new(Mutex::new(actions::clipboard()));
+    let clip_stop = Arc::new(AtomicBool::new(false));
+    {
+        let (last, stop, sender) = (clip_last.clone(), clip_stop.clone(), sender.clone());
+        std::thread::spawn(move || {
+            while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                std::thread::sleep(Duration::from_millis(1000));
+                if !oxide_config::Config::load().map(|c| c.remote.clipboard_sync).unwrap_or(false) {
+                    continue;
+                }
+                let t = actions::clipboard();
+                let changed = {
+                    let mut l = last.lock().unwrap();
+                    let c = !t.is_empty() && t.len() < 1_000_000 && *l != t;
+                    if c {
+                        *l = t.clone();
+                    }
+                    c
+                };
+                if changed && sender.lock().unwrap().json(&ToPhone::Clipboard { text: t, auto: true }).is_err() {
+                    break;
+                }
+            }
+        });
+    }
     let result = (|| -> std::io::Result<()> {
         loop {
             let sealed = read_frame(&mut c)?;
@@ -254,8 +281,13 @@ fn session(mut c: TcpStream, sh: Shared, phone_id: String, nonce: String) -> std
                 }
                 ToPc::Key { name, mods } => done(actions::input(InputCmd::Key { name, mods }))?,
                 ToPc::Text { text } => done(actions::input(InputCmd::Type { text }))?,
-                ToPc::Action { name, arg } => done(actions::action(&name, arg.as_deref()))?,
-                ToPc::ClipboardGet => reply(ToPhone::Clipboard { text: actions::clipboard() })?,
+                ToPc::Action { name, arg } => {
+                    if name == "clipboard_set" {
+                        *clip_last.lock().unwrap() = arg.clone().unwrap_or_default();
+                    }
+                    done(actions::action(&name, arg.as_deref()))?
+                }
+                ToPc::ClipboardGet => reply(ToPhone::Clipboard { text: actions::clipboard(), auto: false })?,
                 ToPc::Ask { text } => {
                     if let Err(e) = assistant.send(&sender, serde_json::json!({"type": "user", "text": text})) {
                         done(Err(e))?
@@ -274,6 +306,7 @@ fn session(mut c: TcpStream, sh: Shared, phone_id: String, nonce: String) -> std
         }
     })();
     streaming.store(false, Ordering::SeqCst);
+    clip_stop.store(true, Ordering::Relaxed);
     assistant.stop();
     if watching {
         sh.sampler.watchers.fetch_sub(1, Ordering::Relaxed);

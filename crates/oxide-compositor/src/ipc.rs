@@ -144,7 +144,12 @@ impl Oxide {
             }
             Request::GetState => Response::State { state: self.state_info() },
             Request::Subscribe | Request::SubscribeShell => Response::Ok,
-            Request::Input { input } => match self.inject(input) {
+            Request::Input { input } => match {
+                // a phone or watch steering the PC is activity too
+                self.idle_notifier_state.notify_activity(&self.seat);
+                self.last_input = std::time::Instant::now();
+                self.inject(input)
+            } {
                 Ok(()) => Response::Ok,
                 Err(message) => Response::Error { message },
             },
@@ -157,6 +162,11 @@ impl Oxide {
                 let _ = std::fs::create_dir_all(&dir);
                 self.recorder = Some((dir, frames, 0));
                 self.dirty = true;
+                Response::Ok
+            }
+            Request::Activity => {
+                self.idle_notifier_state.notify_activity(&self.seat);
+                self.last_input = std::time::Instant::now();
                 Response::Ok
             }
             Request::ForceUnlock => {

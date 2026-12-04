@@ -99,8 +99,16 @@ pub fn page(app: &mut App, ui: &mut Ui) {
             st.last = None;
         }
         if app.cfg.remote.enabled {
+            toggle_row(ui, "Share the clipboard", "Text you copy here also lands on the clipboard of your connected phones and PCs, and the other way round. Off by default: it can carry passwords.", true, &mut app.cfg.remote.clipboard_sync);
             toggle_row(ui, "Let my phone unlock this PC", "A button in the app. The phone asks for your fingerprint, face, PIN or pattern first.", true, &mut app.cfg.remote.phone_unlock);
         }
+    });
+    card(ui, "Other PCs", |ui| {
+        row_full(ui, None, "Connect to another PC", "See its screen, control it and share the clipboard. On that PC switch on \"Let my phone connect\" and press \"Show code\" here, then pair in Oxide Remote like a phone.", "", true, |ui| {
+            if primary_button(ui, "Open Oxide Remote").clicked() {
+                let _ = std::process::Command::new("oxide-remote-desktop").stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn();
+            }
+        });
     });
     if !app.cfg.remote.enabled {
         crate::pages::note(ui, "Get the Oxide Remote app on your phone (phone/ in the Oxide source, see docs/PHONE.md), then switch this on.");
