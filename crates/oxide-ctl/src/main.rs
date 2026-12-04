@@ -215,6 +215,7 @@ fn main() {
         ["restart-shell"] => Request::RestartShell,
         ["quit"] => Request::Dispatch { action: Action::Quit },
         ["unlock"] => Request::ForceUnlock,
+        ["activity"] => Request::Activity,
         ["record", dir, n] => Request::Record { dir: dir.to_string(), frames: n.parse().unwrap_or(60) },
         ["workspace", n] => Request::Dispatch { action: Action::Workspace(n.parse().unwrap_or_else(|_| usage())) },
         ["exec", rest @ ..] if !rest.is_empty() => Request::Dispatch { action: Action::Exec(rest.join(" ")) },

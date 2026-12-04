@@ -42,6 +42,8 @@ pub struct Store {
     pub theme: String,
     /// keep wireless debugging on, so the PCs can show this phone's screen
     pub show_on_pc: bool,
+    /// keep the clipboard the same on this phone and the connected PCs
+    pub clipboard_sync: bool,
     #[serde(skip)]
     pub dir: PathBuf,
 }

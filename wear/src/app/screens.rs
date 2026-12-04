@@ -391,6 +391,21 @@ impl App {
             let point = self.set.gyro_mode == "point";
             cells.push(Cell::Choice { options: vec!["Move".into(), "Point".into()], selected: usize::from(point) });
             acts.push(Act::Option("gyro_mode", 0));
+            if !point {
+                // the turn of the wrist that crosses the whole screen: measured, so that the pointer fits this hand
+                let cal = self.gyro.shared.cal_on.load(std::sync::atomic::Ordering::Relaxed);
+                let seen = self.gyro.shared.cal_range.load(std::sync::atomic::Ordering::Relaxed) as f32 / 1000.0;
+                cells.push(Cell::Row {
+                    icon: ic::MOUSE,
+                    title: if cal { "Done".into() } else { "Calibrate".into() },
+                    sub: if cal { format!("Turn left edge to right edge: {:.0}°", seen.to_degrees()) } else { format!("{:.0}° of turn = the screen", self.set.flat_arc) },
+                    caret: false,
+                });
+                acts.push(Act::Run("calibrate"));
+                if cal {
+                    ui.ctx().request_repaint_after(Duration::from_millis(60));
+                }
+            }
             cells.push(Cell::Note(
                 if point { "Point at the screen with your index finger and thumb, then move your hand: the pointer follows. Pinch to click. Lower your arm to pause." } else { "Like a mouse: turn your wrist and the pointer moves; rest your arm to stop. Pinch to click." }.into(),
             ));
@@ -515,6 +530,23 @@ impl App {
         match what {
             "check" => self.check_update(),
             "battery" => motion::request_battery_exempt(),
+            "calibrate" => {
+                use std::sync::atomic::Ordering;
+                let sh = &self.gyro.shared;
+                if sh.cal_on.load(Ordering::Relaxed) {
+                    let deg = (sh.cal_range.load(Ordering::Relaxed) as f32 / 1000.0).to_degrees();
+                    // a turn of less than 10 degrees was not a calibration
+                    if deg >= 10.0 {
+                        self.set.flat_arc = deg.clamp(15.0, 140.0);
+                        self.set.save();
+                    }
+                    sh.cal_on.store(false, Ordering::Relaxed);
+                } else {
+                    sh.cal_range.store(0, Ordering::Relaxed);
+                    sh.cal_on.store(true, Ordering::Relaxed);
+                }
+                platform::haptic(0);
+            }
             "install" => {
                 if let Some((_, url)) = self.update.latest.clone() {
                     platform::install_update(&url);
@@ -724,6 +756,7 @@ impl App {
             pinch_count: self.set.pinch_count,
             pinch_level: self.set.pinch_level,
             right_wrist: self.set.right_wrist,
+            arc: self.set.flat_arc,
             send,
         }
     }

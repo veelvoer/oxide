@@ -118,3 +118,10 @@ PC from the list (or type its address), type the code. That's it; the PC appears
 ## Command line
 
 `oxide-remoted pair | status | forget <id> | rename <name> | cancel`.
+
+
+## Unlocking, clipboard, other PCs
+
+* **Unlock from the phone:** Settings > Phone > "Let my phone unlock this PC" (off by default). The app's PC tab has an Unlock tile; the phone asks for its fingerprint, face, PIN or pattern first and only then tells the PC.
+* **Clipboard sync:** Settings > Phone > "Share the clipboard" on the PC, and "Share the clipboard with my PCs" in the app. Text only; it goes through the encrypted link. The phone can only read its clipboard while the app is open (an Android rule).
+* **PC to PC:** `oxide-remote-desktop` is the same app in a window. On the PC you want to reach switch on "Let my phone connect" and press "Show code"; in Oxide Remote on the other PC pair with that code, like a phone. Then connect to see its screen, control it and use the quick actions. Both PCs run Oxide (or the Windows host).

@@ -141,6 +141,9 @@ pub struct App {
     last_platform: Instant,
     /// waiting for the phone's fingerprint/PIN before the PC is unlocked
     unlocking: bool,
+    /// the clipboard text last sent to or taken from the PC (sync)
+    last_clip: String,
+    last_clip_check: Instant,
     last_theme: Instant,
     pal: Pal,
     full: Option<Full>,
@@ -229,6 +232,8 @@ impl App {
             insets: [0.0; 5],
             last_platform: Instant::now() - Duration::from_secs(10),
             unlocking: false,
+            last_clip: String::new(),
+            last_clip_check: Instant::now(),
             last_theme: Instant::now() - Duration::from_secs(10),
             pal: Pal::oxide(true),
             full: None,
@@ -273,6 +278,15 @@ impl App {
     }
 
     fn refresh_platform(&mut self) {
+        // clipboard sync, phone to PC: Android lets only the app in front read the clipboard, so this runs while it is open
+        if self.store.clipboard_sync && self.live.as_ref().is_some_and(|l| l.connected.is_some()) && self.last_clip_check.elapsed() > Duration::from_millis(1200) {
+            self.last_clip_check = Instant::now();
+            let t = platform::clipboard();
+            if !t.is_empty() && t.len() < 1_000_000 && t != self.last_clip {
+                self.last_clip = t.clone();
+                self.send(ToPc::Action { name: "clipboard_set".into(), arg: Some(t) });
+            }
+        }
         if self.unlocking {
             match platform::auth_result() {
                 2 => {
@@ -652,7 +666,14 @@ impl App {
                         self.toast = Some((if message.is_empty() { "Done".into() } else { message }, Instant::now()));
                     }
                 }
-                Event::Msg(ToPhone::Clipboard { text }) => {
+                Event::Msg(ToPhone::Clipboard { text, auto: true }) => {
+                    // clipboard sync: the PC's clipboard changed
+                    if self.store.clipboard_sync && !text.is_empty() {
+                        self.last_clip = text.clone();
+                        platform::set_clipboard(&text);
+                    }
+                }
+                Event::Msg(ToPhone::Clipboard { text, .. }) => {
                     l.clipboard = text;
                     self.toast = Some(("Got the PC's clipboard".into(), Instant::now()));
                 }
@@ -1149,6 +1170,17 @@ impl App {
                     if !platform::set_show_on_pc(on) {
                         self.toast = Some(("Could not switch wireless debugging".into(), Instant::now()));
                     }
+                }
+            });
+            ui::section(ui, "Clipboard");
+            ui::card(ui, |ui| {
+                ui.label(RichText::new("Share the clipboard with my PCs").font(medium(16.0)).color(p.text));
+                ui.add(egui::Label::new(RichText::new("Text you copy here lands on the PC's clipboard and the other way round. It works while this app is open and a PC is connected. Switch it on on the PC too (Settings > Phone).").size(13.0).color(p.muted)));
+                ui.add_space(8.0);
+                let mut sel = usize::from(self.store.clipboard_sync);
+                if ui::segmented(ui, &[(ic::CLOSE, "Off"), (ic::CLIPBOARD, "On")], &mut sel) {
+                    self.store.clipboard_sync = sel == 1;
+                    self.store.save();
                 }
             });
             ui::section(ui, "My watch");

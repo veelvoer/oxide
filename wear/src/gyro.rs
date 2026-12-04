@@ -33,6 +33,8 @@ pub struct GyroCfg {
     pub pinch_count: bool,
     pub pinch_level: f32,
     pub right_wrist: bool,
+    /// move mode: how many degrees of wrist turn cross the whole screen width (calibrated)
+    pub arc: f32,
     /// send to the PC (off while only the settings' pinch test runs)
     pub send: bool,
 }
@@ -49,6 +51,9 @@ pub struct Shared {
     /// the strongest tap since the last look and what a tap has to reach, in thousandths of m/s2 (the sensitivity meter)
     pub jerk_peak: AtomicU32,
     pub jerk_threshold: AtomicU32,
+    /// calibrating the move mode: on, and the widest turn of the wrist so far, in thousandths of a radian
+    pub cal_on: AtomicBool,
+    pub cal_range: AtomicU32,
 }
 
 pub struct Gyro {
@@ -146,8 +151,10 @@ impl Gyro {
             let mut yaw_u = 0.0f32;
             let mut last_raw_yaw: Option<f32> = None;
             let mut last_f: Option<(f32, f32, Instant)> = None;
-            // mouse mode: the smoothed movement
-            let mut smooth_mv = (0.0f32, 0.0f32);
+            // mouse mode: the movement not yet sent (a mouse reports whole steps; the rest waits), and the calibration
+            let mut mouse = Mouse::default();
+            let (mut cal_yaw, mut cal_min, mut cal_max) = (0.0f32, 0.0f32, 0.0f32);
+            let mut last_move = Instant::now();
             // the last 400 ms of where the pointer was (pointing) and of the moves made (mouse mode), to take a pinch back
             let mut hist: VecDeque<(Instant, (f32, f32))> = VecDeque::new();
             let mut moves: VecDeque<(Instant, (f32, f32))> = VecDeque::new();
@@ -289,23 +296,23 @@ impl Gyro {
                         send(ToPc::PointerTo { x: out.0 as f64, y: out.1 as f64 });
                     }
                 } else {
+                    if shared.cal_on.load(Ordering::Relaxed) {
+                        // calibrating: how far the wrist turns from one edge of the screen to the other
+                        cal_yaw += m.yaw;
+                        cal_min = cal_min.min(cal_yaw);
+                        cal_max = cal_max.max(cal_yaw);
+                        shared.cal_range.store(((cal_max - cal_min).abs() * 1000.0) as u32, Ordering::Relaxed);
+                        continue;
+                    }
+                    cal_yaw = 0.0;
+                    (cal_min, cal_max) = (0.0, 0.0);
                     if hold {
                         continue;
                     }
-                    const K: f32 = 1700.0;
-                    let (mut dx, mut dy) = (-m.yaw * K * c.speed, -m.pitch * K * c.speed);
-                    if c.invert_x {
-                        dx = -dx;
-                    }
-                    if c.invert_y {
-                        dy = -dy;
-                    }
-                    // a little smoothing, and a gain that grows with the speed: slow = precise, fast = far
-                    smooth_mv = (smooth_mv.0 + (dx - smooth_mv.0) * 0.45, smooth_mv.1 + (dy - smooth_mv.1) * 0.45);
-                    let speed = (smooth_mv.0.hypot(smooth_mv.1)) * 120.0;
-                    let g = 0.6 + 0.9 * crate::round::smooth(speed / 900.0);
-                    let (dx, dy) = (smooth_mv.0 * g, smooth_mv.1 * g);
-                    if dx.abs() > 0.08 || dy.abs() > 0.08 {
+                    let dt = now.saturating_duration_since(last_move).as_secs_f32().clamp(0.002, 0.05);
+                    last_move = now;
+                    let (dx, dy) = mouse.step((-m.yaw, -m.pitch), dt, &c);
+                    if dx != 0.0 || dy != 0.0 {
                         moves.push_back((now, (dx, dy)));
                         while moves.front().is_some_and(|(t, _)| now.duration_since(*t) > Duration::from_millis(400)) {
                             moves.pop_front();
@@ -324,6 +331,58 @@ impl Gyro {
             motion::enable(false, false, 1.0, false, 1.0);
             motion::keep_alive(false);
         }
+    }
+}
+
+/// The move mode: the wrist's turn as a mouse's movement. Slow is exactly as far as it is turned (precise), fast goes further
+/// (like pointer acceleration), the tiniest turns (a pulse, a tremor) do not count, and what is too small to be a whole pixel
+/// is kept until it adds up to one, so slow movement is not lost.
+#[derive(Default)]
+pub struct Mouse {
+    smooth: (f32, f32),
+    rest: (f32, f32),
+}
+
+/// Pixels the pointer goes per radian of turn: `arc` degrees cross a 1920 px wide screen.
+pub fn counts_per_rad(arc: f32, speed: f32) -> f32 {
+    1920.0 / deg(arc.clamp(15.0, 140.0)) * speed
+}
+
+/// The pointer's gain at `v` pixels a second: 1 up to 150 px/s, then up to 2.4 (a smooth ramp, capped).
+pub fn mouse_gain(v: f32) -> f32 {
+    1.0 + 1.4 * crate::round::smooth((v - 150.0) / 1350.0)
+}
+
+impl Mouse {
+    /// `turn`: radians turned since the last step (right, down); `dt` seconds. Returns whole pixels (dx, dy).
+    pub fn step(&mut self, turn: (f32, f32), dt: f32, c: &GyroCfg) -> (f32, f32) {
+        // under about half a degree a second counts for nothing, above it the rest counts in full
+        let dead = |r: f32| {
+            let rate = r / dt;
+            if rate.abs() < 0.01 {
+                0.0
+            } else {
+                r
+            }
+        };
+        let k = counts_per_rad(c.arc, c.speed);
+        let (mut dx, mut dy) = (dead(turn.0) * k, dead(turn.1) * k);
+        if c.invert_x {
+            dx = -dx;
+        }
+        if c.invert_y {
+            dy = -dy;
+        }
+        // a touch of smoothing (a 100 Hz sensor is steppy), then the gain of the speed
+        self.smooth = (self.smooth.0 + (dx - self.smooth.0) * 0.6, self.smooth.1 + (dy - self.smooth.1) * 0.6);
+        let v = self.smooth.0.hypot(self.smooth.1) / dt;
+        let g = mouse_gain(v);
+        self.rest.0 += self.smooth.0 * g;
+        self.rest.1 += self.smooth.1 * g;
+        let out = (self.rest.0.trunc(), self.rest.1.trunc());
+        self.rest.0 -= out.0;
+        self.rest.1 -= out.1;
+        out
     }
 }
 
@@ -360,7 +419,7 @@ mod tests {
     use super::*;
 
     fn cfg() -> GyroCfg {
-        GyroCfg { point: true, speed: 1.0, invert_x: false, invert_y: false, pinch: true, pinch_count: false, pinch_level: 7.0, right_wrist: false, send: true }
+        GyroCfg { point: true, speed: 1.0, invert_x: false, invert_y: false, pinch: true, pinch_count: false, pinch_level: 7.0, right_wrist: false, arc: 65.0, send: true }
     }
 
     #[test]
@@ -394,6 +453,52 @@ mod tests {
         assert!(y < 0.5);
         let (x, _) = point_step((0.95, 0.5), (0.0, 0.0), (deg(60.0), 0.0), 0.5, &cfg());
         assert_eq!(x, 1.0);
+    }
+
+    fn mouse_cfg() -> GyroCfg {
+        GyroCfg { arc: 65.0, ..cfg() }
+    }
+
+    #[test]
+    fn move_mode_a_turn_of_the_calibrated_arc_crosses_the_screen() {
+        let c = GyroCfg { arc: 60.0, speed: 1.0, ..mouse_cfg() };
+        let mut m = Mouse::default();
+        // 60 degrees over twenty seconds (slow, so without the speed's extra gain): 1920 px
+        let mut x = 0.0;
+        for _ in 0..2500 {
+            x += m.step((deg(60.0) / 2500.0, 0.0), 0.008, &c).0;
+        }
+        assert!((x - 1920.0).abs() < 40.0, "{x}");
+    }
+
+    #[test]
+    fn move_mode_rest_and_tremor_do_not_creep() {
+        let mut m = Mouse::default();
+        let mut sum = 0.0;
+        for _ in 0..500 {
+            sum += m.step((0.0, 0.0), 0.008, &mouse_cfg()).0.abs();
+            // 0.4 degrees a second: a tremor
+            sum += m.step((deg(0.4) * 0.008, 0.0), 0.008, &mouse_cfg()).0.abs();
+        }
+        assert_eq!(sum, 0.0);
+    }
+
+    #[test]
+    fn move_mode_slow_movement_adds_up_instead_of_getting_lost() {
+        let mut m = Mouse::default();
+        let mut x = 0.0;
+        // 0.5 px a step is far under a pixel, but 100 steps are 50
+        let turn = 0.5 / counts_per_rad(65.0, 1.0);
+        for _ in 0..100 {
+            x += m.step((turn, 0.0), 0.02, &mouse_cfg()).0;
+        }
+        assert!((x - 50.0).abs() <= 4.0, "{x}");
+    }
+
+    #[test]
+    fn move_mode_fast_goes_further_than_slow() {
+        assert_eq!(mouse_gain(100.0), 1.0);
+        assert!(mouse_gain(1500.0) > 2.3);
     }
 
     #[test]

@@ -2,6 +2,10 @@
 
 ## 0.2.0 (unreleased)
 
+* Fixed: unlocking the PC from the phone could unlock and lock again a few seconds later: the idle timer did not know about the unlock and locked at once. An unlock (and anything a phone or watch does to the PC) now counts as activity; the unlock is also tried twice.
+* Watch, move mode (the wrist as a mouse): works like a real mouse. Slow movement is exact and fast goes further (pointer acceleration), what is too small for a whole pixel is kept until it adds up (nothing is lost), tremor and a resting hand do not move it, and the gyro's rest value is learned and taken off by itself. New Calibrate: turn your wrist from the left to the right edge of the screen, tap Done, and that turn is exactly the screen's width.
+* Clipboard sync (off by default): Settings > Phone > "Share the clipboard" on the PC and the same switch in the phone app keep the clipboard text the same on the PC and the phone (the phone while its app is open).
+* PCs connect to PCs: Oxide Remote also runs as a window on a PC (`oxide-remote-desktop`, in the launcher as "Oxide Remote", and Settings > Phone > Other PCs). Pair it with another PC like a phone, then see its screen, control it, use its quick actions and share the clipboard.
 * Updates: half a minute after login Oxide looks for a new version and, when there is one, shows a card with an Update button (and Later). Automatic installing is now off by default (Settings > Config > Updates switches it on). Builds with local changes are not offered an update.
 * Fixed (Unity and other X11 programs): the pointer no longer vanishes over their dropdowns (the X11 default cursor was empty); floating X11 windows can resize themselves, so windows that open small and grow (Unity's editor windows) show their content.
 * Phone app: the quick actions are a fixed grid of four in three groups (Windows, Media, PC): nothing scrolls sideways or is cut off, Unlock is the accent tile.

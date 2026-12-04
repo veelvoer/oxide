@@ -153,6 +153,18 @@ mod imp {
         void_str("installUpdate", url)
     }
 
+    pub fn clipboard() -> String {
+        call(|env, a| {
+            let o = env.call_method(a, "clipboardText", "()Ljava/lang/String;", &[])?.l()?;
+            string(env, o)
+        })
+        .unwrap_or_default()
+    }
+
+    pub fn set_clipboard(text: &str) {
+        void_str("setClipboardText", text)
+    }
+
     /// Ask for this phone's fingerprint, face, PIN or pattern; poll `auth_result`.
     pub fn authenticate(title: &str, text: &str) {
         call(|env, a| {
@@ -197,8 +209,9 @@ mod imp {
             })
             .unwrap_or([0; 5])
     }
+    /// On a PC the name other PCs show for this one is its hostname.
     pub fn device_name() -> Option<String> {
-        None
+        std::fs::read_to_string("/etc/hostname").ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
     }
     pub fn can_show_on_pc() -> bool {
         false
@@ -231,6 +244,26 @@ mod imp {
     }
     pub fn install_update(url: &str) {
         open_url(url)
+    }
+    // on a PC (Oxide Remote as a window, to connect to other PCs) the clipboard is the Wayland or X11 one
+    pub fn clipboard() -> String {
+        let run = |cmd: &str, args: &[&str]| std::process::Command::new(cmd).args(args).stderr(std::process::Stdio::null()).output().ok().filter(|o| o.status.success());
+        run("wl-paste", &["-n", "-t", "text"])
+            .or_else(|| run("xclip", &["-selection", "clipboard", "-o"]))
+            .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
+            .unwrap_or_default()
+    }
+    pub fn set_clipboard(text: &str) {
+        use std::io::Write;
+        for (cmd, args) in [("wl-copy", vec![]), ("xclip", vec!["-selection", "clipboard"])] {
+            if let Ok(mut c) = std::process::Command::new(cmd).args(&args).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn() {
+                if let Some(mut s) = c.stdin.take() {
+                    let _ = s.write_all(text.as_bytes());
+                }
+                // wl-copy and xclip stay running to serve the clipboard: leave them
+                return;
+            }
+        }
     }
     // the desktop test build has no biometrics: it passes at once
     pub fn authenticate(_: &str, _: &str) {}

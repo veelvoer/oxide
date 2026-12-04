@@ -44,7 +44,15 @@ pub fn action(name: &str, arg: Option<&str>) -> Result<(), String> {
             if !oxide_config::Config::load().map(|c| c.remote.phone_unlock).unwrap_or(false) {
                 return Err("Unlocking from the phone is off. Switch it on in Oxide Settings > Phone.".into());
             }
-            run("oxide-ctl", &["ipc", "shell", "unlock"])
+            // unlock, then count it as activity: otherwise the idle timer (long past its limit) locks the screen again
+            // a few seconds later. Asked twice: the first call can fall between the shell's restarts or a busy moment.
+            let mut r = run("oxide-ctl", &["ipc", "shell", "unlock"]);
+            if r.is_err() {
+                std::thread::sleep(std::time::Duration::from_millis(400));
+                r = run("oxide-ctl", &["ipc", "shell", "unlock"]);
+            }
+            let _ = run("oxide-ctl", &["activity"]);
+            r
         }
         "suspend" => run("systemctl", &["suspend"]),
         "reboot" => run("systemctl", &["reboot"]),

@@ -5,6 +5,8 @@
 set -e
 cd "$(dirname "$0")/.."
 cargo build --release
+# Oxide Remote as a window: connect this PC to other PCs (it is the phone app, built for the desktop; a separate crate)
+cargo build --profile fast --manifest-path phone/Cargo.toml --bin oxide-remote-desktop --target-dir "${CARGO_TARGET_DIR:-target}/remote-desktop"
 T="${CARGO_TARGET_DIR:-target}/release"
 mkdir -p "$HOME/.local/share/oxide/wallpapers" "$HOME/.local/bin" "$HOME/.local/share/oxide/shells" "$HOME/.config/oxide/shells"
 # which commit this is, for `oxide-ctl update` ("-dirty": local changes, never replaced by an update)
@@ -13,6 +15,7 @@ if V=$(git rev-parse HEAD 2>/dev/null); then
   echo "$V" > "$HOME/.local/share/oxide/version"
 fi
 install -m755 "$T/oxide" "$T/oxide-ctl" "$T/oxide-settings" "$T/oxide-ai" "$T/oxide-remoted" contrib/oxide-session "$HOME/.local/bin/"
+install -m755 "${CARGO_TARGET_DIR:-target}/remote-desktop/fast/oxide-remote-desktop" "$HOME/.local/bin/"
 rm -rf "$HOME/.local/share/oxide/shells/oxide"
 cp -r contrib/shells/oxide "$HOME/.local/share/oxide/shells/oxide"
 # Oxide's own QML module (`import Oxide`)
@@ -21,6 +24,7 @@ cp -r contrib/qml/Oxide "$HOME/.local/share/oxide/qml/Oxide"
 cp -r contrib/wallpapers/. "$HOME/.local/share/oxide/wallpapers/"
 # the settings app shows up in app launchers like any other app
 install -Dm644 contrib/oxide-settings.desktop "$HOME/.local/share/applications/oxide-settings.desktop"
+install -Dm644 contrib/oxide-remote.desktop "$HOME/.local/share/applications/oxide-remote.desktop"
 install -Dm644 contrib/branding/oxide-logo.svg "$HOME/.local/share/icons/hicolor/scalable/apps/oxide-settings.svg"
 # first install: give the user an editable copy; later runs leave their copy alone
 [ -d "$HOME/.config/oxide/shells/oxide" ] || cp -r contrib/shells/oxide "$HOME/.config/oxide/shells/oxide"

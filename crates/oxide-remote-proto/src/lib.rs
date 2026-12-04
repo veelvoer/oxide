@@ -100,7 +100,12 @@ pub enum ToPhone {
     Info(PcInfo),
     Stats(Stats),
     Done { ok: bool, message: String },
-    Clipboard { text: String },
+    /// `auto`: pushed because the PC's clipboard changed (clipboard sync), not asked for.
+    Clipboard {
+        text: String,
+        #[serde(default)]
+        auto: bool,
+    },
     /// Where the PC can be reached away from home (the phone keeps these for later).
     Whereabouts(Whereabouts),
     /// One event of the assistant (`oxide-ai`'s JSON line as is: text_delta, tool_start, confirm, done, error, ...).

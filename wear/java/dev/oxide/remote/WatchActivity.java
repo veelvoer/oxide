@@ -32,6 +32,10 @@ public class WatchActivity extends OxideActivity implements SensorEventListener 
     private float yaw = 0, pitch = 0;
     private long lastGyro = 0;
     private float gyroMag = 0;
+    private final float[] gyroBias = new float[3];
+    private final float[] stillSum = new float[3];
+    private long stillSince = 0;
+    private int stillN = 0;
 
     // pinch: a short sharp tap on the accelerometer while the wrist is steady. Taps that follow each other within
     // 350 ms count together (1 = click, 3 = right click).
@@ -230,8 +234,22 @@ public class WatchActivity extends OxideActivity implements SensorEventListener 
             if (lastGyro != 0) {
                 float dt = (t - lastGyro) / 1e9f;
                 if (dt > 0 && dt < 0.2f) {
-                    yaw += e.values[2] * dt;
-                    pitch += e.values[0] * dt;
+                    // the rest value of the gyro (its bias) is learned whenever the watch is held still, and taken off:
+                    // a real mouse does not creep when it lies still
+                    float mag0 = (float) Math.sqrt(e.values[0] * e.values[0] + e.values[1] * e.values[1] + e.values[2] * e.values[2]);
+                    if (mag0 < 0.05f) {
+                        if (stillSince == 0) { stillSince = t; stillN = 0; stillSum[0] = stillSum[1] = stillSum[2] = 0; }
+                        stillN++;
+                        for (int i = 0; i < 3; i++) stillSum[i] += e.values[i];
+                        if (t - stillSince > 400_000_000L && stillN > 20) {
+                            for (int i = 0; i < 3; i++) gyroBias[i] += (stillSum[i] / stillN - gyroBias[i]) * 0.3f;
+                            stillSince = 0;
+                        }
+                    } else {
+                        stillSince = 0;
+                    }
+                    yaw += (e.values[2] - gyroBias[2]) * dt;
+                    pitch += (e.values[0] - gyroBias[0]) * dt;
                 }
             }
             lastGyro = t;
