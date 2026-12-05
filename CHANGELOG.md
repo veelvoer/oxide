@@ -2,6 +2,7 @@
 
 ## 0.2.0 (unreleased)
 
+* Oxide Remote on a PC (connecting PCs to PCs) now steers the other PC like a screen in front of you: the pointer follows your mouse without a click, left/right/middle buttons and the wheel (also sideways) work, typing and shortcuts go through, and the picture is full size at up to 60 frames a second. (Before, it behaved like a phone touchpad: the pointer only moved while a button was held.)
 * Fixed: unlocking the PC from the phone could unlock and lock again a few seconds later: the idle timer did not know about the unlock and locked at once. An unlock (and anything a phone or watch does to the PC) now counts as activity; the unlock is also tried twice.
 * Watch, move mode (the wrist as a mouse): works like a real mouse. Slow movement is exact and fast goes further (pointer acceleration), what is too small for a whole pixel is kept until it adds up (nothing is lost), tremor and a resting hand do not move it, and the gyro's rest value is learned and taken off by itself. New Calibrate: turn your wrist from the left to the right edge of the screen, tap Done, and that turn is exactly the screen's width.
 * Clipboard sync (off by default): Settings > Phone > "Share the clipboard" on the PC and the same switch in the phone app keep the clipboard text the same on the PC and the phone (the phone while its app is open).
