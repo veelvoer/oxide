@@ -680,6 +680,7 @@ impl App {
                 Event::Msg(ToPhone::Assistant { json }) => assistant_event(l, &json),
                 Event::Msg(_) => {}
                 Event::Frame { seq, rgba, w, h, full, bytes } => {
+                    net::PENDING_FRAMES.fetch_update(std::sync::atomic::Ordering::Relaxed, std::sync::atomic::Ordering::Relaxed, |v| Some(v.saturating_sub(1))).ok();
                     let img = egui::ColorImage::from_rgba_unmultiplied([w, h], &rgba);
                     match &mut l.texture {
                         Some(t) => t.set(img, egui::TextureOptions::LINEAR),
@@ -728,7 +729,7 @@ impl App {
                 let _ = l.session.to_pc.send(ToPc::ScreenStop);
             }
             if let Some((max_w, quality, fps)) = want {
-                let _ = l.session.to_pc.send(ToPc::ScreenStart { max_w, quality, fps, output: None });
+                let _ = l.session.to_pc.send(ToPc::ScreenStart { max_w, quality, fps, output: None, video: cfg!(not(target_os = "android")) });
             }
             l.streaming = want;
         }

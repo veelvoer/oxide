@@ -251,10 +251,14 @@ fn session(mut c: TcpStream, sh: Shared, phone_id: String, nonce: String) -> std
                     let st = sh.sampler.latest.lock().map(|s| s.clone()).unwrap_or_default();
                     reply(ToPhone::Stats(st))?
                 }
-                ToPc::ScreenStart { max_w, quality, fps, output } => {
+                ToPc::ScreenStart { max_w, quality, fps, output, video } => {
                     screen_output = output.clone();
                     if !streaming.swap(true, Ordering::SeqCst) {
-                        stream_screen(sender.clone(), streaming.clone(), acked.clone(), output, max_w, quality, fps);
+                        if video && oxide_remote_proto::video::available() {
+                            stream_video(sender.clone(), streaming.clone(), output, max_w, fps);
+                        } else {
+                            stream_screen(sender.clone(), streaming.clone(), acked.clone(), output, max_w, quality, fps);
+                        }
                     }
                 }
                 ToPc::ScreenStop => streaming.store(false, Ordering::SeqCst),
@@ -397,3 +401,94 @@ fn stream_screen(sender: Arc<Mutex<Sender>>, on: Arc<AtomicBool>, acked: Arc<Ato
     });
 }
 
+
+/// PC to PC: the screen as H.264 (see `oxide_remote_proto::video`). Frames are grabbed, handed to the encoder and the stream
+/// it makes is sent as it comes; when the link is busy the encoder blocks and so does the grabbing, so nothing queues up and
+/// the delay stays as small as it can be.
+fn stream_video(sender: Arc<Mutex<Sender>>, on: Arc<AtomicBool>, output: Option<String>, max_w: u32, fps: u8) {
+    use oxide_remote_proto::video::{Encoder, Packet};
+    std::thread::spawn(move || {
+        let mut cap = match capture::Capturer::new() {
+            Ok(c) => c,
+            Err(e) => {
+                let _ = sender.lock().unwrap().json(&ToPhone::Done { ok: false, message: e });
+                on.store(false, Ordering::SeqCst);
+                return;
+            }
+        };
+        let fps = fps.clamp(1, 60) as u32;
+        let period = Duration::from_micros(1_000_000 / fps as u64);
+        let mut enc: Option<(Encoder, (u32, u32))> = None;
+        let mut last_hash = 0u64;
+        let mut last_sent = Instant::now() - Duration::from_secs(10);
+        while on.load(Ordering::SeqCst) {
+            let t0 = Instant::now();
+            match cap.grab(output.as_deref(), max_w) {
+                Ok(img) => {
+                    let size = (img.width & !1, img.height & !1);
+                    // only when the picture changed (a still picture sends one now and then, to keep the stream alive)
+                    let h = img.rgb.iter().step_by(61).fold(1469598103934665603u64, |h, b| (h ^ *b as u64).wrapping_mul(1099511628211));
+                    if h != last_hash || last_sent.elapsed() > Duration::from_millis(500) {
+                        last_hash = h;
+                        if enc.as_ref().is_none_or(|(_, s)| *s != size) {
+                            let kbps = (size.0 * size.1 / 1000 * fps / 4).clamp(3000, 40_000);
+                            match Encoder::start(size.0, size.1, fps, kbps) {
+                                Ok(mut e) => {
+                                    // the encoder's stream goes to the viewer on its own thread
+                                    let out = e.output();
+                                    let (sender, on) = (sender.clone(), on.clone());
+                                    std::thread::spawn(move || {
+                                        let mut first = true;
+                                        while let Ok(data) = out.recv() {
+                                            if !on.load(Ordering::SeqCst) {
+                                                break;
+                                            }
+                                            let p = Packet { width: size.0, height: size.1, start: first, data };
+                                            first = false;
+                                            if sender.lock().unwrap().send(&p.encode()).is_err() {
+                                                on.store(false, Ordering::SeqCst);
+                                                break;
+                                            }
+                                        }
+                                    });
+                                    enc = Some((e, size));
+                                }
+                                Err(e) => {
+                                    let _ = sender.lock().unwrap().json(&ToPhone::Done { ok: false, message: format!("ffmpeg: {e}") });
+                                    on.store(false, Ordering::SeqCst);
+                                    break;
+                                }
+                            }
+                        }
+                        if let Some((e, s)) = enc.as_mut() {
+                            // cropped to the even size the encoder was started with
+                            let row = img.width as usize * 3;
+                            let ok = if img.width == s.0 && img.height == s.1 {
+                                e.frame(&img.rgb)
+                            } else {
+                                let mut v = Vec::with_capacity((s.0 * s.1 * 3) as usize);
+                                for y in 0..s.1 as usize {
+                                    v.extend_from_slice(&img.rgb[y * row..y * row + s.0 as usize * 3]);
+                                }
+                                e.frame(&v)
+                            };
+                            if ok.is_err() {
+                                break;
+                            }
+                        }
+                        last_sent = Instant::now();
+                    }
+                }
+                Err(e) => {
+                    let _ = sender.lock().unwrap().json(&ToPhone::Done { ok: false, message: e });
+                    std::thread::sleep(Duration::from_secs(1));
+                }
+            }
+            if let Some(rest) = period.checked_sub(t0.elapsed()) {
+                std::thread::sleep(rest);
+            }
+        }
+        on.store(false, Ordering::SeqCst);
+        drop(enc);
+    });
+}

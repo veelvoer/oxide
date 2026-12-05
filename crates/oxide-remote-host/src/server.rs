@@ -228,7 +228,7 @@ fn session(mut c: TcpStream, sh: Shared, phone_id: String, nonce: String) -> std
                     let st = sh.sampler.latest.lock().map(|s| s.clone()).unwrap_or_default();
                     reply(ToPhone::Stats(st))?
                 }
-                ToPc::ScreenStart { max_w, quality, fps, output: _ } => {
+                ToPc::ScreenStart { max_w, quality, fps, .. } => {
                     if !streaming.swap(true, Ordering::SeqCst) {
                         stream_screen(sender.clone(), streaming.clone(), acked.clone(), max_w, quality, fps);
                     }
