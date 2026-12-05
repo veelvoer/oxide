@@ -25,6 +25,7 @@ pub const DISCOVERY_PORT: u16 = 47821;
 pub const DISCOVER: &[u8] = b"OXIDE-REMOTE-DISCOVER-1";
 pub const KIND_JSON: u8 = 1;
 pub const KIND_FRAME: u8 = 2;
+pub mod video;
 /// Frames larger than this are refused (a 4K JPEG is far below).
 pub const MAX_FRAME: usize = 16 * 1024 * 1024;
 
@@ -67,7 +68,15 @@ pub enum ToPc {
     Info,
     Stats,
     /// start sending screen frames: at most `max_w` pixels wide, JPEG quality 1-100, at most `fps`
-    ScreenStart { max_w: u32, quality: u8, fps: u8, output: Option<String> },
+    ScreenStart {
+        max_w: u32,
+        quality: u8,
+        fps: u8,
+        output: Option<String>,
+        /// ask for H.264 video (PC to PC) instead of a JPEG per frame; the PC falls back to JPEG without ffmpeg
+        #[serde(default)]
+        video: bool,
+    },
     ScreenStop,
     /// the phone has shown frame `seq` (the PC keeps at most two frames in flight: low delay, no backlog)
     FrameAck { seq: u64 },

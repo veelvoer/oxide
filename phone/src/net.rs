@@ -237,6 +237,9 @@ pub enum Event {
     Closed(String),
 }
 
+/// Decoded video pictures sent to the UI and not yet taken: a viewer that is behind skips pictures instead of queueing them.
+pub static PENDING_FRAMES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 pub struct Session {
     pub to_pc: Sender<ToPc>,
     pub events: Receiver<Event>,
@@ -279,6 +282,8 @@ pub fn open(pc: &Pc, phone_id: &str, wake: impl Fn() + Send + Sync + 'static) ->
                 let _ = w.shutdown(std::net::Shutdown::Both);
             });
             // reader: answers and frames
+            let mut video: Option<(oxide_remote_proto::video::Decoder, (u32, u32))> = None;
+            let mut video_seq = 0u64;
             loop {
                 let sealed = read_frame(&mut c).map_err(|e| format!("Connection lost: {e}"))?;
                 let body = open.open(&sealed).ok_or("The PC's key does not match. Pair again.")?;
@@ -287,6 +292,42 @@ pub fn open(pc: &Pc, phone_id: &str, wake: impl Fn() + Send + Sync + 'static) ->
                         if let Ok(m) = serde_json::from_slice::<ToPhone>(&body[1..]) {
                             let _ = ev_tx.send(Event::Msg(m));
                         }
+                    }
+                    Some(&oxide_remote_proto::video::KIND_VIDEO) => {
+                        // H.264 from another PC: every piece goes to the decoder as it arrives, the pictures come out on their own thread
+                        if let Some(p) = oxide_remote_proto::video::Packet::decode(&body) {
+                            let size = (p.width & !1, p.height & !1);
+                            if p.start || video.as_ref().is_none_or(|(_, s)| *s != size) {
+                                video = None;
+                                if let Ok(mut d) = oxide_remote_proto::video::Decoder::start(size.0, size.1) {
+                                    let pics = d.pictures();
+                                    let (ev_tx, wake) = (ev_tx.clone(), wake.clone());
+                                    std::thread::spawn(move || {
+                                        let mut seq = 0u64;
+                                        while let Ok(rgba) = pics.recv() {
+                                            if PENDING_FRAMES.load(std::sync::atomic::Ordering::Relaxed) >= 2 {
+                                                continue;
+                                            }
+                                            seq += 1;
+                                            PENDING_FRAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                                            let bytes = rgba.len() / 40;
+                                            if ev_tx.send(Event::Frame { seq, rgba, w: size.0 as usize, h: size.1 as usize, full: size, bytes }).is_err() {
+                                                break;
+                                            }
+                                            wake();
+                                        }
+                                    });
+                                    video = Some((d, size));
+                                    video_seq += 1;
+                                }
+                            }
+                            if let Some((d, _)) = video.as_mut() {
+                                if d.feed(&p.data).is_err() {
+                                    video = None;
+                                }
+                            }
+                        }
+                        let _ = video_seq;
                     }
                     Some(&KIND_FRAME) => {
                         if let Some(f) = Frame::decode(&body) {
