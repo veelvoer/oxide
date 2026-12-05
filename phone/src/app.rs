@@ -711,10 +711,14 @@ impl App {
         let visible = l.connected.is_some() && (self.tab == Tab::Screen || self.full.is_some());
         let want = visible.then(|| {
             let away = l.route == Some(Route::Away);
-            let w = if self.full.is_some() { 1920 } else { 1280 };
+            let desktop = cfg!(not(target_os = "android"));
+            // a PC steering a PC: the whole picture, as often as the screen draws
+            let w = if desktop { 2560 } else if self.full.is_some() { 1920 } else { 1280 };
             let q = self.store.quality.clamp(20, 90);
             if away {
                 (w.min(1280), q.min(55), 20)
+            } else if desktop {
+                (w, q.max(75), 60)
             } else {
                 (w, q, 30)
             }
@@ -1337,8 +1341,13 @@ impl App {
             }
             return;
         }
-        if wheel.y.abs() > 0.5 && resp.hovered() {
-            let _ = tx.send(ToPc::Scroll { dx: 0.0, dy: (-wheel.y * 0.4) as f64 });
+        if (wheel.y.abs() > 0.5 || wheel.x.abs() > 0.5) && resp.hovered() {
+            let _ = tx.send(ToPc::Scroll { dx: (-wheel.x * 0.4) as f64, dy: (-wheel.y * 0.4) as f64 });
+        }
+        // on a PC the mouse is a mouse: the pointer follows it with no button held, buttons are buttons, keys are keys
+        if cfg!(not(target_os = "android")) {
+            self.desktop_input(ui, resp, img);
+            return;
         }
         if touchpad {
             if resp.dragged() {
@@ -1374,6 +1383,84 @@ impl App {
                 platform::haptic(1);
                 let _ = tx.send(ToPc::PointerTo { x: fx, y: fy });
                 let _ = tx.send(ToPc::Click { button: "right".into() });
+            }
+        }
+    }
+
+    /// Mouse and keyboard of a PC steering another PC, as direct as a screen in front of you: the remote pointer is where
+    /// yours is (no click needed), every button and key goes through as it is.
+    fn desktop_input(&self, ui: &Ui, resp: &egui::Response, img: Rect) {
+        use egui::{Event, PointerButton};
+        let Some(l) = &self.live else { return };
+        let tx = &l.session.to_pc;
+        let id = ui.scope_id().with("desk-last");
+        let (events, pos, held) = ui.input(|i| (i.events.clone(), i.pointer.latest_pos(), i.pointer.any_down()));
+        let frac = |p: Pos2| (((p.x - img.left()) / img.width().max(1.0)).clamp(0.0, 1.0) as f64, ((p.y - img.top()) / img.height().max(1.0)).clamp(0.0, 1.0) as f64);
+        let grab = resp.hovered() || held || ui.data(|d| d.get_temp::<bool>(id.with("grab"))).unwrap_or(false);
+        if !grab {
+            return;
+        }
+        let mut last: Option<(f64, f64)> = ui.data(|d| d.get_temp(id));
+        let mut go = |p: Pos2, last: &mut Option<(f64, f64)>| {
+            let f = frac(p);
+            if last.is_none_or(|l| (l.0 - f.0).abs() > 0.0002 || (l.1 - f.1).abs() > 0.0002) {
+                *last = Some(f);
+                let _ = tx.send(ToPc::PointerTo { x: f.0, y: f.1 });
+            }
+        };
+        let mut grabbed = ui.data(|d| d.get_temp::<bool>(id.with("grab"))).unwrap_or(false);
+        for e in &events {
+            match e {
+                Event::PointerMoved(p) if img.contains(*p) || held => go(*p, &mut last),
+                Event::PointerButton { pos, button, pressed, .. } if img.contains(*pos) || grabbed => {
+                    let name = match button {
+                        PointerButton::Primary => "left",
+                        PointerButton::Secondary => "right",
+                        PointerButton::Middle => "middle",
+                        _ => continue,
+                    };
+                    // a press starts a grab, so a drag that leaves the picture still ends with its release
+                    if *pressed {
+                        grabbed = true;
+                    } else if !held {
+                        grabbed = false;
+                    }
+                    go(*pos, &mut last);
+                    let _ = tx.send(ToPc::ButtonState { button: name.into(), pressed: *pressed });
+                }
+                _ => {}
+            }
+        }
+        if let (Some(p), true) = (pos, resp.hovered()) {
+            go(p, &mut last);
+        }
+        ui.data_mut(|d| {
+            d.insert_temp(id, last.unwrap_or((0.5, 0.5)));
+            d.insert_temp(id.with("grab"), grabbed);
+        });
+        // the keyboard goes along while the pointer is on the remote screen (and no field of this app has the focus)
+        if resp.hovered() && ui.memory(|m| m.focused().is_none()) {
+            for e in &events {
+                match e {
+                    Event::Text(t) if !t.chars().all(char::is_control) => {
+                        let _ = tx.send(ToPc::Text { text: t.clone() });
+                    }
+                    Event::Key { key, pressed: true, modifiers, repeat: _, .. } => {
+                        let mods: Vec<String> = [(modifiers.ctrl, "ctrl"), (modifiers.alt, "alt"), (modifiers.shift, "shift"), (modifiers.mac_cmd, "super")]
+                            .into_iter()
+                            .filter(|(on, _)| *on)
+                            .map(|(_, n)| n.to_string())
+                            .collect();
+                        let special = xkb_name(*key);
+                        let combo = modifiers.ctrl || modifiers.alt || modifiers.mac_cmd;
+                        if let Some(name) = special {
+                            let _ = tx.send(ToPc::Key { name: name.into(), mods });
+                        } else if combo {
+                            let _ = tx.send(ToPc::Key { name: key.name().to_lowercase(), mods: mods.into_iter().filter(|m| m != "shift").collect::<Vec<_>>() });
+                        }
+                    }
+                    _ => {}
+                }
             }
         }
     }
@@ -2242,4 +2329,39 @@ fn assistant_event(l: &mut Live, json: &str) {
         }
         _ => {}
     }
+}
+
+
+/// The xkb name of keys that are not text (Return, arrows, ...), for the PC that is steered.
+fn xkb_name(k: egui::Key) -> Option<&'static str> {
+    use egui::Key::*;
+    Some(match k {
+        Enter => "Return",
+        Backspace => "BackSpace",
+        Delete => "Delete",
+        Escape => "Escape",
+        Tab => "Tab",
+        ArrowLeft => "Left",
+        ArrowRight => "Right",
+        ArrowUp => "Up",
+        ArrowDown => "Down",
+        Home => "Home",
+        End => "End",
+        PageUp => "Page_Up",
+        PageDown => "Page_Down",
+        Insert => "Insert",
+        F1 => "F1",
+        F2 => "F2",
+        F3 => "F3",
+        F4 => "F4",
+        F5 => "F5",
+        F6 => "F6",
+        F7 => "F7",
+        F8 => "F8",
+        F9 => "F9",
+        F10 => "F10",
+        F11 => "F11",
+        F12 => "F12",
+        _ => return None,
+    })
 }
