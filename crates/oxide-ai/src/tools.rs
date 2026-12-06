@@ -47,6 +47,16 @@ pub fn definitions(cfg: &AiConfig) -> Vec<Value> {
     t.push(small("wait", "Wait up to 10 seconds, e.g. for an app to open.", json!({"seconds": {"type": "number"}}), &["seconds"]));
     t.push(small("remember", "Store a lasting fact about the user (preferences, habits, names). One short sentence.", json!({"fact": {"type": "string"}}), &["fact"]));
     t.push(small("forget", "Delete stored facts that contain this text.", json!({"text": {"type": "string"}}), &["text"]));
+    // the desktop: single windows, layouts, panels drawn on the desktop, the character
+    t.push(small("window", "Do something to ONE window by its uid (from oxide_state): focus, close, float, tile, fullscreen, unfullscreen, maximize, minimize, restore, move_to_workspace (workspace 1-9), move (x,y), resize (w,h), place (x,y,w,h). Pixels are global logical pixels.", json!({"uid": {"type": "integer"}, "op": {"type": "string", "enum": ["focus", "close", "float", "tile", "fullscreen", "unfullscreen", "maximize", "minimize", "restore", "move_to_workspace", "move", "resize", "place"]}, "workspace": {"type": "integer"}, "x": {"type": "integer"}, "y": {"type": "integer"}, "w": {"type": "integer"}, "h": {"type": "integer"}}), &["uid", "op"]));
+    t.push(small("arrange", "Arrange windows in a layout inside the usable screen area: grid, columns, rows, main_side (one big left, the rest stacked right), cascade, or custom with placements [{uid,x,y,w,h}] in permille (0-1000) of the area. Without `windows` every window of `workspace` (or all) is arranged; with `workspace` they are moved there first and it is shown. Returns where every window ended up.", json!({"layout": {"type": "string", "enum": ["grid", "columns", "rows", "main_side", "cascade", "custom"]}, "windows": {"type": "array", "items": {"type": "integer"}, "description": "uids, in order (the first gets the biggest place in main_side)"}, "workspace": {"type": "integer"}, "placements": {"type": "array", "items": {"type": "object"}}}), &[]));
+    t.push(small("wait_window", "After open_app: wait until a window whose app id or title contains `match` exists and return its uid (up to 30 s). `ignore` lists uids that were already there.", json!({"match": {"type": "string"}, "seconds": {"type": "number"}, "ignore": {"type": "array", "items": {"type": "integer"}}}), &["match"]));
+    t.push(small("show", "Draw something on the user's desktop next to you: kind dashboard (live CPU, GPU, memory, temperature, disk, network, battery; `metrics` picks which), chart (series [{name, values}], labels, type line|bar, unit), tasks (the to-do list, live), menu (options [{label, say}]: a tap sends `say` back to you), text (lines), diagram (nodes [{id,label}], edges [{from,to,label}]), timer (seconds, label), or close (id). Give an `id` to update a panel. `title` for all. Use it whenever a picture says more than words.", json!({"kind": {"type": "string", "enum": ["dashboard", "chart", "tasks", "menu", "text", "diagram", "timer", "close"]}, "id": {"type": "string"}, "title": {"type": "string"}, "metrics": {"type": "array", "items": {"type": "string"}}, "series": {"type": "array", "items": {"type": "object"}}, "labels": {"type": "array", "items": {"type": "string"}}, "type": {"type": "string"}, "unit": {"type": "string"}, "options": {"type": "array", "items": {"type": "object"}}, "lines": {"type": "array", "items": {"type": "string"}}, "nodes": {"type": "array", "items": {"type": "object"}}, "edges": {"type": "array", "items": {"type": "object"}}, "seconds": {"type": "integer"}, "label": {"type": "string"}, "ttl": {"type": "integer", "description": "close by itself after this many seconds"}}), &["kind"]));
+    t.push(small("companion", "Your own body: mood (idle, thinking, listening, working, happy, confused, sleeping), `say` a few words in a bubble (and out loud when voice is on), `go` somewhere (top-left, top-right, bottom-left, bottom-right, center, or window to sit on the focused window's corner).", json!({"mood": {"type": "string"}, "say": {"type": "string"}, "go": {"type": "string"}}), &[]));
+    t.push(small("tasks", "The user's to-do list: op list, add (text, due), done/undone/remove (index or text).", json!({"op": {"type": "string", "enum": ["list", "add", "done", "undone", "remove"]}, "text": {"type": "string"}, "index": {"type": "integer"}, "due": {"type": "string"}}), &["op"]));
+    t.push(small("desktop_file", "The shell's own settings files: bar (modules left/center/right, position, height, style...), launcher, wallpaper (mode photo|image|color|slideshow|theme, photo, path, color, fit, folder, interval, shuffle), companion (your own look and behavior). op get or patch (merged, applied at once).", json!({"file": {"type": "string", "enum": ["bar", "launcher", "wallpaper", "companion"]}, "op": {"type": "string", "enum": ["get", "patch"]}, "patch": {"type": "object"}}), &["file", "op"]));
+    t.push(small("files", "Real file operations (no shell needed): list, search (query; content=true searches inside files), read, write (text, append), mkdir, move/copy (to), trash (recoverable), delete (for good). `~` is the home folder.", json!({"op": {"type": "string", "enum": ["list", "search", "read", "write", "mkdir", "move", "copy", "trash", "delete"]}, "path": {"type": "string"}, "to": {"type": "string"}, "query": {"type": "string"}, "content": {"type": "boolean"}, "text": {"type": "string"}, "append": {"type": "boolean"}}), &["op", "path"]));
+    t.push(small("notify", "Show a notification now.", json!({"title": {"type": "string"}, "body": {"type": "string"}}), &["title"]));
     t.push(json!({
         "name": "oxide_state",
         "description": "Oxide desktop state: workspaces, open windows (app id, title, workspace, focus), screens, layout.",
@@ -160,11 +170,11 @@ fn state() -> ToolOutput {
     }
 }
 
-fn merge(into: &mut Value, patch: &Value) {
+pub fn merge_json(into: &mut Value, patch: &Value) {
     match (into, patch) {
         (Value::Object(a), Value::Object(b)) => {
             for (k, v) in b {
-                merge(a.entry(k.clone()).or_insert(Value::Null), v);
+                merge_json(a.entry(k.clone()).or_insert(Value::Null), v);
             }
         }
         (slot, v) => *slot = v.clone(),
@@ -210,7 +220,7 @@ fn config(input: &Value) -> ToolOutput {
             if !patch.is_object() {
                 return ToolOutput::err("patch must be an object");
             }
-            merge(&mut value, patch);
+            merge_json(&mut value, patch);
             let new: Config = match serde_json::from_value(value) {
                 Ok(c) => c,
                 Err(e) => return ToolOutput::err(format!("the patch does not fit the settings: {e}")),
@@ -307,14 +317,14 @@ fn open_app(input: &Value) -> ToolOutput {
     ToolOutput::ok("started")
 }
 
-fn expand_home(p: &str) -> String {
+pub fn expand_home(p: &str) -> String {
     match p.strip_prefix('~') {
         Some(rest) => format!("{}{rest}", std::env::var("HOME").unwrap_or_default()),
         None => p.to_string(),
     }
 }
 
-fn shell_quote(s: &str) -> String {
+pub fn shell_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
 
@@ -461,6 +471,15 @@ pub fn execute(name: &str, input: &Value) -> ToolOutput {
         "shell" => shell(input),
         "oxide_dispatch" => dispatch(input),
         "oxide_state" => state(),
+        "window" => crate::desktop::window(input),
+        "arrange" => crate::desktop::arrange(input),
+        "wait_window" => crate::desktop::wait_window(input),
+        "show" => crate::desktop::show(input),
+        "companion" => crate::desktop::companion(input),
+        "tasks" => crate::desktop::tasks(input),
+        "desktop_file" => crate::desktop::desktop_file(input),
+        "files" => crate::desktop::files(input),
+        "notify" => crate::desktop::notify(input),
         "oxide_config" => config(input),
         "screenshot" => screenshot(),
         "input" => input_tool(input),
@@ -475,7 +494,7 @@ mod tests {
     #[test]
     fn merge_replaces_leaves_and_keeps_siblings() {
         let mut v = json!({"general": {"gaps_in": 7, "gaps_out": 3}, "x": [1, 2]});
-        merge(&mut v, &json!({"general": {"gaps_in": 12}, "x": [9]}));
+        merge_json(&mut v, &json!({"general": {"gaps_in": 12}, "x": [9]}));
         assert_eq!(v, json!({"general": {"gaps_in": 12, "gaps_out": 3}, "x": [9]}));
     }
 

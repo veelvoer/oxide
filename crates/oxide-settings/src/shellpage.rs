@@ -361,6 +361,8 @@ pub fn assistant(app: &mut App, ui: &mut Ui) {
         });
     });
 
+    companion_card(ui);
+
     card(ui, "Name", |ui| {
         text_row(ui, "Its name", "What you call it. It answers to it and shows it in the chat.", true, &mut st.cfg.name, "Oxide");
     });
@@ -509,4 +511,71 @@ pub fn assistant(app: &mut App, ui: &mut Ui) {
     if let Some(t) = toast {
         app.say(t);
     }
+}
+
+fn companion_path() -> std::path::PathBuf {
+    oxide_config::Config::path().with_file_name("companion.json")
+}
+
+/// The companion (Super+Shift+A): its settings live in companion.json, which the shell watches, so changes show at once.
+fn companion_card(ui: &mut Ui) {
+    let id = egui::Id::new("companion-json");
+    let mut v: serde_json::Value = ui.data(|d| d.get_temp(id)).unwrap_or_else(|| std::fs::read_to_string(companion_path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_else(|| serde_json::json!({})));
+    let before = v.clone();
+    let flag = |v: &serde_json::Value, k: &str, d: bool| v[k].as_bool().unwrap_or(d);
+    card(ui, "Companion", |ui| {
+        row_full(ui, Some("robot-outline"), "Press Super+Shift+A", "", "A small character appears on your desktop. Talk or type to it; it uses the same assistant, sees your windows and can run your computer. Drag it anywhere, right-click for its menu.", false, |_| {});
+        let mut auto = flag(&v, "autostart", false);
+        toggle_row(ui, "Show it when I log in", "Otherwise it waits until you press Super+Shift+A.", false, &mut auto);
+        v["autostart"] = serde_json::json!(auto);
+        let mut on = flag(&v, "proactiveEnabled", true);
+        toggle_row(ui, "Speak up when something matters", "A crash, a program using the whole processor, a nearly full disk or memory, a low battery. Never in full screen, at most one note every few minutes.", false, &mut on);
+        v["proactiveEnabled"] = serde_json::json!(on);
+        if on {
+            let mut p = v["proactive"].clone();
+            if !p.is_object() {
+                p = serde_json::json!({});
+            }
+            for (key, name, sub, d) in [("crashes", "Crashes", "A program quit unexpectedly.", true), ("resources", "Processor, memory, disk", "Something uses far too much.", true), ("battery", "Battery", "It is nearly empty and not charging.", true), ("layout", "Messy windows", "Offer to tidy windows lying on top of each other.", false)] {
+                let mut b = p[key].as_bool().unwrap_or(d);
+                toggle_row(ui, name, sub, false, &mut b);
+                p[key] = serde_json::json!(b);
+            }
+            v["proactive"] = p;
+        }
+        let mut voice = flag(&v, "voiceReplies", false);
+        toggle_row(ui, "Speak its answers", "Out loud, when you spoke to it (and everything it says on its own). Needs a speech engine, see below.", false, &mut voice);
+        v["voiceReplies"] = serde_json::json!(voice);
+        if voice {
+            let mut always = flag(&v, "voiceAlways", false);
+            toggle_row(ui, "Also when you typed", "", false, &mut always);
+            v["voiceAlways"] = serde_json::json!(always);
+        }
+        let mut sleep = v["sleepMinutes"].as_f64().unwrap_or(8.0).to_string().replace(".0", "");
+        choice_row(ui, "Falls asleep after", "It wakes when you touch it or speak to it.", false, &mut sleep, &[("2".to_string(), "2 min"), ("8".to_string(), "8 min"), ("30".to_string(), "30 min"), ("0".to_string(), "never")]);
+        v["sleepMinutes"] = serde_json::json!(sleep.parse::<f64>().unwrap_or(8.0));
+        let mut size = format!("{}", v["size"].as_f64().unwrap_or(1.0)).replace(".0", "");
+        choice_row(ui, "Size", "", true, &mut size, &[("0.8".to_string(), "Small"), ("1".to_string(), "Normal"), ("1.3".to_string(), "Large")]);
+        v["size"] = serde_json::json!(size.parse::<f64>().unwrap_or(1.0));
+    });
+    // what voice needs, asked once when the page opens
+    let vc: serde_json::Value = ui.data(|d| d.get_temp(id.with("voice"))).unwrap_or_else(|| {
+        let out = std::process::Command::new("oxide-ai").arg("--voice-check").output().ok().and_then(|o| serde_json::from_slice(&o.stdout).ok()).unwrap_or_else(|| serde_json::json!({"error": "oxide-ai is not installed"}));
+        out
+    });
+    ui.data_mut(|d| d.insert_temp(id.with("voice"), vc.clone()));
+    card(ui, "Voice", |ui| {
+        let yes = |b: bool| if b { "found" } else { "missing" };
+        row_full(ui, Some("microphone"), "Microphone", "", &vc["mic"].as_str().map_or("None found: install pipewire (pw-record) or alsa-utils".to_string(), |m| format!("Recording with {m}")), false, |_| {});
+        row_full(ui, None, "Speech to text", "", vc["stt_hint"].as_str().filter(|s| !s.is_empty()).unwrap_or("Your words become text on this computer (nothing is sent anywhere)."), false, |ui| {
+            tag(ui, yes(vc["stt"].as_bool().unwrap_or(false)), if vc["stt"].as_bool().unwrap_or(false) { GOOD() } else { WARN() });
+        });
+        row_full(ui, None, "Text to speech", "", vc["tts_hint"].as_str().filter(|s| !s.is_empty()).unwrap_or("Answers are spoken with a speech engine on this computer."), true, |ui| {
+            tag(ui, yes(vc["tts"].as_bool().unwrap_or(false)), if vc["tts"].as_bool().unwrap_or(false) { GOOD() } else { WARN() });
+        });
+    });
+    if v != before {
+        let _ = std::fs::write(companion_path(), serde_json::to_string_pretty(&v).unwrap_or_default());
+    }
+    ui.data_mut(|d| d.insert_temp(id, v));
 }

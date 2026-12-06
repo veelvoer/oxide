@@ -164,6 +164,10 @@ impl Oxide {
                 self.dirty = true;
                 Response::Ok
             }
+            Request::WindowOp { uid, op, workspace, rect } => match self.window_op(uid, &op, workspace, rect) {
+                Ok(()) => Response::Ok,
+                Err(message) => Response::Error { message },
+            },
             Request::Activity => {
                 self.idle_notifier_state.notify_activity(&self.seat);
                 self.last_input = std::time::Instant::now();

@@ -14,7 +14,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 
 /// The settings files a preset holds (next to oxide.toml).
-pub const FILES: [&str; 6] = ["oxide.toml", "bar.json", "launcher.json", "wallpaper.json", "ui.toml", "ai.toml"];
+pub const FILES: [&str; 7] = ["oxide.toml", "bar.json", "launcher.json", "wallpaper.json", "ui.toml", "ai.toml", "companion.json"];
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct Preset {

@@ -9,6 +9,9 @@ Hud Hud.qml
 ConfigError ConfigError.qml
 WhatsNew WhatsNew.qml
 UpdateOffer UpdateOffer.qml
+Companion Companion.qml
+CompanionBody CompanionBody.qml
+CompanionPanel CompanionPanel.qml
 PillSlider PillSlider.qml
 Chip Chip.qml
 Toggle Toggle.qml

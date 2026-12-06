@@ -48,6 +48,8 @@ use crate::{
 };
 
 pub struct Win {
+    /// Lasts as long as the window does (see `WindowInfo::uid`).
+    pub uid: u64,
     pub window: Window,
     pub ws: u32,
     pub floating: bool,
@@ -168,6 +170,7 @@ pub struct WinitData {
 
 #[allow(dead_code)] // protocol states must stay alive even though they are never read
 pub struct Oxide {
+    pub next_uid: u64,
     pub display_handle: DisplayHandle,
     pub loop_handle: LoopHandle<'static, Oxide>,
     pub loop_signal: LoopSignal,
@@ -381,6 +384,7 @@ impl Oxide {
             whats_new: None,
             config_mtime: None,
             wallpaper: None,
+            next_uid: 0,
             super_held: false,
             super_down: None,
             super_combo: false,

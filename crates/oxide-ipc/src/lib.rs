@@ -44,6 +44,16 @@ pub enum Request {
     WhatsNewSeen,
     /// Emergency: drop a screen lock whose locker is gone (also `oxide-ctl unlock` from another TTY).
     ForceUnlock,
+    /// Do something to one window, by its `uid` (see `WindowInfo`): focus, close, float, tile, fullscreen, unfullscreen, maximize,
+    /// minimize, restore, move_to_workspace (`workspace`), move (`x`, `y`), resize (`w`, `h`) or place (all four). Used by the assistant.
+    WindowOp {
+        uid: u64,
+        op: String,
+        #[serde(default)]
+        workspace: Option<u32>,
+        #[serde(default)]
+        rect: Option<[i32; 4]>,
+    },
     /// Count as user activity (resets the idle timers): a phone unlocking the PC is not a key press, and without this the idle
     /// lock fires again a few seconds later.
     Activity,
@@ -140,6 +150,8 @@ pub struct FocusedWindow {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WindowInfo {
+    /// Lasts as long as the window does (the windows' order changes; this does not).
+    pub uid: u64,
     pub app_id: String,
     pub title: String,
     pub workspace: u32,
@@ -153,6 +165,9 @@ pub struct WindowInfo {
     pub rule: Option<oxide_config::WindowRule>,
     /// Where the window is drawn right now (x, y, width, height); moves while animating.
     pub geometry: [i32; 4],
+    /// Where it is going: the place the layout gave it (x, y, width, height), the same once the animation is over.
+    #[serde(default)]
+    pub target: [i32; 4],
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

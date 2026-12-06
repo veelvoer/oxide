@@ -8,8 +8,10 @@
 //! stdout (agent -> UI):  ready, turn_start, assistant_start, text_delta, assistant_end, thinking,
 //!                        tool_start, confirm, tool_result, usage, done, error  (one JSON object per line)
 mod api;
+mod desktop;
 mod memory;
 mod safety;
+mod voice;
 mod tools;
 
 use std::{
@@ -125,7 +127,10 @@ impl Agent {
         api::repair(&mut self.messages);
         self.trim_history();
         let reply_start = self.messages.len() + 1;
-        self.messages.push(json!({"role": "user", "content": [{"type": "text", "text": text.clone()}]}));
+        // what the desktop looks like now goes along, so the user never has to explain it
+        let ctx = desktop::context();
+        let sent = if ctx.is_empty() { text.clone() } else { format!("{ctx}\n\n{text}") };
+        self.messages.push(json!({"role": "user", "content": [{"type": "text", "text": sent}]}));
         if let Err(e) = api::run(self) {
             emit(json!({"type": "error", "message": e}));
             // a half-finished request must not leave dangling tool calls in the history
@@ -150,6 +155,23 @@ fn main() {
         return;
     }
 
+    match args.first().map(String::as_str) {
+        Some("--listen") => return voice::listen(),
+        Some("--say") => return voice::say(&args[1..].join(" ")),
+        Some("--voice-check") => return voice::check(),
+        // run one tool by hand (tests and scripts): oxide-ai --tool window '{"uid":1,"op":"focus"}'
+        Some("--tool") if args.len() >= 2 => {
+            let input: Value = args.get(2).and_then(|a| serde_json::from_str(a).ok()).unwrap_or_else(|| json!({}));
+            let out = tools::execute(&args[1], &input);
+            println!("{}{}", if out.ok { "" } else { "ERROR: " }, out.text);
+            return;
+        }
+        _ => {}
+    }
+    if args.first().map(String::as_str) == Some("--metrics") {
+        desktop::metrics_loop();
+        return;
+    }
     let (tx, rx) = channel();
     let cancel = Arc::new(AtomicBool::new(false));
     let cancel2 = cancel.clone();
