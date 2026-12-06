@@ -78,6 +78,7 @@ ShellRoot {
     WindowOptions { shown: root.windowShown; onDismissed: root.windowShown = false }
     Clipboard { shown: root.clipboardShown; onDismissed: root.clipboardShown = false }
     AIPanel { id: aiPanel; ai: ai; shown: root.aiShown; onDismissed: root.aiShown = false }
+    Companion { id: companion; ai: ai; onOpenChat: { root.aiShown = true; root.closeMenus(); } }
 
     // `quickshell ipc call shell toggleControl` etc.
     // key binds arrive straight from the compositor: no process has to start first

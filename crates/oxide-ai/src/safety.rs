@@ -47,12 +47,22 @@ pub fn needs_confirmation(mode: &str, name: &str, input: &Value) -> (bool, &'sta
         "full" => (false, risk),
         "ask" => {
             // looking is free; everything else is asked
-            let harmless = matches!(name, "oxide_state" | "screenshot" | "system_info" | "wait" | "remember" | "forget");
+            let harmless = matches!(name, "oxide_state" | "screenshot" | "system_info" | "wait" | "remember" | "forget" | "wait_window" | "companion" | "show" | "tasks");
             (!harmless, risk)
         }
         _ => {
             let ask = match name {
                 "oxide_state" | "screenshot" | "system_info" | "wait" | "remember" | "forget" | "volume" | "brightness" | "media" | "clipboard" | "reminder" | "open_app" | "fetch_url" => false,
+                // the companion's own senses and the desktop's reversible actions: no question each time
+                "wait_window" | "companion" | "show" | "tasks" | "arrange" | "notify" | "desktop_file" => false,
+                // closing a window may lose work: asked; everything else about a window is undone with one more move
+                "window" => input["op"].as_str() == Some("close"),
+                // deleting for good is asked; overwriting a file that exists is asked; the rest can be undone
+                "files" => match input["op"].as_str() {
+                    Some("delete") => true,
+                    Some("write") => !input["append"].as_bool().unwrap_or(false) && std::path::Path::new(&crate::tools::expand_home(input["path"].as_str().unwrap_or(""))).exists(),
+                    _ => false,
+                },
                 "shell" => risky || !is_safe_command(input["command"].as_str().unwrap_or("")),
                 "oxide_config" => input["op"].as_str() != Some("get"),
                 "oxide_dispatch" => matches!(input["action"]["type"].as_str(), Some("exec" | "quit" | "close")),
@@ -71,6 +81,8 @@ pub fn summarize(name: &str, input: &Value) -> String {
         "oxide_dispatch" => format!("Oxide action: {}", input["action"]),
         "oxide_config" => format!("Change Oxide settings: {}", input["patch"]),
         "input" => format!("Control mouse/keyboard: {}", input),
+        "window" => format!("{} window {}", input["op"].as_str().unwrap_or("change"), input["uid"]),
+        "files" => format!("{} {}", input["op"].as_str().unwrap_or("change"), input["path"].as_str().unwrap_or("")),
         other => format!("{other} {input}"),
     }
 }

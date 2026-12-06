@@ -197,7 +197,9 @@ impl Oxide {
             floating = true;
         }
         info!(app_id, title, ws, floating, "mapping window");
+        self.next_uid += 1;
         self.wins.push(Win {
+            uid: self.next_uid,
             window: window.clone(),
             ws,
             floating,
@@ -887,6 +889,107 @@ impl Oxide {
         self.refocus();
     }
 
+    /// One window, by uid (the assistant's hands): focus, close, float, tile, fullscreen, unfullscreen, maximize, minimize,
+    /// restore, move_to_workspace, move, resize, place.
+    pub fn window_op(&mut self, uid: u64, op: &str, workspace: Option<u32>, rect: Option<[i32; 4]>) -> Result<(), String> {
+        let Some(i) = self.wins.iter().position(|w| w.uid == uid) else { return Err(format!("no window {uid} (it may have closed); ask oxide_state again")) };
+        let win = self.wins[i].window.clone();
+        // the usable area of the monitor the window is on (not under the bar)
+        let area = {
+            let mi = self.shown_on(self.wins[i].ws).unwrap_or(self.focused_mon);
+            self.monitors.get(mi).and_then(|m| {
+                let og = self.space.output_geometry(&m.output)?;
+                let zone = smithay::desktop::layer_map_for_output(&m.output).non_exclusive_zone();
+                Some(Rectangle::<i32, Logical>::new(og.loc + zone.loc, zone.size))
+            })
+        };
+        match op {
+            "focus" => {
+                // a window on another workspace: go there first
+                let ws = self.wins[i].ws;
+                if ws != SPECIAL_WS && self.shown_on(ws).is_none() {
+                    self.switch_workspace(ws);
+                }
+                self.focus_window(Some(win.clone()));
+                self.space.raise_element(&win, true);
+            }
+            "close" => {
+                if let Some(t) = win.toplevel() {
+                    t.send_close();
+                } else if let Some(x) = win.x11_surface() {
+                    let _ = x.close();
+                }
+            }
+            "float" | "tile" => {
+                self.wins[i].floating = op == "float";
+                self.wins[i].fullscreen = false;
+                self.wins[i].float_geo = None;
+                self.arrange();
+            }
+            "fullscreen" | "unfullscreen" => {
+                self.wins[i].fullscreen = op == "fullscreen";
+                self.arrange();
+            }
+            "maximize" => {
+                // fills the usable area (floating, so the others stay where they are underneath)
+                let Some(a) = area else { return Err("no monitor".into()) };
+                self.wins[i].floating = true;
+                self.wins[i].fullscreen = false;
+                self.wins[i].float_geo = Some(a);
+                self.arrange();
+                self.space.raise_element(&win, true);
+            }
+            "minimize" => {
+                self.wins[i].ws = SPECIAL_WS;
+                self.wins[i].float_geo = None;
+                if self.focus.as_ref() == Some(&win) {
+                    self.focus = None;
+                }
+                self.arrange();
+                self.refocus();
+            }
+            "restore" => {
+                let n = self.cur_ws();
+                self.wins[i].ws = n;
+                self.arrange();
+                self.focus_window(Some(win));
+            }
+            "move_to_workspace" => {
+                let n = workspace.filter(|n| *n >= 1 && *n < SPECIAL_WS).ok_or("workspace must be 1-9")?;
+                self.wins[i].ws = n;
+                if self.focus.as_ref() == Some(&win) {
+                    self.focus = None;
+                }
+                self.arrange();
+                self.refocus();
+            }
+            "place_rel" => {
+                // a rectangle in permille of the usable area (the assistant's layouts)
+                let r = rect.ok_or("a rect [x, y, w, h] in permille is needed")?;
+                let a = area.ok_or("no monitor")?;
+                let g = |v: i32, total: i32| (v as i64 * total as i64 / 1000) as i32;
+                self.wins[i].floating = true;
+                self.wins[i].fullscreen = false;
+                self.wins[i].float_geo = Some(Rectangle::new((a.loc.x + g(r[0], a.size.w), a.loc.y + g(r[1], a.size.h)).into(), (g(r[2], a.size.w).max(120), g(r[3], a.size.h).max(80)).into()));
+                self.arrange();
+            }
+            "move" | "resize" | "place" => {
+                let r = rect.ok_or("a rect [x, y, w, h] is needed")?;
+                let bs = self.wins[i].border.max(0);
+                let cur = self.wins[i].float_geo.unwrap_or(self.wins[i].rect);
+                let (x, y) = if op == "resize" { (cur.loc.x, cur.loc.y) } else { (r[0], r[1]) };
+                let (w, h) = if op == "move" { (cur.size.w, cur.size.h) } else { (r[2].max(120) + 2 * bs, r[3].max(80) + 2 * bs) };
+                self.wins[i].floating = true;
+                self.wins[i].fullscreen = false;
+                self.wins[i].float_geo = Some(Rectangle::new((x, y).into(), (w, h).into()));
+                self.arrange();
+            }
+            other => return Err(format!("unknown window operation {other}")),
+        }
+        self.dirty = true;
+        Ok(())
+    }
+
     pub fn move_to_workspace(&mut self, n: u32) {
         if n == 0 || n >= SPECIAL_WS {
             return;
@@ -1102,6 +1205,7 @@ impl Oxide {
                     let (app_id, title) = window_info(&w.window);
                     let rule = self.config.rules.iter().find(|r| r.title.is_none() && r.app_id.as_ref().is_some_and(|a| a.eq_ignore_ascii_case(&app_id))).cloned();
                     WindowInfo {
+                        uid: w.uid,
                         app_id,
                         title,
                         workspace: w.ws,
@@ -1114,6 +1218,7 @@ impl Oxide {
                             let r = w.cur.rounded();
                             [r.loc.x, r.loc.y, r.size.w, r.size.h]
                         },
+                        target: [w.rect.loc.x, w.rect.loc.y, w.rect.size.w, w.rect.size.h],
                     }
                 })
                 .collect(),

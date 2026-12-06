@@ -1,0 +1,576 @@
+//! The companion's hands on the desktop: single windows, layouts, waiting for a window, panels drawn on the desktop, the
+//! character's mood, the files of the bar/launcher/wallpaper, tasks, files and notifications.
+use std::path::PathBuf;
+
+use oxide_ipc::{call, Request, Response, WindowInfo};
+use serde_json::{json, Value};
+
+use crate::tools::ToolOutput;
+
+fn ok(t: impl Into<String>) -> ToolOutput {
+    ToolOutput { ok: true, text: t.into(), image_b64: None }
+}
+fn err(t: impl Into<String>) -> ToolOutput {
+    ToolOutput { ok: false, text: t.into(), image_b64: None }
+}
+
+fn windows() -> Result<Vec<WindowInfo>, String> {
+    match call(&Request::GetState) {
+        Ok(Response::State { state }) => Ok(state.windows),
+        Ok(Response::Error { message }) => Err(message),
+        Ok(_) => Err("unexpected answer".into()),
+        Err(e) => Err(format!("Oxide is not answering: {e}")),
+    }
+}
+
+fn win_op(uid: u64, op: &str, workspace: Option<u32>, rect: Option<[i32; 4]>) -> Result<(), String> {
+    match call(&Request::WindowOp { uid, op: op.into(), workspace, rect }) {
+        Ok(Response::Ok) => Ok(()),
+        Ok(Response::Error { message }) => Err(message),
+        Ok(_) => Err("unexpected answer".into()),
+        Err(e) => Err(format!("Oxide is not answering: {e}")),
+    }
+}
+
+/// `window`: one window by its uid.
+pub fn window(input: &Value) -> ToolOutput {
+    let Some(uid) = input["uid"].as_u64() else { return err("uid is required (see oxide_state)") };
+    let Some(op) = input["op"].as_str() else { return err("op is required") };
+    let rect = match (input["x"].as_i64(), input["y"].as_i64(), input["w"].as_i64(), input["h"].as_i64()) {
+        (x, y, w, h) if x.is_some() || y.is_some() || w.is_some() || h.is_some() => Some([x.unwrap_or(0) as i32, y.unwrap_or(0) as i32, w.unwrap_or(0) as i32, h.unwrap_or(0) as i32]),
+        _ => None,
+    };
+    let ws = input["workspace"].as_u64().map(|w| w as u32);
+    match win_op(uid, op, ws, rect) {
+        Ok(()) => {
+            // verified: ask again and say what the window is like now
+            std::thread::sleep(std::time::Duration::from_millis(120));
+            match windows().ok().and_then(|w| w.into_iter().find(|w| w.uid == uid)) {
+                Some(w) => ok(format!("{op} done: {} \"{}\" on workspace {}, {}{}, at {:?}", w.app_id, w.title, w.workspace, if w.floating { "floating" } else { "tiled" }, if w.fullscreen { ", fullscreen" } else { "" }, w.target)),
+                None if op == "close" => ok("close sent (the window is gone or closing)"),
+                None => err("the window disappeared"),
+            }
+        }
+        Err(e) => err(e),
+    }
+}
+
+/// Permille rectangles (x, y, w, h) of the usable area for `n` windows in a layout.
+pub fn layout_rects(kind: &str, n: usize) -> Vec<[i32; 4]> {
+    if n == 0 {
+        return vec![];
+    }
+    let pad = 6;
+    let cell = |x: i32, y: i32, w: i32, h: i32| [x + pad, y + pad, w - 2 * pad, h - 2 * pad];
+    match kind {
+        "columns" => (0..n as i32).map(|i| cell(i * 1000 / n as i32, 0, 1000 / n as i32, 1000)).collect(),
+        "rows" => (0..n as i32).map(|i| cell(0, i * 1000 / n as i32, 1000, 1000 / n as i32)).collect(),
+        "main_side" => {
+            if n == 1 {
+                return vec![cell(0, 0, 1000, 1000)];
+            }
+            let mut v = vec![cell(0, 0, 600, 1000)];
+            let m = (n - 1) as i32;
+            v.extend((0..m).map(|i| cell(600, i * 1000 / m, 400, 1000 / m)));
+            v
+        }
+        "cascade" => (0..n as i32).map(|i| [60 * i + 20, 50 * i + 20, 700, 700]).collect(),
+        _ => {
+            // grid
+            let cols = (n as f64).sqrt().ceil() as i32;
+            let rows = (n as i32 + cols - 1) / cols;
+            (0..n as i32)
+                .map(|i| {
+                    let (c, r) = (i % cols, i / cols);
+                    // the last row shares its width between the windows it has
+                    let in_row = if r == rows - 1 { n as i32 - r * cols } else { cols };
+                    let col = if r == rows - 1 { i - r * cols } else { c };
+                    cell(col * 1000 / in_row, r * 1000 / rows, 1000 / in_row, 1000 / rows)
+                })
+                .collect()
+        }
+    }
+}
+
+/// `arrange`: put windows into a layout.
+pub fn arrange(input: &Value) -> ToolOutput {
+    let all = match windows() {
+        Ok(w) => w,
+        Err(e) => return err(e),
+    };
+    let kind = input["layout"].as_str().unwrap_or("grid");
+    let ws = input["workspace"].as_u64().map(|w| w as u32);
+    let uids: Vec<u64> = match input["windows"].as_array() {
+        Some(a) => a.iter().filter_map(|u| u.as_u64()).collect(),
+        None => all.iter().filter(|w| w.workspace < 100 && ws.is_none_or(|n| w.workspace == n)).map(|w| w.uid).collect(),
+    };
+    if uids.is_empty() {
+        return err("no windows to arrange");
+    }
+    let mut done = vec![];
+    // a custom layout: [{uid, x, y, w, h}] in permille of the usable area
+    let rects: Vec<[i32; 4]> = if kind == "custom" {
+        let Some(p) = input["placements"].as_array() else { return err("custom needs placements [{uid,x,y,w,h}] (0-1000)") };
+        for pl in p {
+            let (Some(uid), Some(x), Some(y), Some(w), Some(h)) = (pl["uid"].as_u64(), pl["x"].as_i64(), pl["y"].as_i64(), pl["w"].as_i64(), pl["h"].as_i64()) else { continue };
+            if let Some(n) = ws {
+                let _ = win_op(uid, "move_to_workspace", Some(n), None);
+            }
+            match win_op(uid, "place_rel", None, Some([x as i32, y as i32, w as i32, h as i32])) {
+                Ok(()) => done.push(uid),
+                Err(e) => return err(format!("window {uid}: {e}")),
+            }
+        }
+        vec![]
+    } else {
+        layout_rects(kind, uids.len())
+    };
+    for (uid, r) in uids.iter().zip(rects) {
+        if let Some(n) = ws {
+            let _ = win_op(*uid, "move_to_workspace", Some(n), None);
+        }
+        if let Err(e) = win_op(*uid, "place_rel", None, Some(r)) {
+            return err(format!("window {uid}: {e}"));
+        }
+        done.push(*uid);
+    }
+    if let Some(n) = ws {
+        let _ = call(&Request::Dispatch { action: oxide_config::Action::Workspace(n) });
+    }
+    // verify
+    std::thread::sleep(std::time::Duration::from_millis(250));
+    match windows() {
+        Ok(now) => {
+            let lines: Vec<String> = done.iter().filter_map(|u| now.iter().find(|w| w.uid == *u)).map(|w| format!("{} \"{}\" at {:?}", w.app_id, w.title, w.target)).collect();
+            ok(format!("{} windows arranged as {kind}:\n{}", lines.len(), lines.join("\n")))
+        }
+        Err(e) => err(e),
+    }
+}
+
+/// `wait_window`: wait for a window of an app (it opens a moment after open_app) and return its uid.
+pub fn wait_window(input: &Value) -> ToolOutput {
+    let want = input["match"].as_str().unwrap_or("").to_lowercase();
+    if want.is_empty() {
+        return err("match is required (part of the app id or title)");
+    }
+    let secs = input["seconds"].as_f64().unwrap_or(10.0).clamp(1.0, 30.0);
+    let end = std::time::Instant::now() + std::time::Duration::from_secs_f64(secs);
+    let known: Vec<u64> = input["ignore"].as_array().map(|a| a.iter().filter_map(|u| u.as_u64()).collect()).unwrap_or_default();
+    loop {
+        if let Ok(w) = windows() {
+            if let Some(f) = w.iter().find(|w| !known.contains(&w.uid) && (w.app_id.to_lowercase().contains(&want) || w.title.to_lowercase().contains(&want))) {
+                return ok(format!("uid {} : {} \"{}\" on workspace {}", f.uid, f.app_id, f.title, f.workspace));
+            }
+        }
+        if std::time::Instant::now() >= end {
+            return err(format!("no window matching \"{want}\" appeared within {secs} s"));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+}
+
+/// `show`: a panel on the desktop. The shell draws it; this only checks the spec and hands it over.
+pub fn show(input: &Value) -> ToolOutput {
+    let kind = input["kind"].as_str().unwrap_or("");
+    let known = ["dashboard", "chart", "tasks", "menu", "text", "diagram", "timer", "close"];
+    if !known.contains(&kind) {
+        return err(format!("kind must be one of {}", known.join(", ")));
+    }
+    let id = input["id"].as_str().map(str::to_string).unwrap_or_else(|| format!("{kind}-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() % 100000)));
+    match kind {
+        "chart" if input["series"].as_array().is_none_or(|s| s.is_empty()) => return err("chart needs series: [{name, values:[numbers]}]"),
+        "menu" if input["options"].as_array().is_none_or(|s| s.is_empty()) => return err("menu needs options: [{label, say}]"),
+        "diagram" if input["nodes"].as_array().is_none_or(|s| s.is_empty()) => return err("diagram needs nodes: [{id,label}] and edges: [{from,to}]"),
+        "timer" if input["seconds"].as_u64().is_none() => return err("timer needs seconds"),
+        _ => {}
+    }
+    let mut spec = input.clone();
+    spec["id"] = json!(id);
+    crate::emit(json!({"type": "show", "spec": spec}));
+    ok(format!("shown on the desktop as \"{id}\" (show it again with the same id to update it, kind=close to remove it)"))
+}
+
+/// `companion`: the character's mood, a few words, or where it goes.
+pub fn companion(input: &Value) -> ToolOutput {
+    let moods = ["idle", "thinking", "listening", "working", "happy", "confused", "sleeping"];
+    if let Some(m) = input["mood"].as_str() {
+        if !moods.contains(&m) {
+            return err(format!("mood must be one of {}", moods.join(", ")));
+        }
+    }
+    crate::emit(json!({"type": "companion", "mood": input["mood"], "say": input["say"], "go": input["go"]}));
+    ok("done")
+}
+
+fn config_dir() -> PathBuf {
+    oxide_config::Config::path().with_file_name("")
+}
+
+/// `desktop_file`: the JSON files that shape the shell: bar, launcher, wallpaper, companion.
+pub fn desktop_file(input: &Value) -> ToolOutput {
+    let name = input["file"].as_str().unwrap_or("");
+    if !["bar", "launcher", "wallpaper", "companion"].contains(&name) {
+        return err("file must be bar, launcher, wallpaper or companion");
+    }
+    let path = config_dir().join(format!("{name}.json"));
+    let cur: Value = std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_else(|| json!({}));
+    match input["op"].as_str() {
+        Some("get") => ok(serde_json::to_string_pretty(&cur).unwrap_or_default()),
+        Some("patch") => {
+            let mut next = cur.clone();
+            crate::tools::merge_json(&mut next, &input["patch"]);
+            if next == cur {
+                return ok("nothing changed");
+            }
+            if let Some(d) = path.parent() {
+                let _ = std::fs::create_dir_all(d);
+            }
+            match std::fs::write(&path, serde_json::to_string_pretty(&next).unwrap_or_default()) {
+                Ok(()) => ok(format!("{name}.json updated; the shell applies it at once:\n{}", serde_json::to_string_pretty(&next).unwrap_or_default())),
+                Err(e) => err(e.to_string()),
+            }
+        }
+        _ => err("op must be get or patch"),
+    }
+}
+
+fn tasks_path() -> PathBuf {
+    config_dir().join("ai-tasks.json")
+}
+
+pub fn read_tasks() -> Vec<Value> {
+    std::fs::read_to_string(tasks_path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+}
+
+/// `tasks`: the user's to-do list (shown by `show kind=tasks`).
+pub fn tasks(input: &Value) -> ToolOutput {
+    let mut v = read_tasks();
+    match input["op"].as_str() {
+        Some("list") => {}
+        Some("add") => {
+            let t = input["text"].as_str().unwrap_or("").trim();
+            if t.is_empty() {
+                return err("text is required");
+            }
+            v.push(json!({"text": t, "done": false, "due": input["due"]}));
+        }
+        Some(op @ ("done" | "undone" | "remove")) => {
+            let i = match input["index"].as_u64() {
+                Some(i) => i as usize,
+                None => match input["text"].as_str().and_then(|t| v.iter().position(|x| x["text"].as_str().is_some_and(|s| s.to_lowercase().contains(&t.to_lowercase())))) {
+                    Some(i) => i,
+                    None => return err("index or matching text is required"),
+                },
+            };
+            if i >= v.len() {
+                return err("no such task");
+            }
+            if op == "remove" {
+                v.remove(i);
+            } else {
+                v[i]["done"] = json!(op == "done");
+            }
+        }
+        _ => return err("op must be list, add, done, undone or remove"),
+    }
+    let _ = std::fs::write(tasks_path(), serde_json::to_string_pretty(&v).unwrap_or_default());
+    crate::emit(json!({"type": "tasks", "items": v}));
+    let lines: Vec<String> = v.iter().enumerate().map(|(i, t)| format!("{i}. [{}] {}", if t["done"] == true { "x" } else { " " }, t["text"].as_str().unwrap_or(""))).collect();
+    ok(if lines.is_empty() { "no tasks".to_string() } else { lines.join("\n") })
+}
+
+fn expand(p: &str) -> String {
+    match p.strip_prefix("~/") {
+        Some(r) => format!("{}/{r}", std::env::var("HOME").unwrap_or_default()),
+        None if p == "~" => std::env::var("HOME").unwrap_or_default(),
+        None => p.to_string(),
+    }
+}
+
+/// `files`: look through, read, write, move, copy and trash files with real file operations (delete is the one that is asked about).
+pub fn files(input: &Value) -> ToolOutput {
+    let path = expand(input["path"].as_str().unwrap_or("."));
+    let to = input["to"].as_str().map(expand);
+    match input["op"].as_str() {
+        Some("list") => match std::fs::read_dir(&path) {
+            Ok(rd) => {
+                let mut v: Vec<String> = rd
+                    .flatten()
+                    .map(|e| {
+                        let m = e.metadata().ok();
+                        let dir = m.as_ref().is_some_and(|m| m.is_dir());
+                        format!("{}{}  {}", e.file_name().to_string_lossy(), if dir { "/" } else { "" }, m.map_or(String::new(), |m| if dir { String::new() } else { format!("{} B", m.len()) }))
+                    })
+                    .collect();
+                v.sort();
+                v.truncate(300);
+                ok(v.join("\n"))
+            }
+            Err(e) => err(format!("{path}: {e}")),
+        },
+        Some("search") => {
+            let q = input["query"].as_str().unwrap_or("");
+            if q.is_empty() {
+                return err("query is required");
+            }
+            let content = input["content"].as_bool().unwrap_or(false);
+            let out = if content {
+                std::process::Command::new("rg").args(["-n", "--max-count", "3", "--max-columns", "160", "-m", "3", "--", q, &path]).output()
+            } else {
+                std::process::Command::new("bash").args(["-c", &format!("fd -HI -- {q} {path} 2>/dev/null || find {path} -iname '*'{q}'*' 2>/dev/null", q = crate::tools::shell_quote(q), path = crate::tools::shell_quote(&path))]).output()
+            };
+            match out {
+                Ok(o) => {
+                    let t = String::from_utf8_lossy(&o.stdout);
+                    ok(t.lines().take(80).collect::<Vec<_>>().join("\n").chars().take(6000).collect::<String>())
+                }
+                Err(e) => err(e.to_string()),
+            }
+        }
+        Some("read") => match std::fs::read(&path) {
+            Ok(b) => {
+                let t = String::from_utf8_lossy(&b[..b.len().min(60_000)]).to_string();
+                ok(t)
+            }
+            Err(e) => err(format!("{path}: {e}")),
+        },
+        Some("write") => {
+            let text = input["text"].as_str().unwrap_or("");
+            if let Some(d) = std::path::Path::new(&path).parent() {
+                let _ = std::fs::create_dir_all(d);
+            }
+            let r = if input["append"].as_bool().unwrap_or(false) {
+                use std::io::Write;
+                std::fs::OpenOptions::new().create(true).append(true).open(&path).and_then(|mut f| f.write_all(text.as_bytes()))
+            } else {
+                std::fs::write(&path, text)
+            };
+            match r {
+                Ok(()) => ok(format!("{} bytes written to {path}", text.len())),
+                Err(e) => err(format!("{path}: {e}")),
+            }
+        }
+        Some("mkdir") => std::fs::create_dir_all(&path).map(|_| ok(format!("created {path}"))).unwrap_or_else(|e| err(format!("{path}: {e}"))),
+        Some(op @ ("move" | "copy")) => {
+            let Some(to) = to else { return err("to is required") };
+            let r = if op == "move" { std::process::Command::new("mv").args(["-n", "--", &path, &to]).output() } else { std::process::Command::new("cp").args(["-rn", "--", &path, &to]).output() };
+            match r {
+                Ok(o) if o.status.success() => ok(format!("{op} done: {path} -> {to}")),
+                Ok(o) => err(String::from_utf8_lossy(&o.stderr).to_string()),
+                Err(e) => err(e.to_string()),
+            }
+        }
+        // to the trash: reversible, so no question
+        Some("trash") => match std::process::Command::new("gio").args(["trash", "--", &path]).output() {
+            Ok(o) if o.status.success() => ok(format!("{path} is in the trash")),
+            Ok(o) => err(String::from_utf8_lossy(&o.stderr).to_string()),
+            Err(e) => err(format!("gio: {e}")),
+        },
+        Some("delete") => {
+            let p = std::path::Path::new(&path);
+            let r = if p.is_dir() { std::fs::remove_dir_all(p) } else { std::fs::remove_file(p) };
+            r.map(|_| ok(format!("{path} deleted for good"))).unwrap_or_else(|e| err(format!("{path}: {e}")))
+        }
+        _ => err("op must be list, search, read, write, mkdir, move, copy, trash or delete"),
+    }
+}
+
+/// `notify`: a notification now.
+pub fn notify(input: &Value) -> ToolOutput {
+    let title = input["title"].as_str().unwrap_or("Oxide");
+    let body = input["body"].as_str().unwrap_or("");
+    match std::process::Command::new("notify-send").args(["-a", "Oxide", title, body]).status() {
+        Ok(s) if s.success() => ok("notification sent"),
+        _ => err("notify-send failed"),
+    }
+}
+
+/// What the user's desktop looks like right now, in a few lines, put in front of every request.
+pub fn context() -> String {
+    let Ok(Response::State { state }) = call(&Request::GetState) else { return String::new() };
+    let mut s = format!("[desktop] workspace {} ({}), profile {}{}", state.active_workspace, state.layout, state.profile, if state.on_ac { "" } else { ", on battery" });
+    if let Some(f) = &state.focused {
+        s.push_str(&format!("; focused: {} \"{}\"", f.app_id, f.title.chars().take(50).collect::<String>()));
+    }
+    for o in &state.outputs {
+        s.push_str(&format!("; screen {} {}x{} shows workspace {}{}", o.name, o.width, o.height, o.workspace, if o.focused { " (active)" } else { "" }));
+    }
+    for w in state.windows.iter().take(24) {
+        s.push_str(&format!("\n  uid {} ws {} {}{} {} \"{}\"", w.uid, w.workspace, if w.floating { "float " } else { "" }, if w.focused { "FOCUSED " } else { "" }, w.app_id, w.title.chars().take(50).collect::<String>()));
+    }
+    if let Ok(t) = std::fs::read_to_string("/proc/loadavg") {
+        s.push_str(&format!("\n  load {}", t.split_whitespace().next().unwrap_or("?")));
+    }
+    s
+}
+
+/// One line of numbers a second, for the dashboard: `oxide-ai --metrics`.
+pub fn metrics_loop() {
+    use std::io::Write;
+    let mut prev_cpu: Option<(u64, u64)> = None;
+    let mut prev_net: Option<(u64, u64, std::time::Instant)> = None;
+    loop {
+        let mut m = json!({});
+        // cpu
+        if let Some(l) = std::fs::read_to_string("/proc/stat").ok().and_then(|t| t.lines().next().map(str::to_string)) {
+            let n: Vec<u64> = l.split_whitespace().skip(1).filter_map(|x| x.parse().ok()).collect();
+            if n.len() >= 5 {
+                let idle = n[3] + n[4];
+                let total: u64 = n.iter().sum();
+                if let Some((pi, pt)) = prev_cpu {
+                    let dt = total.saturating_sub(pt).max(1);
+                    m["cpu"] = json!(100.0 * (1.0 - idle.saturating_sub(pi) as f64 / dt as f64));
+                }
+                prev_cpu = Some((idle, total));
+            }
+        }
+        // memory
+        if let Ok(t) = std::fs::read_to_string("/proc/meminfo") {
+            let get = |k: &str| t.lines().find(|l| l.starts_with(k)).and_then(|l| l.split_whitespace().nth(1)).and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
+            let (tot, av) = (get("MemTotal:"), get("MemAvailable:"));
+            m["mem"] = json!(100.0 * (tot - av) / tot.max(1.0));
+            m["mem_used_gb"] = json!((tot - av) / 1048576.0);
+            m["mem_total_gb"] = json!(tot / 1048576.0);
+        }
+        // temperature: the hottest of the cpu/gpu-ish sensors
+        let mut temps = vec![];
+        if let Ok(rd) = std::fs::read_dir("/sys/class/hwmon") {
+            for h in rd.flatten() {
+                let name = std::fs::read_to_string(h.path().join("name")).unwrap_or_default().trim().to_string();
+                if let Ok(f) = std::fs::read_to_string(h.path().join("temp1_input")) {
+                    if let Ok(v) = f.trim().parse::<f64>() {
+                        temps.push((name, v / 1000.0));
+                    }
+                }
+            }
+        }
+        if let Some((n, t)) = temps.iter().cloned().max_by(|a, b| a.1.total_cmp(&b.1)) {
+            m["temp"] = json!(t);
+            m["temp_name"] = json!(n);
+        }
+        // gpu: amdgpu / i915 busy files, or nvidia-smi
+        if let Ok(rd) = std::fs::read_dir("/sys/class/drm") {
+            for e in rd.flatten() {
+                if let Ok(b) = std::fs::read_to_string(e.path().join("device/gpu_busy_percent")) {
+                    if let Ok(v) = b.trim().parse::<f64>() {
+                        m["gpu"] = json!(v);
+                        break;
+                    }
+                }
+            }
+        }
+        if m.get("gpu").is_none() {
+            if let Ok(o) = std::process::Command::new("nvidia-smi").args(["--query-gpu=utilization.gpu,temperature.gpu", "--format=csv,noheader,nounits"]).output() {
+                let t = String::from_utf8_lossy(&o.stdout);
+                let mut it = t.trim().split(',').map(|x| x.trim().parse::<f64>().ok());
+                if let (Some(Some(u)), Some(Some(tmp))) = (it.next(), it.next()) {
+                    m["gpu"] = json!(u);
+                    m["gpu_temp"] = json!(tmp);
+                }
+            }
+        }
+        // disk
+        if let Ok(o) = std::process::Command::new("df").args(["--output=pcent,avail", "-B1", "/"]).output() {
+            let t = String::from_utf8_lossy(&o.stdout);
+            if let Some(l) = t.lines().nth(1) {
+                let mut it = l.split_whitespace();
+                m["disk"] = json!(it.next().and_then(|p| p.trim_end_matches('%').parse::<f64>().ok()).unwrap_or(0.0));
+                m["disk_free_gb"] = json!(it.next().and_then(|p| p.parse::<f64>().ok()).unwrap_or(0.0) / 1e9);
+            }
+        }
+        // network (all but lo)
+        if let Ok(t) = std::fs::read_to_string("/proc/net/dev") {
+            let (mut rx, mut tx) = (0u64, 0u64);
+            for l in t.lines().skip(2) {
+                let (name, rest) = l.split_once(':').unwrap_or(("", ""));
+                if name.trim() == "lo" {
+                    continue;
+                }
+                let n: Vec<u64> = rest.split_whitespace().filter_map(|x| x.parse().ok()).collect();
+                if n.len() > 8 {
+                    rx += n[0];
+                    tx += n[8];
+                }
+            }
+            let now = std::time::Instant::now();
+            if let Some((prx, ptx, pt)) = prev_net {
+                let dt = now.duration_since(pt).as_secs_f64().max(0.1);
+                m["net_down"] = json!(rx.saturating_sub(prx) as f64 / dt);
+                m["net_up"] = json!(tx.saturating_sub(ptx) as f64 / dt);
+            }
+            prev_net = Some((rx, tx, now));
+        }
+        // battery
+        if let Ok(rd) = std::fs::read_dir("/sys/class/power_supply") {
+            for e in rd.flatten().filter(|e| e.file_name().to_string_lossy().starts_with("BAT")) {
+                if let Ok(c) = std::fs::read_to_string(e.path().join("capacity")) {
+                    m["battery"] = json!(c.trim().parse::<f64>().unwrap_or(0.0));
+                    m["charging"] = json!(std::fs::read_to_string(e.path().join("status")).unwrap_or_default().trim() == "Charging");
+                    break;
+                }
+            }
+        }
+        // the busiest process
+        if let Ok(o) = std::process::Command::new("ps").args(["-eo", "comm,%cpu,%mem", "--sort=-%cpu", "--no-headers"]).output() {
+            let t = String::from_utf8_lossy(&o.stdout);
+            let top: Vec<Value> = t.lines().take(3).filter_map(|l| {
+                let p: Vec<&str> = l.split_whitespace().collect();
+                (p.len() >= 3).then(|| json!({"name": p[0], "cpu": p[1].parse::<f64>().unwrap_or(0.0), "mem": p[2].parse::<f64>().unwrap_or(0.0)}))
+            }).collect();
+            m["top"] = json!(top);
+        }
+        let line = format!("{m}\n");
+        if std::io::stdout().write_all(line.as_bytes()).and_then(|_| std::io::stdout().flush()).is_err() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1000));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn layouts_fill_the_area_without_overlap() {
+        for kind in ["grid", "columns", "rows", "main_side"] {
+            for n in 1..=7 {
+                let r = layout_rects(kind, n);
+                assert_eq!(r.len(), n, "{kind} {n}");
+                for a in &r {
+                    assert!(a[0] >= 0 && a[1] >= 0 && a[0] + a[2] <= 1000 && a[1] + a[3] <= 1000 && a[2] > 0 && a[3] > 0, "{kind} {n}: {a:?}");
+                }
+                for (i, a) in r.iter().enumerate() {
+                    for b in r.iter().skip(i + 1) {
+                        let overlap = a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3];
+                        assert!(!overlap, "{kind} {n}: {a:?} {b:?}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn files_write_read_move_trash_roundtrip() {
+        let d = std::env::temp_dir().join(format!("oxide-ai-files-{}", std::process::id()));
+        let p = d.join("a.txt");
+        let ps = p.to_string_lossy().to_string();
+        assert!(files(&json!({"op": "write", "path": ps, "text": "hello"})).ok);
+        assert_eq!(files(&json!({"op": "read", "path": ps})).text, "hello");
+        let q = d.join("b.txt").to_string_lossy().to_string();
+        assert!(files(&json!({"op": "move", "path": ps, "to": q})).ok);
+        assert!(!p.exists());
+        assert!(files(&json!({"op": "list", "path": d.to_string_lossy()})).text.contains("b.txt"));
+        assert!(files(&json!({"op": "search", "path": d.to_string_lossy(), "query": "b.tx"})).text.contains("b.txt"));
+        assert!(files(&json!({"op": "delete", "path": q})).ok);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn show_checks_its_spec() {
+        assert!(!show(&json!({"kind": "chart"})).ok);
+        assert!(!show(&json!({"kind": "nope"})).ok);
+        assert!(!show(&json!({"kind": "timer"})).ok);
+    }
+}

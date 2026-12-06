@@ -25,10 +25,19 @@ Item {
     property string permission: "safe"  // "ask" | "safe" | "full"
     readonly property ListModel messages: ListModel {}
     property int streaming: -1          // index of the assistant message being written
+    property bool lastByVoice: false    // the request being worked on was spoken
+    property string lastReply: ""       // the last finished answer (for speaking it)
+    // the companion (see Companion.qml): panels to draw, mood changes, the to-do list
+    signal panel(var spec)
+    signal companionCue(var cue)
+    signal tasksChanged(var items)
+    signal turnDone(string reply, bool byVoice)
+    signal failed(string message)
 
-    function send(text) {
+    function send(text, byVoice) {
         const t = text.trim();
         if (t === "" || busy) return;
+        lastByVoice = !!byVoice;
         messages.append(blank({ "kind": "user", "text": t }));
         busy = true;
         thinking = true;
@@ -105,10 +114,25 @@ Item {
         case "error":
             thinking = false;
             messages.append(blank({ "kind": "error", "text": ev.message }));
+            failed(ev.message);
             break;
-        case "done":
+        case "show":
+            panel(ev.spec);
+            break;
+        case "companion":
+            companionCue(ev);
+            break;
+        case "tasks":
+            tasksChanged(ev.items);
+            break;
+        case "done": {
             busy = false; thinking = false; streaming = -1;
+            let reply = "";
+            for (let i = messages.count - 1; i >= 0; i--) { const m = messages.get(i); if (m.kind === "assistant") { reply = m.text; break; } if (m.kind === "user") break; }
+            lastReply = reply;
+            turnDone(reply, lastByVoice);
             break;
+        }
         }
     }
 

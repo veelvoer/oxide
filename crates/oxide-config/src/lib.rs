@@ -699,6 +699,7 @@ impl Default for Config {
             b("ALT", "space", Exec("oxide-ctl launcher".into())),
             b("SUPER", "comma", Exec("oxide-settings".into())),
             b("SUPER", "a", Exec("oxide-ctl ipc ai toggle".into())),
+            b("SUPER+SHIFT", "a", Exec("oxide-ctl ipc companion toggle".into())),
             b("SUPER", "z", Exec("oxide-ctl ipc shell toggleControl".into())),
             b("SUPER", "o", Exec("oxide-ctl ipc shell toggleWindow".into())),
             b("SUPER", "d", Exec("oxide-ctl ipc shell toggleLauncher".into())),
