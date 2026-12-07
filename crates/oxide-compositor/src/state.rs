@@ -472,6 +472,9 @@ impl Oxide {
             drm: None,
             cursor: crate::cursor::CursorLoader::new(&config.general.cursor_theme, config.general.cursor_size),
         };
+        // what is in the file is the user's config; the effective one (profile applied) is made from it. Leaving the user's
+        // config at the defaults made the first power tick replace everything with defaults (borders, gaps, rounding)
+        s.user_config = config.clone();
         s.config = config.clone();
         s.compile_binds();
         crate::screencopy::init(&dh);

@@ -199,7 +199,17 @@ pub fn companion(input: &Value) -> ToolOutput {
             return err(format!("mood must be one of {}", moods.join(", ")));
         }
     }
-    crate::emit(json!({"type": "companion", "mood": input["mood"], "say": input["say"], "go": input["go"]}));
+    const GESTURES: &[&str] = &[
+        "wave", "wave2", "clap", "cheer", "celebrate", "dance", "spin", "flip", "jump", "nod", "no", "shrug", "bow", "stretch", "yawn", "scratch", "look", "salute", "thumbsup", "facepalm", "dizzy", "sneeze", "laugh", "sad", "angry", "love", "surprised", "whistle", "think", "read", "search", "shiver", "wink", "tada", "drumroll", "hug", "nervous", "tilt", "bounce", "wobble", "peek", "sparkle",
+    ];
+    if let Some(g) = input["gesture"].as_str() {
+        if !GESTURES.contains(&g) {
+            return err(format!("gesture must be one of {}", GESTURES.join(", ")));
+        }
+    }
+    // pointing: {x, y} as fractions of the screen (0..1), or {window: uid}, optional {hold: seconds}; `false` lowers the hand
+    let point = if input["stop_pointing"].as_bool() == Some(true) { json!(false) } else { input["point"].clone() };
+    crate::emit(json!({"type": "companion", "mood": input["mood"], "say": input["say"], "go": input["go"], "gesture": input["gesture"], "point": point}));
     ok("done")
 }
 

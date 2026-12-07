@@ -45,6 +45,12 @@ pub fn definitions(cfg: &AiConfig) -> Vec<Value> {
     t.push(small("fetch_url", "Fetch a web page as plain text.", json!({"url": {"type": "string"}}), &["url"]));
     t.push(small("reminder", "Show a notification after N seconds.", json!({"seconds": {"type": "integer"}, "message": {"type": "string"}}), &["seconds", "message"]));
     t.push(small("wait", "Wait up to 10 seconds, e.g. for an app to open.", json!({"seconds": {"type": "number"}}), &["seconds"]));
+    t.push(small(
+        "mod",
+        "Mods are how you change Oxide or the Quickshell bar for something Settings cannot do (a new bar widget, a panel, a tweak): a mod is a QML file the shell loads while it runs, so nothing reloads and you stay on screen; the user switches mods on and off in Settings > Mods. Use action `create` (id: lowercase-with-dashes, name, description, qml: the whole file; creating with an existing id replaces it and loads the new code), `list`, `read` (id), `enable`, `disable`, `remove`. In the QML start with `import Quickshell`, `import QtQuick`, `import Oxide` and use OxideState (workspaces, windows, focus, dispatch) and OxideTheme (bg, surface, raised, text, muted, accent, ink, good, warn, bad) so it matches the theme; the root is usually a `Scope` holding a `PanelWindow` (anchors, WlrLayershell from Quickshell.Wayland), or an `Item`. Prefer a setting from oxide_config/desktop_file when one exists; make a mod only when there is none.",
+        json!({"action": {"type": "string", "enum": ["create", "list", "read", "enable", "disable", "remove"]}, "id": {"type": "string"}, "name": {"type": "string"}, "description": {"type": "string"}, "qml": {"type": "string"}}),
+        &["action"],
+    ));
     t.push(small("remember", "Store a lasting fact about the user (preferences, habits, names). One short sentence.", json!({"fact": {"type": "string"}}), &["fact"]));
     t.push(small("forget", "Delete stored facts that contain this text.", json!({"text": {"type": "string"}}), &["text"]));
     // the desktop: single windows, layouts, panels drawn on the desktop, the character
@@ -52,7 +58,7 @@ pub fn definitions(cfg: &AiConfig) -> Vec<Value> {
     t.push(small("arrange", "Arrange windows in a layout inside the usable screen area: grid, columns, rows, main_side (one big left, the rest stacked right), cascade, or custom with placements [{uid,x,y,w,h}] in permille (0-1000) of the area. Without `windows` every window of `workspace` (or all) is arranged; with `workspace` they are moved there first and it is shown. Returns where every window ended up.", json!({"layout": {"type": "string", "enum": ["grid", "columns", "rows", "main_side", "cascade", "custom"]}, "windows": {"type": "array", "items": {"type": "integer"}, "description": "uids, in order (the first gets the biggest place in main_side)"}, "workspace": {"type": "integer"}, "placements": {"type": "array", "items": {"type": "object"}}}), &[]));
     t.push(small("wait_window", "After open_app: wait until a window whose app id or title contains `match` exists and return its uid (up to 30 s). `ignore` lists uids that were already there.", json!({"match": {"type": "string"}, "seconds": {"type": "number"}, "ignore": {"type": "array", "items": {"type": "integer"}}}), &["match"]));
     t.push(small("show", "Draw something on the user's desktop next to you: kind dashboard (live CPU, GPU, memory, temperature, disk, network, battery; `metrics` picks which), chart (series [{name, values}], labels, type line|bar, unit), tasks (the to-do list, live), menu (options [{label, say}]: a tap sends `say` back to you), text (lines), diagram (nodes [{id,label}], edges [{from,to,label}]), timer (seconds, label), or close (id). Give an `id` to update a panel. `title` for all. Use it whenever a picture says more than words.", json!({"kind": {"type": "string", "enum": ["dashboard", "chart", "tasks", "menu", "text", "diagram", "timer", "close"]}, "id": {"type": "string"}, "title": {"type": "string"}, "metrics": {"type": "array", "items": {"type": "string"}}, "series": {"type": "array", "items": {"type": "object"}}, "labels": {"type": "array", "items": {"type": "string"}}, "type": {"type": "string"}, "unit": {"type": "string"}, "options": {"type": "array", "items": {"type": "object"}}, "lines": {"type": "array", "items": {"type": "string"}}, "nodes": {"type": "array", "items": {"type": "object"}}, "edges": {"type": "array", "items": {"type": "object"}}, "seconds": {"type": "integer"}, "label": {"type": "string"}, "ttl": {"type": "integer", "description": "close by itself after this many seconds"}}), &["kind"]));
-    t.push(small("companion", "Your own body: mood (idle, thinking, listening, working, happy, confused, sleeping), `say` a few words in a bubble (and out loud when voice is on), `go` somewhere (top-left, top-right, bottom-left, bottom-right, center, or window to sit on the focused window's corner).", json!({"mood": {"type": "string"}, "say": {"type": "string"}, "go": {"type": "string"}}), &[]));
+    t.push(small("companion", "Your own body, Ferro (the Oxide logo come alive: a tall tile with a face and two small tile hands). mood (idle, thinking, listening, working, happy, confused, sleeping), `say` a few words in a bubble (and out loud when voice is on), `go` somewhere (top-left, top-right, bottom-left, bottom-right, center, or window to sit on the focused window's corner), `gesture` (wave, wave2, clap, cheer, celebrate, dance, spin, flip, jump, nod, no, shrug, bow, stretch, yawn, scratch, look, salute, thumbsup, facepalm, dizzy, sneeze, laugh, sad, angry, love, surprised, whistle, think, read, search, shiver, wink, tada, drumroll, hug, nervous, tilt, bounce, wobble, peek, sparkle) and `point`: aim your hand at a place on the screen and pulse a ring there, to show or teach something: {x, y} as fractions of the screen (0..1; the bar is at the top, y about 0.02) or {window: uid}, optional {hold: seconds}; stop_pointing lowers the hand. To teach, combine point + say (one short step at a time) and wait for the user.", json!({"mood": {"type": "string"}, "say": {"type": "string"}, "go": {"type": "string"}, "gesture": {"type": "string"}, "point": {"type": "object"}, "stop_pointing": {"type": "boolean"}}), &[]));
     t.push(small("tasks", "The user's to-do list: op list, add (text, due), done/undone/remove (index or text).", json!({"op": {"type": "string", "enum": ["list", "add", "done", "undone", "remove"]}, "text": {"type": "string"}, "index": {"type": "integer"}, "due": {"type": "string"}}), &["op"]));
     t.push(small("desktop_file", "The shell's own settings files: bar (modules left/center/right, position, height, style...), launcher, wallpaper (mode photo|image|color|slideshow|theme, photo, path, color, fit, folder, interval, shuffle), companion (your own look and behavior). op get or patch (merged, applied at once).", json!({"file": {"type": "string", "enum": ["bar", "launcher", "wallpaper", "companion"]}, "op": {"type": "string", "enum": ["get", "patch"]}, "patch": {"type": "object"}}), &["file", "op"]));
     t.push(small("files", "Real file operations (no shell needed): list, search (query; content=true searches inside files), read, write (text, append), mkdir, move/copy (to), trash (recoverable), delete (for good). `~` is the home folder.", json!({"op": {"type": "string", "enum": ["list", "search", "read", "write", "mkdir", "move", "copy", "trash", "delete"]}, "path": {"type": "string"}, "to": {"type": "string"}, "query": {"type": "string"}, "content": {"type": "boolean"}, "text": {"type": "string"}, "append": {"type": "boolean"}}), &["op", "path"]));
@@ -465,6 +471,30 @@ pub fn execute(name: &str, input: &Value) -> ToolOutput {
         "wait" => {
             std::thread::sleep(std::time::Duration::from_secs_f64(input["seconds"].as_f64().unwrap_or(1.0).clamp(0.0, 10.0)));
             ToolOutput::ok("ok")
+        }
+        "mod" => {
+            use oxide_config::mods;
+            let id = input["id"].as_str().unwrap_or("");
+            match input["action"].as_str().unwrap_or("") {
+                "list" => ToolOutput::ok(serde_json::to_string_pretty(&mods::list()).unwrap_or_default()),
+                "read" => match mods::read_code(id) {
+                    Some(c) => ToolOutput::ok(c),
+                    None => ToolOutput::err("no such mod"),
+                },
+                "create" => match mods::create(id, input["name"].as_str().unwrap_or(id), input["description"].as_str().unwrap_or(""), input["qml"].as_str().unwrap_or("")) {
+                    Ok(()) => ToolOutput::ok("mod saved and switched on: the shell loads it now. If it does not show, look at ~/.cache/oxide/shell.log for its QML errors."),
+                    Err(e) => ToolOutput::err(e),
+                },
+                "enable" | "disable" if mods::valid_id(id) => {
+                    mods::set_enabled(id, input["action"] == "enable");
+                    ToolOutput::ok("done")
+                }
+                "remove" => match mods::remove(id) {
+                    Ok(()) => ToolOutput::ok("removed"),
+                    Err(e) => ToolOutput::err(e),
+                },
+                _ => ToolOutput::err("unknown action or bad id"),
+            }
         }
         "remember" => ToolOutput::ok(if crate::memory::add(input["fact"].as_str().unwrap_or("")) { "remembered" } else { "not stored (duplicate or too short)" }),
         "forget" => ToolOutput::ok(format!("{} fact(s) forgotten", crate::memory::forget(input["text"].as_str().unwrap_or("")))),

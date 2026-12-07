@@ -9,6 +9,8 @@ PanelWindow {
     id: win
     property bool shown: false
     property real contentWidth: 440
+    // Escape closes it (a panel with a text field turns this off while there is text to throw away first)
+    property bool escapeDismisses: true
     property bool wantsKeyboard: false
     default property alias content: box.data
     signal dismissed()
@@ -43,5 +45,5 @@ PanelWindow {
         MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onWheel: w => w.accepted = false }
     }
 
-    Shortcut { sequence: "Escape"; enabled: win.shown; onActivated: win.dismissed() }
+    Shortcut { sequence: "Escape"; enabled: win.shown && win.escapeDismisses; onActivated: win.dismissed() }
 }

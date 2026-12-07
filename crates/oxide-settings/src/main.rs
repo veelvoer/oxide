@@ -9,6 +9,7 @@ mod phonepage;
 mod presetpage;
 mod barpage;
 mod launcherpage;
+mod modspage;
 mod shellpage;
 mod themepage;
 mod shortcuts;
@@ -49,6 +50,7 @@ pub enum Page {
     Own,
     Config,
     Presets,
+    Mods,
 }
 
 struct NavItem {
@@ -66,7 +68,7 @@ const fn nav(page: Page, name: &'static str, icon: &'static str, group: &'static
 }
 
 impl Page {
-    const ALL: [NavItem; 21] = [
+    const ALL: [NavItem; 22] = [
         nav(Page::Wifi, "Wi-Fi", "wifi", "System", "network internet wireless password connect", false),
         nav(Page::Bluetooth, "Bluetooth", "bluetooth", "System", "headphones pair device speaker", false),
         nav(Page::Sound, "Sound", "volume-high", "System", "volume audio speaker microphone mute output input", false),
@@ -86,6 +88,7 @@ impl Page {
         nav(Page::Terminal, "Terminal", "console-line", "Desktop", "kitty fish font size opacity padding cursor shell prompt", false),
         nav(Page::Apps, "Apps", "console-line", "Oxide", "startup autostart rules environment variables xwayland", true),
         nav(Page::Own, "Own configs", "text-box-edit-outline", "Oxide", "own custom kitty fish gtk shell editor syntax file upload import", true),
+        nav(Page::Mods, "Mods", "puzzle-outline", "Oxide", "mods add-ons extensions widgets custom qml assistant bar panel plugin", false),
         nav(Page::Presets, "Presets", "tune-variant", "Oxide", "save backup github sign in sync gist preset profile share export import setup", false),
         nav(Page::Config, "Config", "cog-outline", "Oxide", "import export reset file hyprland backup update version", false),
     ];
@@ -611,6 +614,7 @@ impl eframe::App for App {
                             Page::Sound => syspages::sound(self, ui),
                             Page::Power => syspages::power(self, ui),
                             Page::Presets => presetpage::page(self, ui),
+                            Page::Mods => modspage::page(self, ui),
                             Page::Phone => phonepage::page(self, ui),
                             Page::Appearance => pages::appearance(self, ui),
                             Page::Layout => pages::layout(self, ui),
@@ -622,6 +626,7 @@ impl eframe::App for App {
                             Page::Terminal => termpage::page(self, ui),
                             Page::Own => ownpage::page(self, ui),
                             Page::Presets => presetpage::page(self, ui),
+                            Page::Mods => modspage::page(self, ui),
                             Page::Config => pages::config(self, ui),
                         }
                         ui.add_space(110.0);
