@@ -48,6 +48,7 @@ pub fn needs_confirmation(mode: &str, name: &str, input: &Value) -> (bool, &'sta
         "ask" => {
             // looking is free; everything else is asked
             let harmless = matches!(name, "oxide_state" | "screenshot" | "system_info" | "wait" | "remember" | "forget" | "wait_window" | "companion" | "show" | "tasks");
+            // (a mod is code the shell runs: changing one is not harmless, listing and reading are)
             (!harmless, risk)
         }
         _ => {

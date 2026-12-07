@@ -6,7 +6,7 @@ use oxide_config::Action;
 use oxide_ipc::{call, Request, Response};
 
 fn usage() -> ! {
-    eprintln!("usage: oxide-ctl <input ...|restart-shell|subscribe|get-config|reload|unlock|lock|state|set <config.toml>|import-hyprland [file] [--write]|dispatch <json-action>|exec <cmd>|workspace <n>|rule <app> k=v..|terminal [cmd]|files|ipc <target> <fn>|preset <list|save|use|delete> [name]|doctor|edit-config [line]|signal <busy|error|ok|clear> [--pid N]|default-config|quit>");
+    eprintln!("usage: oxide-ctl <input ...|restart-shell|subscribe|get-config|reload|unlock|lock|state|set <config.toml>|import-hyprland [file] [--write]|dispatch <json-action>|exec <cmd>|workspace <n>|rule <app> k=v..|terminal [cmd]|files|ipc <target> <fn>|mods [list|enable|disable|remove] |preset <list|save|use|delete> [name]|doctor|edit-config [line]|signal <busy|error|ok|clear> [--pid N]|default-config|quit>");
     std::process::exit(2)
 }
 
@@ -205,6 +205,30 @@ fn main() {
         Some("clip") => clip::run(&a[1..]),
         Some("theme") => theme_cmd(&a[1..]),
         Some("update") => update::cmd(&a[1..]),
+        Some("mods") => {
+            // the shell reads this to know what to load; Settings and the assistant use the same store
+            match a.get(1).map(String::as_str) {
+                Some("json") | None => println!("{}", serde_json::to_string(&oxide_config::mods::list()).unwrap_or_else(|_| "[]".into())),
+                Some("list") => {
+                    for m in oxide_config::mods::list() {
+                        println!("{} {}  {}  {}", if m.enabled { "on " } else { "off" }, m.id, m.name, m.description);
+                    }
+                }
+                Some("enable") if a.len() > 2 => oxide_config::mods::set_enabled(&a[2], true),
+                Some("disable") if a.len() > 2 => oxide_config::mods::set_enabled(&a[2], false),
+                Some("remove") if a.len() > 2 => {
+                    if let Err(e) = oxide_config::mods::remove(&a[2]) {
+                        eprintln!("{e}");
+                        std::process::exit(1)
+                    }
+                }
+                _ => {
+                    eprintln!("usage: oxide-ctl mods [json|list|enable <id>|disable <id>|remove <id>]");
+                    std::process::exit(2)
+                }
+            }
+            std::process::exit(0)
+        }
         Some("phone") => phone::cmd(&a[1..]),
         _ => {}
     }

@@ -54,6 +54,33 @@ Scope {
     }
     readonly property string mood: cue !== "" ? cue : listening ? "listening" : confirming ? "confused" : ai.busy ? (toolRunning ? "working" : "thinking") : sleepy ? "sleeping" : "idle"
     Timer { id: cueTimer; onTriggered: root.cue = "" }
+    // pointing: the hand aims at a place on this screen and a ring pulses there (to show where something is, or what to press)
+    property bool ringOn: false
+    property real ringX: 0
+    property real ringY: 0
+    Timer { id: unpoint; interval: 6000; onTriggered: root.stopPointing() }
+    function pointAtScreen(x, y, holdMs) {
+        ringX = x; ringY = y; ringOn = true;
+        body.pointAt((x - char.x) / body.unit, (y - char.y) / body.unit);
+        unpoint.interval = holdMs && holdMs > 0 ? holdMs : 6000;
+        unpoint.restart();
+        poke();
+    }
+    function stopPointing() { unpoint.stop(); ringOn = false; body.stopPoint(); }
+    // {x, y} as fractions of the screen (0..1), or {window: uid}, optionally {hold: seconds}
+    function pointTarget(p) {
+        let x = -1, y = -1;
+        if (p.window !== undefined && p.window !== null) {
+            const w = OxideState.windows.find(w => w.uid === p.window);
+            const o = OxideState.outputs.find(o => o.name === (win.screen ? win.screen.name : "")) || OxideState.outputs[0];
+            if (w && w.geometry && o) { x = w.geometry[0] + w.geometry[2] / 2 - o.x; y = w.geometry[1] + w.geometry[3] / 2 - o.y; }
+        } else if (p.x !== undefined && p.y !== undefined) {
+            x = p.x <= 1.0001 && p.y <= 1.0001 ? p.x * win.width : p.x;
+            y = p.x <= 1.0001 && p.y <= 1.0001 ? p.y * win.height : p.y;
+        }
+        if (x < 0 || y < 0) return;
+        pointAtScreen(Math.max(0, Math.min(win.width, x)), Math.max(0, Math.min(win.height, y)), (p.hold || 6) * 1000);
+    }
     function setCue(m, ms) { cue = m; cueTimer.interval = ms || 2200; cueTimer.restart(); if (m !== "sleeping") poke(); }
     Timer { interval: 20000; running: root.shown && root.sleepMinutes > 0; repeat: true; onTriggered: { if (!ai.busy && !root.listening && !root.speaking && !input.open && Date.now() - root.lastActivity > root.sleepMinutes * 60000) root.sleepy = true; } }
 
@@ -108,6 +135,32 @@ Scope {
         Item { id: bubbleHit; x: bubble.x; y: bubble.y; width: bubble.visible && bubble.opacity > 0.3 ? bubble.width : 0; height: bubble.visible && bubble.opacity > 0.3 ? bubble.height : 0 }
         Item { id: inputHit; x: input.x; y: input.y; width: input.open ? input.width : 0; height: input.open ? input.height : 0 }
         Item { id: menuHit; x: menu.x; y: menu.y; width: menu.open ? menu.width : 0; height: menu.open ? menu.height : 0 }
+
+        // ---- what it points at: a ring that pulses where the hand is aimed
+        Item {
+            id: pointRing
+            x: root.ringX - 26; y: root.ringY - 26; width: 52; height: 52
+            visible: root.ringOn
+            opacity: root.ringOn ? 1 : 0
+            Behavior on opacity { NumberAnimation { duration: Theme.normal } }
+            Repeater {
+                model: 2
+                Rectangle {
+                    required property int index
+                    anchors.centerIn: parent
+                    width: 52; height: 52; radius: 26
+                    color: "transparent"; border.width: 3; border.color: Theme.accent
+                    property real t: 0
+                    scale: 0.35 + 0.75 * t; opacity: (1 - t) * 0.9
+                    SequentialAnimation on t {
+                        running: root.ringOn; loops: Animation.Infinite
+                        PauseAnimation { duration: index * 550 }
+                        NumberAnimation { from: 0; to: 1; duration: 1100; easing.type: Easing.OutCubic }
+                    }
+                }
+            }
+            Rectangle { anchors.centerIn: parent; width: 8; height: 8; radius: 4; color: Theme.accent }
+        }
 
         // ---- the character
         Item {
@@ -286,8 +339,8 @@ Scope {
 
     // a greeting: it pops in, looks around, blinks
     SequentialAnimation { id: entrance
-        ScriptAction { script: { body.hopNow(); } }
-        PauseAnimation { duration: 400 }
+        ScriptAction { script: { body.play("wave"); } }
+        PauseAnimation { duration: 1100 }
         ScriptAction { script: { body.blinkNow(); input.open = true; input.focusField(); } }
     }
 
@@ -334,13 +387,16 @@ Scope {
             if (reply !== "") { root.setCue("happy", 1500); hideBubble.interval = Math.min(16000, Math.max(4500, reply.length * 55)); hideBubble.restart(); }
             if (reply !== "" && root.voiceReplies && (byVoice || root.cfg.voiceAlways)) root.speak(reply);
         }
-        function onFailed(message) { root.setCue("confused", 3000); root.bubbleText = message; hideBubble.interval = 9000; hideBubble.restart(); }
+        function onFailed(message) { root.setCue("confused", 3000); body.play("shrug"); root.bubbleText = message; hideBubble.interval = 9000; hideBubble.restart(); }
         function onPanel(spec) { root.showPanel(spec); }
         function onCompanionCue(c) {
             if (!root.shown) root.shown = true;
             if (c.mood) root.setCue(c.mood, c.mood === "sleeping" ? 4000 : 3500);
             if (c.say) { root.bubbleText = c.say; hideBubble.interval = Math.max(3500, c.say.length * 55); hideBubble.restart(); if (root.voiceReplies) root.speak(c.say); }
             if (c.go) root.goTo(c.go);
+            if (c.gesture) body.play(c.gesture);
+            if (c.point) root.pointTarget(c.point);
+            if (c.point === false) root.stopPointing();
         }
         function onTasksChanged(items) { root.tasks = items; }
     }
@@ -564,6 +620,9 @@ Scope {
         function ask(text: string): void { root.shown = true; root.ai.send(text, false); }
         function listen(): void { root.shown = true; root.listen(); }
         // for tests and demos: hold a mood for a minute ("idle" lets go)
+        function gesture(name: string): void { root.shown = true; body.play(name); }
+        function point(x: real, y: real): void { root.shown = true; root.pointTarget({ x: x, y: y }); }
+        function unpoint(): void { root.stopPointing(); }
         function mood(name: string): void { root.shown = true; if (name === "idle") root.cue = ""; else root.setCue(name, 60000); }
     }
 }

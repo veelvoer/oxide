@@ -67,6 +67,7 @@ ShellRoot {
     ConfigError {}
     WhatsNew {}
     UpdateOffer {}
+    ModHost {}
     WindowOptions { shown: root.windowShown; onDismissed: root.windowShown = false }
     Clipboard { shown: root.clipboardShown; onDismissed: root.clipboardShown = false }
 

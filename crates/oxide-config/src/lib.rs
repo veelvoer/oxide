@@ -2,6 +2,7 @@
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
+pub mod mods;
 pub mod presets;
 pub mod sync;
 pub mod ai;

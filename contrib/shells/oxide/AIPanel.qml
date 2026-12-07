@@ -6,7 +6,9 @@ Dock {
     id: root
     required property var ai
     // a sidebar: windows make room for it; close it with the X, Esc or Super+A
-    contentWidth: 440
+    // wide enough to read answers (and code) comfortably: 40 % of the screen, between 520 and 820 px
+    contentWidth: Math.round(Math.max(520, Math.min(820, (screen ? screen.width : 1920) * 0.4)))
+    escapeDismisses: input.text === ""
     wantsKeyboard: true
 
     onShownChanged: if (shown) { input.forceActiveFocus(); chat.positionViewAtEnd(); }
@@ -59,7 +61,7 @@ Dock {
             id: chat
             x: 12; y: 68
             width: parent.width - 24
-            height: parent.height - 68 - 76
+            height: parent.height - 68 - 24 - inputBox.height
             clip: true
             spacing: 10
             // new messages rise in
@@ -101,14 +103,14 @@ Dock {
                         Rectangle {
                             id: bubble
                             anchors.right: parent.right
-                            width: Math.min(parent.width * 0.85, userText.implicitWidth + 28)
+                            width: Math.min(parent.width * 0.9, userText.implicitWidth + 28)
                             height: userText.implicitHeight + 20
                             radius: Theme.rBox
                             color: Theme.accent
                             Txt {
                                 id: userText
                                 x: 14; y: 10
-                                width: Math.min(implicitWidth, root.contentWidth * 0.85 - 28)
+                                width: Math.min(implicitWidth, chat.width * 0.9 - 28)
                                 text: msg.text
                                 wrapMode: Text.Wrap
                                 color: Theme.ink
@@ -294,36 +296,62 @@ Dock {
 
         // ---------------- input ----------------
         Rectangle {
-            x: 12; y: parent.height - 64
-            width: parent.width - 24; height: 52
+            id: inputBox
+            x: 12
+            // grows with what you type (up to about six lines), the chat above makes room
+            height: Math.min(170, Math.max(52, input.contentHeight + 28))
+            y: parent.height - 12 - height
+            width: parent.width - 24
+            Behavior on height { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
             radius: Theme.rBox
             color: Theme.raised
             border.color: input.activeFocus ? Theme.alpha(Theme.accent, 0.7) : Theme.alpha(Theme.accent, 0)
             Behavior on border.color { ColorAnimation { duration: Theme.fast } }
-            TextInput {
-                id: input
+            Flickable {
+                id: scroller
                 x: 16
                 width: parent.width - 16 - 56
+                height: parent.height - 16
                 anchors.verticalCenter: parent.verticalCenter
-                color: Theme.text
-                selectionColor: Theme.accent
-                font.pixelSize: 14
+                contentHeight: input.contentHeight
                 clip: true
-                enabled: root.ai.ready
-                Keys.onReturnPressed: { root.ai.send(text); text = ""; }
-                Keys.onEnterPressed: { root.ai.send(text); text = ""; }
+                boundsBehavior: Flickable.StopAtBounds
+                // keep the cursor in view while typing a long message
+                function follow() { const r = input.cursorRectangle; if (r.y < contentY) contentY = r.y; else if (r.y + r.height > contentY + height) contentY = r.y + r.height - height; }
+                TextEdit {
+                    id: input
+                    width: parent.width
+                    color: Theme.text
+                    selectionColor: Theme.accent
+                    font.pixelSize: 14
+                    wrapMode: TextEdit.Wrap
+                    // the chat never loses the cursor to a click somewhere else in the panel
+                    enabled: root.ai.ready
+                    onCursorRectangleChanged: scroller.follow()
+                    // Enter sends, Shift+Enter is a new line, Escape throws the text away
+                    Keys.onPressed: event => {
+                        if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && !(event.modifiers & Qt.ShiftModifier)) {
+                            root.ai.send(text);
+                            text = "";
+                            event.accepted = true;
+                        } else if (event.key === Qt.Key_Escape && text !== "") {
+                            text = "";
+                            event.accepted = true;
+                        }
+                    }
+                }
             }
             Txt {
                 visible: input.text === ""
                 x: 16
-                anchors.verticalCenter: parent.verticalCenter
-                text: root.ai.busy ? "Working..." : "Ask anything..."
+                y: 17
+                text: root.ai.busy ? "Working..." : "Ask anything... (Shift+Enter for a new line)"
                 color: Theme.muted
                 font.pixelSize: 14
             }
             Rectangle {
                 width: 38; height: 38; radius: Theme.rControl
-                anchors { right: parent.right; rightMargin: 7; verticalCenter: parent.verticalCenter }
+                anchors { right: parent.right; rightMargin: 7; bottom: parent.bottom; bottomMargin: 7 }
                 color: root.ai.busy ? Theme.surface : Theme.accent
 
                 Icon { anchors.centerIn: parent; name: root.ai.busy ? "stop-circle-outline" : "send"; size: 19; color: root.ai.busy ? Theme.text : Theme.ink }

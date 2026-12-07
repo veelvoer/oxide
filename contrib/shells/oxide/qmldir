@@ -9,6 +9,7 @@ Hud Hud.qml
 ConfigError ConfigError.qml
 WhatsNew WhatsNew.qml
 UpdateOffer UpdateOffer.qml
+ModHost ModHost.qml
 Companion Companion.qml
 CompanionBody CompanionBody.qml
 CompanionPanel CompanionPanel.qml

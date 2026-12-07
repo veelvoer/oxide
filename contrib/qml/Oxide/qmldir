@@ -4,3 +4,4 @@
 module Oxide
 singleton OxideState OxideState.qml
 singleton Sys Sys.qml
+singleton OxideTheme OxideTheme.qml
