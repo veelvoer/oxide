@@ -54,32 +54,75 @@ Scope {
     }
     readonly property string mood: cue !== "" ? cue : listening ? "listening" : confirming ? "confused" : ai.busy ? (toolRunning ? "working" : "thinking") : sleepy ? "sleeping" : "idle"
     Timer { id: cueTimer; onTriggered: root.cue = "" }
-    // pointing: the hand aims at a place on this screen and a ring pulses there (to show where something is, or what to press)
-    property bool ringOn: false
-    property real ringX: 0
-    property real ringY: 0
-    Timer { id: unpoint; interval: 6000; onTriggered: root.stopPointing() }
-    function pointAtScreen(x, y, holdMs) {
-        ringX = x; ringY = y; ringOn = true;
-        body.pointAt((x - char.x) / body.unit, (y - char.y) / body.unit);
-        unpoint.interval = holdMs && holdMs > 0 ? holdMs : 6000;
-        unpoint.restart();
-        poke();
+    // pointing: it walks over to the thing, stands beside it, aims a hand at it and outlines it (a border that pulses, optionally with
+    // the rest of the screen dimmed). {window: uid} outlines that window; {x, y, w, h} (fractions of the screen or pixels) a region;
+    // {x, y} alone a small box around that spot. {hold: seconds}, {dim: true}.
+    property bool spotOn: false
+    property bool spotDim: false
+    property real spotX: 0
+    property real spotY: 0
+    property real spotW: 0
+    property real spotH: 0
+    Timer { id: unpoint; interval: 8000; onTriggered: root.stopPointing() }
+    // where to stand next to a rectangle: a side with room (nearest to where it is now), else inside its corner
+    function standSpot(r) {
+        const W = win.width, H = win.height, m = 10, g = 16;
+        const cands = [
+            [r.x - bw - g, r.y + r.h / 2 - bh * 0.6], [r.x + r.w + g, r.y + r.h / 2 - bh * 0.6],
+            [r.x + r.w / 2 - bw / 2, r.y - bh - m], [r.x + r.w / 2 - bw / 2, r.y + r.h + m]
+        ];
+        let best = null, bestD = 1e9;
+        for (const c of cands) {
+            const x = Math.max(8, Math.min(W - bw - 8, c[0])), y = Math.max(8, Math.min(H - bh - 8, c[1]));
+            const overlaps = x < r.x + r.w + 4 && x + bw > r.x - 4 && y < r.y + r.h + 4 && y + bh > r.y - 4;
+            if (overlaps) continue;
+            const d = Math.hypot(x - wx, y - wy);
+            if (d < bestD) { bestD = d; best = [x, y]; }
+        }
+        if (!best) best = [Math.max(8, Math.min(W - bw - 8, r.x + r.w - bw - 24)), Math.max(8, Math.min(H - bh - 8, r.y + r.h - bh - 24))];
+        return best;
     }
-    function stopPointing() { unpoint.stop(); ringOn = false; body.stopPoint(); }
-    // {x, y} as fractions of the screen (0..1), or {window: uid}, optionally {hold: seconds}
+    function pointAtRect(r, holdMs, dim) {
+        spotX = r.x; spotY = r.y; spotW = r.w; spotH = r.h; spotDim = !!dim; spotOn = true;
+        const st = standSpot(r);
+        unpoint.stop();
+        body.cancelPointOnly();
+        placeAt(st[0], st[1], false);
+        poke();
+        const aim = () => {
+            // the hand aims at the middle of the thing (or its nearest edge when it is big)
+            const tx = Math.max(r.x + 8, Math.min(r.x + r.w - 8, wx + bw / 2)), ty = Math.max(r.y + 8, Math.min(r.y + r.h - 8, wy + bh / 2));
+            const cxm = r.x + r.w / 2, cym = r.y + r.h / 2;
+            const sx = r.w * r.h > win.width * win.height * 0.25 ? tx : cxm, sy = r.w * r.h > win.width * win.height * 0.25 ? ty : cym;
+            body.pointAt((sx - wx) / body.unit, (sy - wy) / body.unit);
+            unpoint.interval = holdMs && holdMs > 0 ? holdMs : 8000;
+            unpoint.restart();
+        };
+        if (Math.hypot(st[0] - wx, st[1] - wy) < 6) aim(); else onArrive = aim;
+    }
+    function stopPointing() {
+        unpoint.stop(); spotOn = false; onArrive = null; body.stopPoint();
+        // and back to where it lives
+        if (!drag.active) place(homeX, homeY);
+    }
+    // {x, y, w, h} as fractions of the screen (0..1) or pixels, or {window: uid}, optionally {hold: seconds, dim: true}
     function pointTarget(p) {
-        let x = -1, y = -1;
+        let r = null;
         if (p.window !== undefined && p.window !== null) {
             const w = OxideState.windows.find(w => w.uid === p.window);
             const o = OxideState.outputs.find(o => o.name === (win.screen ? win.screen.name : "")) || OxideState.outputs[0];
-            if (w && w.geometry && o) { x = w.geometry[0] + w.geometry[2] / 2 - o.x; y = w.geometry[1] + w.geometry[3] / 2 - o.y; }
+            if (w && w.geometry && o) r = { x: w.geometry[0] - o.x, y: w.geometry[1] - o.y, w: w.geometry[2], h: w.geometry[3] };
         } else if (p.x !== undefined && p.y !== undefined) {
-            x = p.x <= 1.0001 && p.y <= 1.0001 ? p.x * win.width : p.x;
-            y = p.x <= 1.0001 && p.y <= 1.0001 ? p.y * win.height : p.y;
+            const frac = p.x <= 1.0001 && p.y <= 1.0001 && (p.w === undefined || p.w <= 1.0001) && (p.h === undefined || p.h <= 1.0001);
+            const k = (v, size) => frac ? v * size : v;
+            const w = p.w !== undefined ? k(p.w, win.width) : 96, h = p.h !== undefined ? k(p.h, win.height) : 96;
+            const cx = p.w !== undefined ? k(p.x, win.width) + w / 2 : k(p.x, win.width), cy = p.h !== undefined ? k(p.y, win.height) + h / 2 : k(p.y, win.height);
+            r = { x: cx - w / 2, y: cy - h / 2, w: w, h: h };
         }
-        if (x < 0 || y < 0) return;
-        pointAtScreen(Math.max(0, Math.min(win.width, x)), Math.max(0, Math.min(win.height, y)), (p.hold || 6) * 1000);
+        if (!r || r.w <= 0 || r.h <= 0) return;
+        r.x = Math.max(0, Math.min(win.width - 8, r.x)); r.y = Math.max(0, Math.min(win.height - 8, r.y));
+        r.w = Math.min(r.w, win.width - r.x); r.h = Math.min(r.h, win.height - r.y);
+        pointAtRect(r, (p.hold || 8) * 1000, p.dim === true);
     }
     function setCue(m, ms) { cue = m; cueTimer.interval = ms || 2200; cueTimer.restart(); if (m !== "sleeping") poke(); }
     Timer { interval: 20000; running: root.shown && root.sleepMinutes > 0; repeat: true; onTriggered: { if (!ai.busy && !root.listening && !root.speaking && !input.open && Date.now() - root.lastActivity > root.sleepMinutes * 60000) root.sleepy = true; } }
@@ -93,12 +136,46 @@ Scope {
     property real py: 0
     readonly property real bw: body.width
     readonly property real bh: body.height
+    // the walk: where it is (wx, wy), how fast it goes, and the steps it takes on the way
+    property real wx: 0
+    property real wy: 0
+    property real wvx: 0
+    property real wvy: 0
+    property real stepAcc: 0
+    property real leanV: 0
+    property var onArrive: null
+    function placeAt(x, y, instant) {
+        px = Math.max(8, Math.min(win.width - bw - 8, x)); py = Math.max(8, Math.min(win.height - bh - 8, y));
+        if (instant) { wx = px; wy = py; wvx = 0; wvy = 0; }
+    }
     function place(fx, fy, instant) {
         const W = win.width, H = win.height; if (W <= 0) return;
-        const x = Math.max(8, Math.min(W - bw - 8, fx * W - bw / 2)), y = Math.max(8, Math.min(H - bh - 8, fy * H - bh));
         snap = !!instant;
-        px = x; py = y;
+        placeAt(fx * W - bw / 2, fy * H - bh, instant);
         if (instant) snapOff.restart();
+    }
+    FrameAnimation {
+        running: root.shown && !drag.active && (Math.abs(root.px - root.wx) > 0.4 || Math.abs(root.py - root.wy) > 0.4 || Math.abs(root.wvx) + Math.abs(root.wvy) > 2)
+        onTriggered: root.walkStep(frameTime)
+    }
+    function walkStep(dt) {
+        dt = Math.min(dt, 0.033);
+        const dx = px - wx, dy = py - wy, dist = Math.hypot(dx, dy);
+        // it speeds up, walks at a pace that fits the distance, and slows down smoothly so it stops where it meant to
+        const want = Math.min(dist > 320 ? 700 : 480, dist * 5.2);
+        const a = 1 - Math.exp(-dt * 9);
+        wvx += ((dist > 0.01 ? dx / dist * want : 0) - wvx) * a;
+        wvy += ((dist > 0.01 ? dy / dist * want : 0) - wvy) * a;
+        wx += wvx * dt; wy += wvy * dt;
+        const speed = Math.hypot(wvx, wvy);
+        stepAcc += speed * dt;
+        if (speed > 60 && stepAcc > 36) { stepAcc = 0; body.stepOnce(speed); }
+        leanV = Math.max(-1, Math.min(1, wvx / 480));
+        if (dist < 0.8 && speed < 10) {
+            wx = px; wy = py; wvx = 0; wvy = 0; leanV = 0;
+            const f = onArrive; onArrive = null;
+            if (f) f();
+        }
     }
     Timer { id: snapOff; interval: 30; onTriggered: root.snap = false }
     function goTo(where) {
@@ -136,30 +213,32 @@ Scope {
         Item { id: inputHit; x: input.x; y: input.y; width: input.open ? input.width : 0; height: input.open ? input.height : 0 }
         Item { id: menuHit; x: menu.x; y: menu.y; width: menu.open ? menu.width : 0; height: menu.open ? menu.height : 0 }
 
-        // ---- what it points at: a ring that pulses where the hand is aimed
+        // ---- what it points at: an outline that pulses around the thing (and optionally the rest of the screen dimmed)
         Item {
-            id: pointRing
-            x: root.ringX - 26; y: root.ringY - 26; width: 52; height: 52
-            visible: root.ringOn
-            opacity: root.ringOn ? 1 : 0
+            id: spotlight
+            anchors.fill: parent
+            visible: opacity > 0.01
+            opacity: root.spotOn ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: Theme.normal } }
-            Repeater {
-                model: 2
-                Rectangle {
-                    required property int index
-                    anchors.centerIn: parent
-                    width: 52; height: 52; radius: 26
-                    color: "transparent"; border.width: 3; border.color: Theme.accent
-                    property real t: 0
-                    scale: 0.35 + 0.75 * t; opacity: (1 - t) * 0.9
-                    SequentialAnimation on t {
-                        running: root.ringOn; loops: Animation.Infinite
-                        PauseAnimation { duration: index * 550 }
-                        NumberAnimation { from: 0; to: 1; duration: 1100; easing.type: Easing.OutCubic }
-                    }
-                }
+            readonly property real dimAlpha: root.spotDim ? 0.42 : 0
+            Rectangle { x: 0; y: 0; width: parent.width; height: Math.max(0, root.spotY); color: "#000000"; opacity: spotlight.dimAlpha }
+            Rectangle { x: 0; y: root.spotY + root.spotH; width: parent.width; height: Math.max(0, parent.height - root.spotY - root.spotH); color: "#000000"; opacity: spotlight.dimAlpha }
+            Rectangle { x: 0; y: root.spotY; width: Math.max(0, root.spotX); height: root.spotH; color: "#000000"; opacity: spotlight.dimAlpha }
+            Rectangle { x: root.spotX + root.spotW; y: root.spotY; width: Math.max(0, parent.width - root.spotX - root.spotW); height: root.spotH; color: "#000000"; opacity: spotlight.dimAlpha }
+            // the glow that breathes, then the line
+            Rectangle {
+                id: glow
+                x: root.spotX - 9; y: root.spotY - 9; width: root.spotW + 18; height: root.spotH + 18; radius: 18
+                color: "transparent"; border.width: 8; border.color: Theme.accent
+                property real t: 0
+                opacity: 0.12 + 0.2 * t
+                SequentialAnimation on t { running: root.spotOn; loops: Animation.Infinite; NumberAnimation { to: 1; duration: 700; easing.type: Easing.InOutSine } NumberAnimation { to: 0; duration: 700; easing.type: Easing.InOutSine } }
             }
-            Rectangle { anchors.centerIn: parent; width: 8; height: 8; radius: 4; color: Theme.accent }
+            Rectangle {
+                x: root.spotX - 4; y: root.spotY - 4; width: root.spotW + 8; height: root.spotH + 8; radius: 12
+                color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.07)
+                border.width: 3; border.color: Theme.accent
+            }
         }
 
         // ---- the character
@@ -167,8 +246,9 @@ Scope {
             id: char
             x: root.px; y: root.py
             width: body.width; height: body.height
-            Behavior on x { enabled: !drag.active && !root.snap; SpringAnimation { spring: 3.2; damping: 0.5; epsilon: 0.3 } }
-            Behavior on y { enabled: !drag.active && !root.snap; SpringAnimation { spring: 3.2; damping: 0.5; epsilon: 0.3 } }
+            // the position is simulated (root.walkStep): it accelerates, walks, slows down and stops, a step at a time
+            Binding { target: char; property: "x"; value: root.wx; when: !drag.active }
+            Binding { target: char; property: "y"; value: root.wy; when: !drag.active }
             // it pops in and out: it grows from its feet (one moving value)
             property real appear: root.shown ? 1 : 0
             Behavior on appear { NumberAnimation { duration: root.shown ? Theme.spatial : Theme.normal; easing.type: root.shown ? Easing.OutBack : Easing.OutCubic; easing.overshoot: 1.2 } }
@@ -180,7 +260,7 @@ Scope {
                 active: root.shown
                 mood: root.mood
                 speaking: root.speaking
-                lean: Math.max(-1, Math.min(1, (root.px - char.x) / 160))
+                lean: root.leanV
                 opacity: root.sleepy ? 0.82 : 1
                 Behavior on opacity { NumberAnimation { duration: Theme.slow } }
             }
@@ -205,58 +285,76 @@ Scope {
                     }
                     onDoubleClicked: { root.setCue("happy", 1800); input.open = false; }
                 }
-                DragHandler { id: drag; target: char; onActiveChanged: { if (!active) { root.px = char.x; root.py = char.y; root.homeX = (char.x + root.bw / 2) / win.width; root.homeY = (char.y + root.bh) / win.height; root.saveCfg({ homeX: root.homeX, homeY: root.homeY }); } else root.poke(); } }
+                DragHandler { id: drag; target: char; onActiveChanged: { if (!active) { root.px = char.x; root.py = char.y; root.wx = char.x; root.wy = char.y; root.wvx = 0; root.wvy = 0; root.homeX = (char.x + root.bw / 2) / win.width; root.homeY = (char.y + root.bh) / win.height; root.saveCfg({ homeX: root.homeX, homeY: root.homeY }); } else root.poke(); } }
             }
         }
 
-        // ---- the bubble: what it says, what it is doing, a question for you
+        // ---- the bubble: what it says (it stays until you close it or say something else), what it is doing, a question for you
         Rectangle {
             id: bubble
             readonly property bool toLeft: char.x > win.width / 2           // it opens toward the middle of the screen
             readonly property string line: root.bubbleText
+            readonly property real maxW: Math.min(640, Math.max(360, win.width * 0.38))
             visible: root.shown && opacity > 0.01
-            opacity: (root.bubbleText !== "" || root.confirming || root.statusText !== "") && !input.open ? 1 : 0
+            opacity: (root.bubbleText !== "" || root.confirming || root.statusText !== "") ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: Theme.normal; easing.type: Easing.OutCubic } }
-            width: Math.min(340, Math.max(120, content.implicitWidth + 28))
-            height: content.implicitHeight + 22
+            width: Math.min(maxW, Math.max(140, content.implicitWidth + 36))
+            height: flick.height + 24
             radius: Theme.rPop
             color: Theme.surface
             border.color: root.confirming ? Theme.alpha(Theme.warn, 0.7) : Theme.line
             x: toLeft ? Math.max(8, char.x - width + body.width * 0.2) : Math.min(win.width - width - 8, char.x + body.width * 0.8)
-            y: Math.max(8, char.y - height + 10)
+            // above the character, and above the box you type in while that is open
+            y: Math.max(8, (input.open ? input.y - 10 : char.y + 10) - height)
             // it grows out of the character
             transformOrigin: toLeft ? Item.BottomRight : Item.BottomLeft
             scale: 0.9 + 0.1 * opacity
-            Column {
-                id: content
-                x: 14; y: 11
-                width: bubble.width - 28
-                spacing: 8
-                Txt { visible: root.bubbleText !== ""; width: parent.width; text: root.bubbleText; wrapMode: Text.Wrap; font.pixelSize: 13; lineHeight: 1.12 }
-                Txt { visible: root.statusText !== "" && !root.confirming; width: parent.width; text: root.statusText; color: Theme.muted; font.pixelSize: 11; elide: Text.ElideRight }
-                // permission question
+            Flickable {
+                id: flick
+                x: 18; y: 12
+                width: bubble.width - 36
+                height: Math.min(content.implicitHeight, win.height * 0.55)
+                contentHeight: content.implicitHeight
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                // a long answer shows its last lines while it is written, then you scroll
                 Column {
-                    visible: root.confirming; width: parent.width; spacing: 8
-                    Txt { width: parent.width; wrapMode: Text.Wrap; font { pixelSize: 12; family: Theme.mono }
-                        text: root.confirmIndex >= 0 ? root.ai.messages.get(root.confirmIndex).summary : "" }
-                    Row { spacing: 8
-                        Chip { label: "Allow"; icon: "check"; on: true; onClicked: root.ai.confirm(root.ai.messages.get(root.confirmIndex).tid, true) }
-                        Chip { label: "No"; danger: true; onClicked: root.ai.confirm(root.ai.messages.get(root.confirmIndex).tid, false) }
+                    id: content
+                    width: flick.width
+                    spacing: 8
+                    Txt { visible: root.bubbleText !== ""; width: parent.width; text: root.bubbleText; wrapMode: Text.Wrap; font.pixelSize: 14; lineHeight: 1.18; textFormat: Text.PlainText }
+                    Txt { visible: root.statusText !== "" && !root.confirming; width: parent.width; text: root.statusText; color: Theme.muted; font.pixelSize: 11; elide: Text.ElideRight }
+                    // permission question
+                    Column {
+                        visible: root.confirming; width: parent.width; spacing: 8
+                        Txt { width: parent.width; wrapMode: Text.Wrap; font { pixelSize: 12; family: Theme.mono }
+                            text: root.confirmIndex >= 0 ? root.ai.messages.get(root.confirmIndex).summary : "" }
+                        Row { spacing: 8
+                            Chip { label: "Allow"; icon: "check"; on: true; onClicked: root.ai.confirm(root.ai.messages.get(root.confirmIndex).tid, true) }
+                            Chip { label: "No"; danger: true; onClicked: root.ai.confirm(root.ai.messages.get(root.confirmIndex).tid, false) }
+                        }
                     }
-                }
-                // suggestions from it (proactive) and options
-                Row { visible: root.bubbleActions.length > 0 && !root.confirming; spacing: 8
-                    Repeater {
-                        model: root.bubbleActions
-                        Chip { required property var modelData; label: modelData.label; on: !!modelData.primary; onClicked: root.runAction(modelData) }
+                    // suggestions from it (proactive) and options
+                    Row { visible: root.bubbleActions.length > 0 && !root.confirming; spacing: 8
+                        Repeater {
+                            model: root.bubbleActions
+                            Chip { required property var modelData; label: modelData.label; on: !!modelData.primary; onClicked: root.runAction(modelData) }
+                        }
                     }
                 }
             }
             // the tail
-            Rectangle { width: 12; height: 12; rotation: 45; color: bubble.color; border.color: bubble.border.color
+            Rectangle { visible: !input.open; width: 12; height: 12; rotation: 45; color: bubble.color; border.color: bubble.border.color
                 x: bubble.toLeft ? bubble.width - 30 : 18; y: bubble.height - 7
                 z: -1 }
-            MouseArea { anchors.fill: parent; acceptedButtons: Qt.LeftButton | Qt.RightButton; onClicked: { root.bubbleText = ""; root.bubbleActions = []; root.poke(); } }
+            // closing it is a choice of yours
+            Rectangle {
+                visible: root.bubbleText !== "" && !root.confirming
+                x: bubble.width - 26; y: 6; width: 20; height: 20; radius: 10
+                color: closeMa.containsMouse ? Theme.raised : "transparent"
+                Icon { anchors.centerIn: parent; name: "close"; size: 12; color: Theme.muted }
+                MouseArea { id: closeMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { root.bubbleText = ""; root.bubbleActions = []; root.poke(); } }
+            }
         }
 
         // ---- ask it something
@@ -384,15 +482,15 @@ Scope {
         target: root.ai
         function onTurnDone(reply, byVoice) {
             root.bubbleText = reply;
-            if (reply !== "") { root.setCue("happy", 1500); hideBubble.interval = Math.min(16000, Math.max(4500, reply.length * 55)); hideBubble.restart(); }
+            if (reply !== "") { root.setCue("happy", 1500); hideBubble.stop(); }
             if (reply !== "" && root.voiceReplies && (byVoice || root.cfg.voiceAlways)) root.speak(reply);
         }
-        function onFailed(message) { root.setCue("confused", 3000); body.play("shrug"); root.bubbleText = message; hideBubble.interval = 9000; hideBubble.restart(); }
+        function onFailed(message) { root.setCue("confused", 3000); body.play("shrug"); root.bubbleText = message; hideBubble.stop(); }
         function onPanel(spec) { root.showPanel(spec); }
         function onCompanionCue(c) {
             if (!root.shown) root.shown = true;
             if (c.mood) root.setCue(c.mood, c.mood === "sleeping" ? 4000 : 3500);
-            if (c.say) { root.bubbleText = c.say; hideBubble.interval = Math.max(3500, c.say.length * 55); hideBubble.restart(); if (root.voiceReplies) root.speak(c.say); }
+            if (c.say) { root.bubbleText = c.say; hideBubble.stop(); if (root.voiceReplies) root.speak(c.say); }
             if (c.go) root.goTo(c.go);
             if (c.gesture) body.play(c.gesture);
             if (c.point) root.pointTarget(c.point);
@@ -616,12 +714,13 @@ Scope {
         function toggle(): void { root.toggle(); }
         function summon(): void { root.shown = true; }
         function hide(): void { root.shown = false; }
-        function say(text: string): void { root.shown = true; root.bubbleText = text; hideBubble.interval = Math.max(4000, text.length * 55); hideBubble.restart(); if (root.voiceReplies) root.speak(text); }
+        function say(text: string): void { root.shown = true; root.bubbleText = text; hideBubble.stop(); if (root.voiceReplies) root.speak(text); }
         function ask(text: string): void { root.shown = true; root.ai.send(text, false); }
         function listen(): void { root.shown = true; root.listen(); }
         // for tests and demos: hold a mood for a minute ("idle" lets go)
         function gesture(name: string): void { root.shown = true; body.play(name); }
         function point(x: real, y: real): void { root.shown = true; root.pointTarget({ x: x, y: y }); }
+        function outline(x: real, y: real, w: real, h: real): void { root.shown = true; root.pointTarget({ x: x, y: y, w: w, h: h, dim: true }); }
         function unpoint(): void { root.stopPointing(); }
         function mood(name: string): void { root.shown = true; if (name === "idle") root.cue = ""; else root.setCue(name, 60000); }
     }

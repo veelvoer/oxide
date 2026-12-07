@@ -200,7 +200,7 @@ pub fn companion(input: &Value) -> ToolOutput {
         }
     }
     const GESTURES: &[&str] = &[
-        "wave", "wave2", "clap", "cheer", "celebrate", "dance", "spin", "flip", "jump", "nod", "no", "shrug", "bow", "stretch", "yawn", "scratch", "look", "salute", "thumbsup", "facepalm", "dizzy", "sneeze", "laugh", "sad", "angry", "love", "surprised", "whistle", "think", "read", "search", "shiver", "wink", "tada", "drumroll", "hug", "nervous", "tilt", "bounce", "wobble", "peek", "sparkle",
+        "wave", "nod", "no", "shrug", "facepalm", "clap", "slowclap", "thumbsup", "salute", "bow", "stretch", "yawn", "scratch", "look", "sideeye", "eyeroll", "sigh", "deadpan", "skeptic", "ahem", "knuckles", "sip", "micdrop", "crossed", "watch", "shush", "think", "read", "search", "type", "tada", "fistpump", "celebrate", "dance", "spin", "flip", "jump", "laugh", "sad", "angry", "dizzy", "shiver", "whistle", "nervous", "surprised", "tilt", "wink", "drumroll", "sneeze",
     ];
     if let Some(g) = input["gesture"].as_str() {
         if !GESTURES.contains(&g) {

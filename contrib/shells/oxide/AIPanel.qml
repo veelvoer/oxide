@@ -7,7 +7,7 @@ Dock {
     required property var ai
     // a sidebar: windows make room for it; close it with the X, Esc or Super+A
     // wide enough to read answers (and code) comfortably: 40 % of the screen, between 520 and 820 px
-    contentWidth: Math.round(Math.max(520, Math.min(820, (screen ? screen.width : 1920) * 0.4)))
+    contentWidth: 440
     escapeDismisses: input.text === ""
     wantsKeyboard: true
 
