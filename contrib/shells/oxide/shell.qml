@@ -8,7 +8,7 @@
 //   Notifications    toasts + history       Launcher     app launcher
 //   LockScreen       lock screen (Super+N)
 //   Clipboard        clipboard history       Wallpaper    desktop background
-//   AIClient + AIPanel   the AI assistant that can control the computer (see AIClient.qml)
+//   assistant.qml       the AI assistant (AIClient + AIPanel): its own program, started next to the shell, so it survives reloads
 //
 // Key binds (Oxide Settings > Shortcuts):  Super+Z quick settings, Super+D launcher, Super+A assistant.
 // They call `quickshell -p ~/.config/oxide/active-shell ipc call <target> <function>` (see IpcHandler below).
@@ -23,7 +23,6 @@ ShellRoot {
     property bool controlShown: false
     property bool calendarShown: false
     property bool launcherShown: false
-    property bool aiShown: false
     property bool windowShown: false
     property bool clipboardShown: false
     property bool notifShown: false
@@ -42,19 +41,12 @@ ShellRoot {
     function toggleNotifications(mouse) { const v = !notifShown; closeMenus(); notifShown = v; openedByMouse = mouse === true; }
     function toggleWindow() { const v = !windowShown; closeMenus(); windowShown = v; }
     function toggleClipboard() { const v = !clipboardShown; closeMenus(); clipboardShown = v; }
-    // Super+A: open it, or put the cursor back into the chat if it is open but you were elsewhere; closed by pressing it again
-    function toggleAi() {
-        if (aiShown && !aiPanel.inputFocused) { aiPanel.refocus(); return; }
-        aiShown = !aiShown;
-        if (aiShown) closeMenus();
-    }
     function clearNotifications() { notifs.clear(); }
     function dismissNotification(uid) { notifs.remove(uid); }
 
     Wallpaper { }
     LockScreen { id: lockScreen }
     Notifications { id: notifs }
-    AIClient { id: ai }
     // remembers what you copy, for the clipboard panel (stops with the shell)
     Process { running: true; command: ["oxide-ctl", "clip", "watch"] }
 
@@ -77,8 +69,6 @@ ShellRoot {
     UpdateOffer {}
     WindowOptions { shown: root.windowShown; onDismissed: root.windowShown = false }
     Clipboard { shown: root.clipboardShown; onDismissed: root.clipboardShown = false }
-    AIPanel { id: aiPanel; ai: ai; shown: root.aiShown; onDismissed: root.aiShown = false }
-    Companion { id: companion; ai: ai; onOpenChat: { root.aiShown = true; root.closeMenus(); } }
 
     // `quickshell ipc call shell toggleControl` etc.
     // key binds arrive straight from the compositor: no process has to start first
@@ -95,13 +85,8 @@ ShellRoot {
         function toggleClipboard(): void { root.toggleClipboard(); }
         function toggleWindow(): void { root.toggleWindow(); }
         function toggleNotifications(): void { root.toggleNotifications(); }
+        function closeMenus(): void { root.closeMenus(); }
         function lock(): void { root.closeMenus(); lockScreen.lock(); }
         function unlock(): void { lockScreen.unlocked(); }
-    }
-    IpcHandler {
-        target: "ai"
-        function toggle(): void { root.toggleAi(); }
-        function open(): void { root.aiShown = true; root.closeMenus(); }
-        function ask(text: string): void { root.aiShown = true; ai.send(text); }
     }
 }

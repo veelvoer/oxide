@@ -64,18 +64,48 @@ pub fn files() -> ! {
 /// Works with whatever shell is active; quietly does nothing when none is running.
 pub fn ipc(args: &[String]) -> ! {
     let link = oxide_config::active_shell_link();
-    let ok = Command::new("quickshell")
-        .arg("-p")
-        .arg(&link)
-        .args(["ipc", "call"])
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false);
+    // the assistant is a program of its own next to the shell (assistant.qml), so reloading the shell does not close it
+    let assistant = link.join("assistant.qml");
+    let target = if args.first().is_some_and(|t| t == "ai" || t == "companion") && assistant.exists() { assistant.clone() } else { link };
+    let call = |target: &std::path::Path| {
+        Command::new("quickshell")
+            .arg("-p")
+            .arg(target)
+            .args(["ipc", "call"])
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false)
+    };
+    let mut ok = call(&target);
+    if !ok && target == assistant {
+        // not running (it was never started, or it was closed): start it and ask again
+        start_assistant();
+        for _ in 0..30 {
+            std::thread::sleep(std::time::Duration::from_millis(150));
+            if call(&target) {
+                ok = true;
+                break;
+            }
+        }
+    }
     std::process::exit(if ok { 0 } else { 1 })
+}
+
+/// Start the assistant next to the shell (when this shell has one and it is not running yet).
+pub fn start_assistant() {
+    let assistant = oxide_config::active_shell_link().join("assistant.qml");
+    if !assistant.exists() {
+        return;
+    }
+    let mut c = Command::new("quickshell");
+    if let Ok(p) = std::env::join_paths(oxide_config::qml_dirs().into_iter().filter(|d| d.is_dir())) {
+        c.env("QML_IMPORT_PATH", p);
+    }
+    let _ = c.arg("-n").arg("-p").arg(&assistant).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
 }
 
 struct Check {
