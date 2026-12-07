@@ -94,6 +94,29 @@ impl Oxide {
             }
             Err(e) => warn!("cannot start quickshell: {e}"),
         }
+        // the assistant is a program of its own next to the shell, so a reload or restart of the shell does not close it
+        // (-n: a second start finds it running and does nothing)
+        let assistant = link.join("assistant.qml");
+        if assistant.exists() {
+            let mut a = Command::new("quickshell");
+            if let Ok(p) = std::env::join_paths(oxide_config::qml_dirs().into_iter().filter(|d| d.is_dir())) {
+                a.env("QML_IMPORT_PATH", p);
+            }
+            a.arg("-n").arg("-p").arg(&assistant).env("WAYLAND_DISPLAY", &self.socket_name).stdin(Stdio::null());
+            match OpenOptions::new().create(true).append(true).open(
+                std::env::var_os("XDG_CACHE_HOME").map(std::path::PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".cache"))).unwrap_or_default().join("oxide/assistant.log"),
+            ) {
+                Ok(f) => {
+                    a.stdout(f.try_clone().map(Stdio::from).unwrap_or_else(|_| Stdio::null())).stderr(Stdio::from(f));
+                }
+                Err(_) => {
+                    a.stdout(Stdio::null()).stderr(Stdio::null());
+                }
+            }
+            if let Err(e) = a.spawn() {
+                warn!("cannot start the assistant: {e}");
+            }
+        }
     }
 
     /// Restart the shell if it died (but give up when it crashes right away, over and over).

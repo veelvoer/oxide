@@ -50,3 +50,8 @@ snippet with a copy button.
 
 Only what you type, tool results the assistant asks for, and screenshots it takes itself are sent. Nothing is
 sent until you send a message.
+
+
+## It stays when the shell reloads
+
+The panel and the companion run as their own Quickshell (`assistant.qml` in the shell folder) with file watching off, so when you ask it to change your Quickshell or the Oxide shell and the shell reloads, the assistant and the conversation stay on screen. `oxide-ctl ipc ai toggle|open|ask <text>` and `oxide-ctl ipc companion ...` talk to it; it is started with the session and by the first key press if needed.
