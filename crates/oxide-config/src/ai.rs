@@ -95,6 +95,11 @@ impl AiConfig {
         path().with_file_name("ai-memory.json")
     }
 
+    /// The compact profile: who you are, how you like it to talk, and its own personality (see `Profile`).
+    pub fn profile_path() -> PathBuf {
+        path().with_file_name("ai-profile.json")
+    }
+
     /// The key to use: the file wins, then the environment.
     pub fn key(&self) -> Option<String> {
         let k = if self.api_key.trim().is_empty() { std::env::var("ANTHROPIC_API_KEY").unwrap_or_default() } else { self.api_key.clone() };
@@ -114,5 +119,152 @@ impl AiConfig {
         std::fs::write(&tmp, text)?;
         std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600))?;
         std::fs::rename(&tmp, &p)
+    }
+}
+
+
+/// What the assistant is to this user, in a fixed small size: this is what goes into every request (a few hundred characters),
+/// however much it has learned; the individual facts are only looked up when they match what you ask. Traits are 0..=5 and
+/// move slowly, from how you talk to it.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Profile {
+    /// Who the user is, in a paragraph (at most 700 characters), kept up to date by an occasional consolidation.
+    pub card: String,
+    /// How they like it to behave and talk (at most 250 characters).
+    pub style: String,
+    pub humor: i32,
+    pub directness: i32,
+    pub warmth: i32,
+    pub chattiness: i32,
+    pub first_seen: u64,
+    pub last_seen: u64,
+    pub turns: u64,
+    /// when the card was last rewritten, and how many facts came in since
+    pub card_at: u64,
+    pub added_since: u32,
+    /// the turn on which a trait last moved (traits move slowly)
+    pub trait_turn: u64,
+}
+
+impl Default for Profile {
+    fn default() -> Self {
+        Self { card: String::new(), style: String::new(), humor: 2, directness: 3, warmth: 3, chattiness: 2, first_seen: 0, last_seen: 0, turns: 0, card_at: 0, added_since: 0, trait_turn: 0 }
+    }
+}
+
+fn now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+impl Profile {
+    pub fn load() -> Self {
+        std::fs::read_to_string(AiConfig::profile_path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    }
+
+    pub fn save(&self) {
+        use std::os::unix::fs::PermissionsExt;
+        let p = AiConfig::profile_path();
+        if let Some(d) = p.parent() {
+            let _ = std::fs::create_dir_all(d);
+        }
+        if std::fs::write(&p, serde_json::to_string_pretty(self).unwrap_or_default()).is_ok() {
+            let _ = std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o600));
+        }
+    }
+
+    /// One more conversation turn with this user.
+    pub fn touch(&mut self) {
+        let n = now();
+        if self.first_seen == 0 {
+            self.first_seen = n;
+        }
+        self.last_seen = n;
+        self.turns += 1;
+    }
+
+    pub fn days_known(&self) -> u64 {
+        if self.first_seen == 0 {
+            0
+        } else {
+            now().saturating_sub(self.first_seen) / 86400
+        }
+    }
+
+    /// A trait moves by one step at most, and not more often than every 8 turns.
+    pub fn nudge(&mut self, name: &str, delta: i32) {
+        if delta == 0 || self.turns < self.trait_turn + 8 {
+            return;
+        }
+        let d = delta.clamp(-1, 1);
+        let slot = match name {
+            "humor" => &mut self.humor,
+            "directness" => &mut self.directness,
+            "warmth" => &mut self.warmth,
+            "chattiness" => &mut self.chattiness,
+            _ => return,
+        };
+        let next = (*slot + d).clamp(0, 5);
+        if next != *slot {
+            *slot = next;
+            self.trait_turn = self.turns;
+        }
+    }
+
+    /// The part of the instructions this makes: small and the same size forever.
+    pub fn prompt(&self) -> String {
+        fn word<'a>(v: i32, w: [&'a str; 6]) -> &'a str {
+            w[v.clamp(0, 5) as usize]
+        }
+        let mut s = String::new();
+        if !self.card.trim().is_empty() {
+            s.push_str(&format!("About the user: {}\n", self.card.trim()));
+        }
+        if !self.style.trim().is_empty() {
+            s.push_str(&format!("How they like you to behave: {}\n", self.style.trim()));
+        }
+        s.push_str(&format!(
+            "Your personality, which has grown with them (stay in it, do not announce it): humor {}; {}; warmth {}; {}.\n",
+            word(self.humor, ["none", "rare and very dry", "dry", "playful", "witty", "joking a lot"]),
+            word(self.directness, ["very gentle", "gentle", "balanced", "direct", "blunt", "very blunt"]).to_string() + " in how you put things",
+            word(self.warmth, ["cool", "reserved", "friendly", "warm", "very warm", "affectionate"]),
+            word(self.chattiness, ["terse", "brief", "short", "talkative", "chatty", "very chatty"]).to_string() + " in length"
+        ));
+        let d = self.days_known();
+        if self.turns > 0 {
+            s.push_str(&format!("You have known them for {} day{} ({} requests).\n", d, if d == 1 { "" } else { "s" }, self.turns));
+        }
+        s
+    }
+}
+
+#[cfg(test)]
+mod profile_tests {
+    use super::*;
+
+    #[test]
+    fn traits_move_slowly_and_stay_in_range() {
+        let mut p = Profile::default();
+        p.turns = 20;
+        p.nudge("humor", 1);
+        assert_eq!(p.humor, 3);
+        // the same trait cannot move again straight away
+        p.nudge("humor", 1);
+        assert_eq!(p.humor, 3);
+        p.turns = 40;
+        for _ in 0..10 {
+            p.turns += 10;
+            p.nudge("humor", 1);
+        }
+        assert_eq!(p.humor, 5);
+    }
+
+    #[test]
+    fn the_prompt_has_a_fixed_small_size() {
+        let mut p = Profile::default();
+        p.card = "x".repeat(700);
+        p.style = "y".repeat(250);
+        p.turns = 100;
+        assert!(p.prompt().len() < 1300);
     }
 }

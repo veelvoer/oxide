@@ -362,6 +362,7 @@ pub fn assistant(app: &mut App, ui: &mut Ui) {
     });
 
     companion_card(ui);
+    memory_card(ui);
 
     card(ui, "Name", |ui| {
         text_row(ui, "Its name", "What you call it. It answers to it and shows it in the chat.", true, &mut st.cfg.name, "Oxide");
@@ -543,6 +544,12 @@ fn companion_card(ui: &mut Ui) {
             }
             v["proactive"] = p;
         }
+        let mut shows = flag(&v, "showActions", true);
+        toggle_row(ui, "Show what it does", "When it works for you it walks to the button it would press (volume, launcher, notifications ...) and presses it, so you see it. Costs nothing: it only watches what it does anyway.", false, &mut shows);
+        v["showActions"] = serde_json::json!(shows);
+        let mut wander = flag(&v, "wander", true);
+        toggle_row(ui, "Wander around", "When nothing is going on it takes a stroll, sits on a window, stretches. Costs nothing, a little processor while it moves.", false, &mut wander);
+        v["wander"] = serde_json::json!(wander);
         let mut voice = flag(&v, "voiceReplies", false);
         toggle_row(ui, "Speak its answers", "Out loud, when you spoke to it (and everything it says on its own). Needs a speech engine, see below.", false, &mut voice);
         v["voiceReplies"] = serde_json::json!(voice);
@@ -578,4 +585,59 @@ fn companion_card(ui: &mut Ui) {
         let _ = std::fs::write(companion_path(), serde_json::to_string_pretty(&v).unwrap_or_default());
     }
     ui.data_mut(|d| d.insert_temp(id, v));
+}
+
+
+/// What it knows about you: the profile card, its personality and how much it remembers. Everything it sends along with a request
+/// from this is a few hundred characters, however much it has learned (the facts are only looked up when they match a request).
+fn memory_card(ui: &mut Ui) {
+    let id = egui::Id::new("ai-memory-card");
+    let cached: Option<(std::time::Instant, oxide_config::ai::Profile, usize, usize)> = ui.data(|d| d.get_temp(id));
+    let (at, profile, facts, lessons) = match cached {
+        Some(c) if c.0.elapsed() < std::time::Duration::from_secs(2) => c,
+        _ => {
+            let facts = std::fs::read_to_string(AiConfig::memory_path()).ok().and_then(|t| serde_json::from_str::<Vec<String>>(&t).ok()).map_or(0, |v| v.len());
+            let lessons = std::fs::read_to_string(AiConfig::lessons_path()).ok().and_then(|t| serde_json::from_str::<Vec<String>>(&t).ok()).map_or(0, |v| v.len());
+            (std::time::Instant::now(), oxide_config::ai::Profile::load(), facts, lessons)
+        }
+    };
+    ui.data_mut(|d| d.insert_temp(id, (at, profile.clone(), facts, lessons)));
+    let confirm_id = id.with("confirm");
+    let mut confirm: bool = ui.data(|d| d.get_temp(confirm_id)).unwrap_or(false);
+    card(ui, "What it knows about you", |ui| {
+        let days = profile.days_known();
+        let known = if profile.turns == 0 { "You have not talked yet.".to_string() } else { format!("Known for {} day{}, {} requests. {} facts and {} tips remembered.", days, if days == 1 { "" } else { "s" }, profile.turns, facts, lessons) };
+        row_full(ui, Some("robot-outline"), "Getting to know you", &known, "", false, |_| {});
+        let card_text = if profile.card.is_empty() { "Not written yet: it writes this after a few conversations.".to_string() } else { profile.card.clone() };
+        row_full(ui, None, "About you", &card_text, "", false, |_| {});
+        if !profile.style.is_empty() {
+            row_full(ui, None, "How you like it to behave", &profile.style, "", false, |_| {});
+        }
+        let word = |v: i32, w: [&str; 6]| w[v.clamp(0, 5) as usize].to_string();
+        let traits = format!(
+            "Humor: {}  ·  Directness: {}  ·  Warmth: {}  ·  Length: {}",
+            word(profile.humor, ["none", "rare", "dry", "playful", "witty", "jokey"]),
+            word(profile.directness, ["very gentle", "gentle", "balanced", "direct", "blunt", "very blunt"]),
+            word(profile.warmth, ["cool", "reserved", "friendly", "warm", "very warm", "affectionate"]),
+            word(profile.chattiness, ["terse", "brief", "short", "talkative", "chatty", "very chatty"])
+        );
+        row_full(ui, None, "Its personality", &format!("{traits}\nIt grows slowly from how you talk to it."), "", false, |_| {});
+        row_full(ui, None, "Forget everything", "Deletes what it knows about you and starts its personality again. Your chats stay.", "", true, |ui| {
+            if confirm {
+                if ghost_button(ui, "Cancel").clicked() {
+                    confirm = false;
+                }
+                ui.add_space(6.0);
+                if primary_button(ui, "Forget it all").clicked() {
+                    for p in [AiConfig::memory_path(), AiConfig::lessons_path(), AiConfig::profile_path()] {
+                        let _ = std::fs::remove_file(p);
+                    }
+                    confirm = false;
+                }
+            } else if ghost_button(ui, "Forget").clicked() {
+                confirm = true;
+            }
+        });
+    });
+    ui.data_mut(|d| d.insert_temp(confirm_id, confirm));
 }

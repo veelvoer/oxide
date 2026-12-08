@@ -8,6 +8,18 @@ Row {
     property var window: null
     spacing: BarConfig.spacing
 
+    // where each module is (window coordinates): the mascot walks to them and presses them
+    function rects() {
+        const out = [];
+        for (let i = 0; i < lane.children.length; i++) {
+            const c = lane.children[i];
+            if (c.modelData === undefined || !c.visible || c.width < 2) continue;
+            const p = c.mapToItem(null, 0, 0);
+            out.push({ id: c.modelData.id, x: Math.round(p.x), y: Math.round(p.y), w: Math.round(c.width), h: Math.round(c.height) });
+        }
+        return out;
+    }
+
     Repeater {
         model: lane.modules
         Item {

@@ -47,19 +47,11 @@ Memory: you learn from the user. Use what you know without mentioning it. Store 
     ));
     s.push_str("\n\n");
     s.push_str(include_str!("handbook.md"));
-    let facts = crate::memory::all();
-    if !facts.is_empty() {
-        s.push_str("\n\nKnown facts:\n");
-        for f in facts {
-            s.push_str(&format!("- {f}\n"));
-        }
-    }
-    let lessons = crate::memory::lessons();
-    if !lessons.is_empty() {
-        s.push_str("\nLessons from your own earlier mistakes (follow them, they save steps):\n");
-        for l in lessons {
-            s.push_str(&format!("- {l}\n"));
-        }
+    // who the user is and who you are to them: a fixed, small block (the facts themselves are looked up per request)
+    let profile = oxide_config::ai::Profile::load().prompt();
+    if !profile.is_empty() {
+        s.push_str("\n\n");
+        s.push_str(&profile);
     }
     if !cfg.instructions.trim().is_empty() {
         s.push_str("\nExtra instructions from the user:\n");
@@ -530,7 +522,7 @@ pub fn last_reply_text(messages: &[Value]) -> String {
         .unwrap_or_default()
 }
 
-const LEARN_PROMPT: &str = "You maintain the long-term memory of a personal assistant that controls a Linux computer. You get the known facts, the known lessons, the latest exchange and a trace of the tool calls it made. Answer ONLY with JSON: {\"add\": [], \"remove\": [], \"lessons\": [], \"drop_lessons\": []}.\nadd: new lasting facts about the user (name, preferences, routines, apps and devices used, how they want the assistant to behave, corrections, recurring people or projects). One short sentence each, third person. remove: facts (copied exactly) made obsolete or contradicted.\nlessons: concrete, reusable tips for the assistant itself so it needs fewer steps next time, drawn from the trace: a command or tool that failed and what worked instead, something that is installed or missing on this machine, a wrong assumption, a detour that a direct call would have avoided, or something the user had to correct. Short imperative sentences (\"Use wpctl, pactl is not installed.\"). Only generalisable tips, nothing about one-off content. drop_lessons: known lessons (copied exactly) that turned out wrong.\nNothing about one-off commands, temporary states or screen contents. When in doubt: empty lists. No duplicates.";
+const LEARN_PROMPT: &str = "You maintain the long-term memory and the personality of a personal assistant that controls a Linux computer. You get the user's profile, the relevant known facts, the known lessons, the latest exchange and a trace of the tool calls it made. Answer ONLY with JSON: {\"add\": [], \"remove\": [], \"lessons\": [], \"drop_lessons\": [], \"style\": \"\", \"traits\": {\"humor\": 0, \"directness\": 0, \"warmth\": 0, \"chattiness\": 0}}.\nadd: new lasting facts about the user (name, preferences, routines, apps and devices used, how they want the assistant to behave, corrections, recurring people or projects). One short sentence each, third person. remove: facts (copied exactly) made obsolete or contradicted.\nlessons: concrete, reusable tips for the assistant itself so it needs fewer steps next time, drawn from the trace: a command or tool that failed and what worked instead, something that is installed or missing on this machine, a wrong assumption, a detour that a direct call would have avoided, or something the user had to correct. Short imperative sentences (\"Use wpctl, pactl is not installed.\"). Only generalisable tips, nothing about one-off content. drop_lessons: known lessons (copied exactly) that turned out wrong.\nstyle: ONLY when this exchange shows how the user wants the assistant to talk or behave (shorter, funnier, no jokes, more detail, swear a little, stop asking, call me X): the full updated description in at most 200 characters, otherwise an empty string.\ntraits: how the personality should move, -1, 0 or 1 each, only from clear signals: the user jokes back or asks for more humor (humor +1) or is annoyed by jokes (-1); wants it blunter or more to the point (directness +1) or gentler (-1); is warm, thanks it, shares personal things (warmth +1) or is cold and irritated (-1); wants more detail or chat (chattiness +1) or shorter answers (-1). Almost always all 0.\nNothing about one-off commands, temporary states or screen contents. When in doubt: empty lists and zeros. No duplicates.";
 
 /// After a request: one cheap call lets the model keep what is worth remembering and teach itself from
 /// errors and detours (the tool trace), so the next request needs fewer steps.
@@ -545,12 +537,16 @@ pub fn learn(agent: &mut Agent, user_text: &str, reply: &str) {
     if !agent.cfg.learn || agent.cfg.key().is_none() || !(had_error || long || correction || facts_worth) {
         return;
     }
-    let known = crate::memory::all();
-    let lessons = crate::memory::lessons();
+    // only what is related to this exchange goes along (the memory can be large, this call stays small)
+    let known = crate::memory::relevant(user_text, 12);
+    let lessons = crate::memory::relevant_lessons(user_text, 8);
+    let prof = oxide_config::ai::Profile::load();
     let list = |v: &[String]| if v.is_empty() { "(none)".to_string() } else { v.iter().map(|f| format!("- {f}")).collect::<Vec<_>>().join("\n") };
     let trace = if agent.trace.is_empty() { "(no tools used)".to_string() } else { agent.trace.iter().take(14).map(|t| format!("- {t}")).collect::<Vec<_>>().join("\n") };
     let input = format!(
-        "Known facts:\n{}\n\nKnown lessons:\n{}\n\nUser: {}\nAssistant: {}\nTool trace ({} calls, {} errors, ${:.4} spent):\n{}",
+        "Profile card: {}\nCurrent style: {}\n\nRelevant known facts:\n{}\n\nRelevant known lessons:\n{}\n\nUser: {}\nAssistant: {}\nTool trace ({} calls, {} errors, ${:.4} spent):\n{}",
+        if prof.card.is_empty() { "(none yet)" } else { prof.card.as_str() },
+        if prof.style.is_empty() { "(none yet)" } else { prof.style.as_str() },
         list(&known),
         list(&lessons),
         user_text.chars().take(600).collect::<String>(),
@@ -584,6 +580,25 @@ pub fn learn(agent: &mut Agent, user_text: &str, reply: &str) {
     for old in strs("drop_lessons") {
         crate::memory::remove_lesson(&old);
     }
+    // how it talks and what it is like, slowly: a new style line, and traits that move one step at a time
+    {
+        let mut p = oxide_config::ai::Profile::load();
+        let mut changed = false;
+        if let Some(st) = data["style"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+            p.style = st.chars().take(250).collect();
+            changed = true;
+        }
+        for t in ["humor", "directness", "warmth", "chattiness"] {
+            let before = (p.humor, p.directness, p.warmth, p.chattiness);
+            p.nudge(t, data["traits"][t].as_i64().unwrap_or(0) as i32);
+            changed |= before != (p.humor, p.directness, p.warmth, p.chattiness);
+        }
+        if changed {
+            p.save();
+            log(&format!("personality: style={:?} humor={} directness={} warmth={} chattiness={}", p.style, p.humor, p.directness, p.warmth, p.chattiness));
+        }
+    }
+    consolidate(agent);
     let mut learned = vec![];
     for l in strs("lessons") {
         if crate::memory::add_lesson(&l) {
@@ -593,6 +608,49 @@ pub fn learn(agent: &mut Agent, user_text: &str, reply: &str) {
     if !learned.is_empty() {
         log(&format!("lessons: {}", learned.join(" | ")));
     }
+}
+
+const CONSOLIDATE_PROMPT: &str = "You keep the memory of a personal assistant compact. You get the user's current profile card and all the facts known about them. Answer ONLY with JSON: {\"card\": \"...\", \"keep\": [\"...\"]}.\ncard: who the user is in one paragraph of at most 600 characters (name, what they do, how they use the computer, strong preferences, people and projects that keep coming back), written for the assistant, third person, no filler.\nkeep: the facts worth keeping as separate short sentences (copy them, merge duplicates and near-duplicates into one, drop what is obsolete, one-off or already covered by the card), at most 60, the most useful first.";
+
+/// Now and then (a dozen new facts, or a week) the memory is tidied by one small call: the facts are merged and pruned and the
+/// profile card is rewritten. This is what keeps what every request carries small, however long they have known each other.
+fn consolidate(agent: &mut Agent) {
+    let mut p = oxide_config::ai::Profile::load();
+    let facts = crate::memory::all();
+    let week = 7 * 86400;
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let due = facts.len() >= 8 && (p.added_since >= 12 || facts.len() > 100 || (p.added_since >= 4 && now.saturating_sub(p.card_at) > week) || (p.card.is_empty() && p.added_since >= 6));
+    if !due || agent.cfg.key().is_none() {
+        return;
+    }
+    let input = format!("Profile card now: {}\n\nFacts ({}):\n{}", if p.card.is_empty() { "(none yet)" } else { p.card.as_str() }, facts.len(), facts.iter().map(|f| format!("- {f}")).collect::<Vec<_>>().join("\n"));
+    let mut cfg = agent.cfg.clone();
+    cfg.model = "claude-haiku-5-5".into();
+    let mut body = json!({"model": cfg.model, "max_tokens": 3000, "system": CONSOLIDATE_PROMPT, "messages": [{"role": "user", "content": input}]});
+    if !agent.no_effort {
+        body["output_config"] = json!({"effort": "low"});
+    }
+    let Ok(resp) = post(&cfg, &body, false) else { return };
+    let Ok(v) = resp.into_json::<Value>() else { return };
+    let u = &v["usage"];
+    agent.total_usd += cost(&cfg.model, u["input_tokens"].as_u64().unwrap_or(0), u["output_tokens"].as_u64().unwrap_or(0), 0, 0);
+    let raw: String = v["content"].as_array().map(|c| c.iter().filter_map(|b| b["text"].as_str()).collect()).unwrap_or_default();
+    let (Some(a0), Some(b0)) = (raw.find('{'), raw.rfind('}')) else { return };
+    let Ok(data) = serde_json::from_str::<Value>(&raw[a0..=b0]) else { return };
+    let keep: Vec<String> = data["keep"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(|s| s.trim().chars().take(200).collect::<String>())).filter(|s| s.len() >= 4).take(60).collect();
+    // a broken answer must not wipe the memory: it has to keep a sensible share
+    if keep.len() * 4 < facts.len().min(60) {
+        log("consolidation refused: it kept too little");
+        return;
+    }
+    crate::memory::replace_all(&keep);
+    if let Some(card) = data["card"].as_str().map(str::trim).filter(|s| s.len() > 20) {
+        p.card = card.chars().take(700).collect();
+    }
+    p.added_since = 0;
+    p.card_at = now;
+    p.save();
+    log(&format!("memory consolidated: {} facts -> {}", facts.len(), keep.len()));
 }
 
 /// Errors worth keeping for later: ~/.cache/oxide/ai.log

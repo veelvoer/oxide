@@ -24,13 +24,58 @@ pub fn add(fact: &str) -> bool {
         return false;
     }
     facts.push(f.to_string());
-    // the newest 60 are kept
+    // a lot can be kept (only what matches a request is looked up), the newest 150
     let n = facts.len();
-    if n > 60 {
-        facts.drain(..n - 60);
+    if n > 150 {
+        facts.drain(..n - 150);
     }
     save(&facts);
+    let mut p = oxide_config::ai::Profile::load();
+    p.added_since += 1;
+    p.save();
     true
+}
+
+fn words(s: &str) -> Vec<String> {
+    s.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| w.chars().count() >= 3).map(str::to_string).collect()
+}
+
+/// The facts that matter for this request: the ones that share words with it (and the newest two, for continuity), at most `k`.
+/// Nothing is sent to a model for this; it is how the memory can grow without the requests growing.
+pub fn relevant(text: &str, k: usize) -> Vec<String> {
+    let facts = all();
+    if facts.is_empty() || k == 0 {
+        return vec![];
+    }
+    let q = words(text);
+    let n = facts.len();
+    let mut scored: Vec<(f32, usize)> = facts
+        .iter()
+        .enumerate()
+        .map(|(i, f)| {
+            let fw = words(f);
+            let hit = q.iter().filter(|w| fw.iter().any(|x| x == *w || (w.len() >= 5 && x.starts_with(&w[..5])))).count() as f32;
+            (hit * 2.0 + 0.4 * (i as f32 + 1.0) / n as f32, i)
+        })
+        .collect();
+    scored.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+    let mut out: Vec<usize> = scored.iter().filter(|(s, _)| *s >= 2.0).take(k.saturating_sub(2)).map(|(_, i)| *i).collect();
+    for i in (n.saturating_sub(2)..n).rev() {
+        if out.len() < k && !out.contains(&i) {
+            out.push(i);
+        }
+    }
+    out.sort();
+    out.into_iter().map(|i| facts[i].clone()).collect()
+}
+
+/// The lessons that match this request (at most `k`), not all of them.
+pub fn relevant_lessons(text: &str, k: usize) -> Vec<String> {
+    let l = lessons();
+    let q = words(text);
+    let mut scored: Vec<(usize, &String)> = l.iter().map(|x| (words(x).iter().filter(|w| q.contains(w)).count(), x)).collect();
+    scored.sort_by(|a, b| b.0.cmp(&a.0));
+    scored.into_iter().filter(|(s, _)| *s > 0).take(k).map(|(_, x)| x.clone()).collect()
 }
 
 /// Remove every fact containing `text` (case-insensitive); returns how many.
@@ -46,6 +91,11 @@ pub fn forget(text: &str) -> usize {
         save(&keep);
     }
     removed
+}
+
+/// The facts after a consolidation.
+pub fn replace_all(facts: &[String]) {
+    save(facts);
 }
 
 pub fn remove_exact(fact: &str) {
@@ -118,4 +168,24 @@ pub fn chat_push(role: &str, text: &str) {
 
 pub fn chat_clear() {
     let _ = std::fs::remove_file(AiConfig::chat_path());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_lookup_finds_what_matches_and_stays_small() {
+        let dir = std::env::temp_dir().join(format!("oxide-mem-test-{}", std::process::id()));
+        std::env::set_var("XDG_CONFIG_HOME", &dir);
+        for f in ["The user plays the cello on Sundays", "The user prefers dark themes", "The user's cat is called Moos", "The user codes in Rust and uses kitty", "The user lives in Leuven", "The user dislikes loud notification sounds", "The user drinks tea, not coffee"] {
+            assert!(add(f));
+        }
+        let r = relevant("play something on my cello", 4);
+        assert!(r.iter().any(|f| f.contains("cello")), "{r:?}");
+        assert!(r.len() <= 4);
+        let r = relevant("what is the weather", 3);
+        assert!(r.len() <= 3);
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }

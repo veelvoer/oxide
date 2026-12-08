@@ -54,6 +54,204 @@ Scope {
     }
     readonly property string mood: cue !== "" ? cue : listening ? "listening" : confirming ? "confused" : ai.busy ? (toolRunning ? "working" : "thinking") : sleepy ? "sleeping" : "idle"
     Timer { id: cueTimer; onTriggered: root.cue = "" }
+    // ------------------------------------------------------------------ physics: grab any part of it
+    // Under the mouse it is a real body: a tile (mass, moment of inertia) that hangs from the point you grab and swings, is thrown
+    // when you let go, falls with gravity, bounces off the screen's edges and floor, and then rights itself (a little gyro) and
+    // stands up. Its hands are on arms of a fixed length: grab one and the arm pulls the body after it.
+    property bool dyn: false               // the body is under physics (held, thrown, falling)
+    property real vx: 0
+    property real vy: 0
+    property real ang: 0                   // radians, the body's turn about its middle
+    property real angv: 0
+    property int grabPart: 0               // 0 nothing, 1 body, 2 left hand, 3 right hand, 4 antenna
+    property real glx: 0                   // where on the body it is held (the body's own frame, px)
+    property real gly: 0
+    property real mx: 0                    // the mouse (window coordinates)
+    property real my: 0
+    property real limp: 0                  // seconds it stays limp after being let go
+    property real calm: 0
+    readonly property real gravity: 2300
+    function normAng(a) { return a - 2 * Math.PI * Math.round(a / (2 * Math.PI)); }
+    function torsoX() { return wx + 60 * unit; }
+    function torsoY() { return wy + 81 * unit; }
+    // a point of the 120 x 132 box (stage units) in window coordinates, with the body's turn
+    function stageToWorld(sx, sy) {
+        const tx = torsoX(), ty = torsoY(), ca = Math.cos(ang), sa = Math.sin(ang);
+        const dx = wx + sx * unit - tx, dy = wy + sy * unit - ty;
+        return [tx + ca * dx - sa * dy, ty + sa * dx + ca * dy];
+    }
+    // which part is under (x, y): [part, local x, local y]
+    function hitPart(x, y) {
+        const u = unit, tx = torsoX(), ty = torsoY(), ca = Math.cos(ang), sa = Math.sin(ang);
+        const rp = stageToWorld(body.rx, body.ry), lp = stageToWorld(body.lx, body.ly);
+        if (Math.hypot(x - rp[0], y - rp[1]) < 17 * u) return [3, 0, 0];
+        if (Math.hypot(x - lp[0], y - lp[1]) < 17 * u) return [2, 0, 0];
+        const tip = stageToWorld(60 + body.bx, 14 - body.by);
+        if (Math.hypot(x - tip[0], y - tip[1]) < 15 * u) return [4, 0, -67 * u];
+        const dx = x - tx, dy = y - ty;
+        const lx = ca * dx + sa * dy, ly = -sa * dx + ca * dy;
+        if (Math.abs(lx) <= 31 * u && Math.abs(ly) <= 45 * u) return [1, lx, ly];
+        return [0, 0, 0];
+    }
+    function startGrab(h, x, y) {
+        // a grab in the middle of a walk keeps its momentum
+        if (!dyn) { vx = wvx; vy = wvy; angv = 0; ang = 0; }
+        wvx = 0; wvy = 0; onArrive = null;
+        dyn = true; calm = 0; limp = 0;
+        grabPart = h[0]; glx = h[1]; gly = h[2]; mx = x; my = y;
+        body.grabSide = h[0] === 2 ? "l" : h[0] === 3 ? "r" : "";
+        body.cancelGesture();
+    }
+    function endGrab() {
+        grabPart = 0; body.grabSide = "";
+        limp = 0.5;
+    }
+    function finishDyn() {
+        dyn = false; ang = 0; angv = 0; vx = 0; vy = 0; wvx = 0; wvy = 0; leanV = 0;
+        px = wx; py = wy;
+        homeX = (wx + bw / 2) / win.width; homeY = (wy + bh) / win.height;
+        saveCfg({ homeX: homeX, homeY: homeY });
+        body.play("nod");
+    }
+    FrameAnimation {
+        running: root.shown && root.dyn
+        onTriggered: root.dynStep(Math.min(frameTime, 0.033))
+    }
+    function dynStep(dt) {
+        const u = unit, W = 58 * u, H = 86 * u, I = (W * W + H * H) / 12;
+        const n = 4, h = dt / n;
+        const left = 6, right = win.width - 6, top = 6, floorY = win.height - 6;
+        let tx = torsoX(), ty = torsoY();
+        let bottom = -1e9, hardest = 0;
+        for (let s = 0; s < n; s++) {
+            const ca = Math.cos(ang), sa = Math.sin(ang);
+            let ax = 0, ay = gravity, alpha = 0;
+            if (grabPart === 1 || grabPart === 4) {
+                // a spring-damper between the point you hold and the mouse: it hangs from that point, swings, and follows
+                const rx = ca * glx - sa * gly, ry = sa * glx + ca * gly;
+                const pvx = vx - angv * ry, pvy = vy + angv * rx;
+                const fx = 1100 * (mx - (tx + rx)) - 45 * pvx, fy = 1100 * (my - (ty + ry)) - 45 * pvy;
+                ax += fx; ay += fy; alpha += (rx * fy - ry * fx) / I;
+            } else if (grabPart === 2 || grabPart === 3) {
+                // an arm has a length: past it, it pulls the shoulder (and so the whole body) toward the hand
+                const side = grabPart === 2 ? -1 : 1, sx = side * 22 * u, sy = -4 * u;
+                const rx = ca * sx - sa * sy, ry = sa * sx + ca * sy;
+                const dx = mx - (tx + rx), dy = my - (ty + ry), d = Math.hypot(dx, dy), L = 56 * u;
+                if (d > L) {
+                    const nx = dx / d, ny = dy / d;
+                    const along = (vx - angv * ry) * nx + (vy + angv * rx) * ny;
+                    const f = 1000 * (d - L) - 42 * along;
+                    ax += f * nx; ay += f * ny; alpha += (rx * f * ny - ry * f * nx) / I;
+                }
+            }
+            // after a release it is limp for a moment, then its gyro rights it
+            if (grabPart === 0 && limp <= 0) alpha += -70 * normAng(ang) - 11 * angv;
+            const lin = grabPart ? 0.8 : 0.22, angd = grabPart ? 3.2 : 1.1;
+            vx += (ax - vx * lin) * h; vy += (ay - vy * lin) * h; angv += (alpha - angv * angd) * h;
+            tx += vx * h; ty += vy * h; ang += angv * h;
+            // the screen's edges and floor: corners against walls, with an impulse at the contact (bounce and friction)
+            const ca2 = Math.cos(ang), sa2 = Math.sin(ang);
+            bottom = -1e9;
+            for (const c of [[-W / 2, -H / 2], [W / 2, -H / 2], [W / 2, H / 2], [-W / 2, H / 2]]) {
+                const rx = ca2 * c[0] - sa2 * c[1], ry = sa2 * c[0] + ca2 * c[1];
+                const cxw = tx + rx, cyw = ty + ry;
+                bottom = Math.max(bottom, cyw);
+                let nx = 0, ny = 0, pen = 0;
+                if (cyw > floorY) { ny = -1; pen = cyw - floorY; }
+                else if (cyw < top) { ny = 1; pen = top - cyw; }
+                else if (cxw < left) { nx = 1; pen = left - cxw; }
+                else if (cxw > right) { nx = -1; pen = cxw - right; }
+                if (pen > 0) {
+                    tx += nx * pen; ty += ny * pen;
+                    const vrx = vx - angv * ry, vry = vy + angv * rx;
+                    const vn = vrx * nx + vry * ny;
+                    if (vn < 0) {
+                        const e = -vn > 220 ? 0.32 : 0;            // it bounces when it hits hard, rests when it does not
+                        const rn = rx * ny - ry * nx;
+                        const j = -(1 + e) * vn / (1 + rn * rn / I);
+                        vx += j * nx; vy += j * ny; angv += (rx * j * ny - ry * j * nx) / I;
+                        const tnx = -ny, tny = nx, vt = vrx * tnx + vry * tny, rt = rx * tny - ry * tnx;
+                        const jt = Math.max(-0.55 * j, Math.min(0.55 * j, -vt / (1 + rt * rt / I)));
+                        vx += jt * tnx; vy += jt * tny; angv += (rx * jt * tny - ry * jt * tnx) / I;
+                        hardest = Math.max(hardest, j);
+                    }
+                }
+            }
+        }
+        if (hardest > 200) body.bumped(Math.min(1, hardest / 900));
+        if (limp > 0) limp = Math.max(0, limp - dt);
+        wx = tx - 60 * u; wy = ty - 81 * u;
+        leanV = 0;
+        // the hand that is held goes where the mouse is (in the box's own coordinates)
+        if (grabPart === 2 || grabPart === 3) {
+            const ca = Math.cos(ang), sa = Math.sin(ang), dx = mx - tx, dy = my - ty;
+            body.grabX = (60 * u + ca * dx + sa * dy) / u; body.grabY = (81 * u - sa * dx + ca * dy) / u;
+        }
+        // standing again: upright, still, on the floor
+        if (grabPart === 0 && limp <= 0 && Math.abs(normAng(ang)) < 0.07 && Math.abs(angv) < 0.6 && Math.hypot(vx, vy) < 30 && bottom >= floorY - 2) {
+            calm += dt;
+            if (calm > 0.3) finishDyn();
+        } else calm = 0;
+    }
+
+    // ------------------------------------------------------------------ showing what it does (it costs nothing: it only watches its own tool calls)
+    // Where the bar's buttons are comes from a small file the bar writes. When the assistant works with something that has a
+    // button (volume, brightness, a new app, a reminder), the mascot walks to that button and presses it, like you would.
+    property var uiMap: ({ items: [] })
+    FileView {
+        path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/oxide-ui-" + (root.screenObj ? root.screenObj.name : "") + ".json"
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: { try { root.uiMap = JSON.parse(text()); } catch (e) { } }
+    }
+    readonly property var demoMap: ({
+        volume: { el: "status", fn: "toggleControl" }, brightness: { el: "status", fn: "toggleControl" }, media: { el: "media", fn: "" },
+        open_app: { el: "launcher", fn: "toggleLauncher" }, reminder: { el: "bell", fn: "toggleNotifications" }, notify: { el: "bell", fn: "toggleNotifications" },
+        system_info: { el: "memory", fn: "" }, clipboard: { el: "clipboard", fn: "toggleClipboard" }
+    })
+    Timer { id: closeMenus; interval: 1800; onTriggered: Quickshell.execDetached(["oxide-ctl", "ipc", "shell", "closeMenus"]) }
+    function demo(name) {
+        if (cfg.showActions === false || !shown || spotOn || dyn || grabPart !== 0) return;
+        const d = demoMap[name]; if (!d) return;
+        const it = (uiMap.items || []).find(i => i.id === d.el); if (!it) return;
+        pointAtRect({ x: it.x - 2, y: it.y - 2, w: it.w + 4, h: it.h + 4 }, 2800, false, () => {
+            if (d.fn) { Quickshell.execDetached(["oxide-ctl", "ipc", "shell", d.fn]); closeMenus.restart(); }
+        });
+    }
+    Connections {
+        target: root.ai.messages
+        function onRowsInserted(parent, first, last) {
+            for (let i = first; i <= last; i++) { const m = root.ai.messages.get(i); if (m && m.kind === "tool") root.demo(m.name); }
+        }
+    }
+    // when nothing is going on it takes a stroll: onto a window's edge, into a corner, back, with a small gesture
+    Timer {
+        id: wanderTimer
+        interval: 30000; repeat: true
+        running: root.shown && root.cfg.wander !== false && !root.sleepy && !root.dyn
+        onTriggered: {
+            interval = 25000 + Math.random() * 50000;
+            if (root.ai.busy || root.listening || input.open || root.bubbleText !== "" || root.spotOn || root.grabPart !== 0 || root.panelIds.length > 0 || Date.now() - root.lastActivity < 15000) return;
+            root.wander();
+        }
+    }
+    function wander() {
+        const W = win.width, H = win.height;
+        const f = OxideState.windows.find(w => w.focused);
+        const o = OxideState.outputs.find(o => o.name === (win.screen ? win.screen.name : "")) || OxideState.outputs[0];
+        let x, y;
+        if (f && f.geometry && o && Math.random() < 0.6) {
+            // it sits on the top edge of the focused window
+            const gx = f.geometry[0] - o.x, gy = f.geometry[1] - o.y;
+            x = gx + 30 + Math.random() * Math.max(10, f.geometry[2] - bw - 60); y = gy - bh * 0.78;
+        } else { x = 20 + Math.random() * (W - bw - 40); y = H * (0.55 + Math.random() * 0.4) - bh; }
+        placeAt(x, y, false);
+        const gs = ["look", "stretch", "whistle", "sip", "think", "scratch", "yawn", "sideeye", "knuckles", "watch", "crossed"];
+        onArrive = () => { body.play(gs[Math.floor(Math.random() * gs.length)]); wanderBack.restart(); };
+    }
+    Timer { id: wanderBack; interval: 9000; onTriggered: { if (!root.dyn && root.grabPart === 0 && !root.spotOn) root.place(root.homeX, root.homeY); } }
+
     // pointing: it walks over to the thing, stands beside it, aims a hand at it and outlines it (a border that pulses, optionally with
     // the rest of the screen dimmed). {window: uid} outlines that window; {x, y, w, h} (fractions of the screen or pixels) a region;
     // {x, y} alone a small box around that spot. {hold: seconds}, {dim: true}.
@@ -64,6 +262,8 @@ Scope {
     property real spotW: 0
     property real spotH: 0
     Timer { id: unpoint; interval: 8000; onTriggered: root.stopPointing() }
+    property var pressThen: null
+    Timer { id: pressTimer; interval: 520; onTriggered: { body.jump(150); body.fx("spark", 3, 60 + 52, 70); const f = root.pressThen; root.pressThen = null; if (f) f(); } }
     // where to stand next to a rectangle: a side with room (nearest to where it is now), else inside its corner
     function standSpot(r) {
         const W = win.width, H = win.height, m = 10, g = 16;
@@ -82,7 +282,7 @@ Scope {
         if (!best) best = [Math.max(8, Math.min(W - bw - 8, r.x + r.w - bw - 24)), Math.max(8, Math.min(H - bh - 8, r.y + r.h - bh - 24))];
         return best;
     }
-    function pointAtRect(r, holdMs, dim) {
+    function pointAtRect(r, holdMs, dim, then) {
         spotX = r.x; spotY = r.y; spotW = r.w; spotH = r.h; spotDim = !!dim; spotOn = true;
         const st = standSpot(r);
         unpoint.stop();
@@ -97,13 +297,15 @@ Scope {
             body.pointAt((sx - wx) / body.unit, (sy - wy) / body.unit);
             unpoint.interval = holdMs && holdMs > 0 ? holdMs : 8000;
             unpoint.restart();
+            // a press: a little hop, a spark where the finger is, then whatever the press does
+            if (then) { pressThen = then; pressTimer.restart(); }
         };
         if (Math.hypot(st[0] - wx, st[1] - wy) < 6) aim(); else onArrive = aim;
     }
     function stopPointing() {
         unpoint.stop(); spotOn = false; onArrive = null; body.stopPoint();
         // and back to where it lives
-        if (!drag.active) place(homeX, homeY);
+        if (!dyn) place(homeX, homeY);
     }
     // {x, y, w, h} as fractions of the screen (0..1) or pixels, or {window: uid}, optionally {hold: seconds, dim: true}
     function pointTarget(p) {
@@ -155,7 +357,7 @@ Scope {
         if (instant) snapOff.restart();
     }
     FrameAnimation {
-        running: root.shown && !drag.active && (Math.abs(root.px - root.wx) > 0.4 || Math.abs(root.py - root.wy) > 0.4 || Math.abs(root.wvx) + Math.abs(root.wvy) > 2)
+        running: root.shown && !root.dyn && (Math.abs(root.px - root.wx) > 0.4 || Math.abs(root.py - root.wy) > 0.4 || Math.abs(root.wvx) + Math.abs(root.wvy) > 2)
         onTriggered: root.walkStep(frameTime)
     }
     function walkStep(dt) {
@@ -207,10 +409,11 @@ Scope {
         WlrLayershell.namespace: "oxide-companion"
         WlrLayershell.keyboardFocus: root.shown && (input.open) ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
         // only the character, its bubble and its menus take clicks; the desktop below stays yours
-        mask: null
+        mask: Region { item: bubbleHit; regions: [Region { item: inputHit }, Region { item: menuHit }, Region { item: charHit }] }
         // what takes clicks: the shape of each part while it is shown, nothing while it is not
         Item { id: bubbleHit; x: bubble.x; y: bubble.y; width: bubble.visible && bubble.opacity > 0.3 ? bubble.width : 0; height: bubble.visible && bubble.opacity > 0.3 ? bubble.height : 0 }
         Item { id: inputHit; x: input.x; y: input.y; width: input.open ? input.width : 0; height: input.open ? input.height : 0 }
+        Item { id: charHit; x: root.wx - 60 * root.unit; y: root.wy - 50 * root.unit; width: root.shown ? 240 * root.unit : 0; height: root.shown ? 230 * root.unit : 0 }
         Item { id: menuHit; x: menu.x; y: menu.y; width: menu.open ? menu.width : 0; height: menu.open ? menu.height : 0 }
 
         // ---- what it points at: an outline that pulses around the thing (and optionally the rest of the screen dimmed)
@@ -244,15 +447,17 @@ Scope {
         // ---- the character
         Item {
             id: char
-            x: root.px; y: root.py
             width: body.width; height: body.height
-            // the position is simulated (root.walkStep): it accelerates, walks, slows down and stops, a step at a time
-            Binding { target: char; property: "x"; value: root.wx; when: !drag.active }
-            Binding { target: char; property: "y"; value: root.wy; when: !drag.active }
+            // the position is simulated (root.walkStep, root.dynStep): it walks, or it is held, thrown and falls
+            x: root.wx
+            y: root.wy
             // it pops in and out: it grows from its feet (one moving value)
             property real appear: root.shown ? 1 : 0
             Behavior on appear { NumberAnimation { duration: root.shown ? Theme.spatial : Theme.normal; easing.type: root.shown ? Easing.OutBack : Easing.OutCubic; easing.overshoot: 1.2 } }
-            transform: Scale { origin.x: char.width / 2; origin.y: char.height; xScale: 0.6 + 0.4 * char.appear; yScale: 0.6 + 0.4 * char.appear }
+            transform: [
+                Scale { origin.x: char.width / 2; origin.y: char.height; xScale: 0.6 + 0.4 * char.appear; yScale: 0.6 + 0.4 * char.appear },
+                Rotation { origin.x: 60 * root.unit; origin.y: 81 * root.unit; angle: root.ang * 180 / Math.PI }
+            ]
 
             CompanionBody {
                 id: body
@@ -264,29 +469,53 @@ Scope {
                 opacity: root.sleepy ? 0.82 : 1
                 Behavior on opacity { NumberAnimation { duration: Theme.slow } }
             }
-            // the click area is the body only, not the whole box
-            Item { id: hit; x: body.width * 0.12; y: body.height * 0.1; width: body.width * 0.76; height: body.height * 0.86
-                MouseArea {
-                    id: ma
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    acceptedButtons: Qt.LeftButton | Qt.RightButton
-                    cursorShape: Qt.PointingHandCursor
-                    onEntered: { root.poke(); }
-                    onPositionChanged: m => { body.lookX = (m.x - width / 2) / width * 1.6; body.lookY = (m.y - height / 3) / height * 1.2; }
-                    onExited: { body.lookX = 0; body.lookY = 0; }
-                    onClicked: m => {
-                        root.poke();
-                        if (m.button === Qt.RightButton) { menu.open = !menu.open; return; }
-                        menu.open = false;
-                        if (root.listening) { root.stopListening(); return; }
-                        input.open = !input.open;
-                        if (input.open) input.focusField();
-                    }
-                    onDoubleClicked: { root.setCue("happy", 1800); input.open = false; }
-                }
-                DragHandler { id: drag; target: char; onActiveChanged: { if (!active) { root.px = char.x; root.py = char.y; root.wx = char.x; root.wy = char.y; root.wvx = 0; root.wvy = 0; root.homeX = (char.x + root.bw / 2) / win.width; root.homeY = (char.y + root.bh) / win.height; root.saveCfg({ homeX: root.homeX, homeY: root.homeY }); } else root.poke(); } }
+        }
+
+        // ---- grabbing: any part (body, either hand, the antenna); a click without a pull is a click
+        MouseArea {
+            id: grabArea
+            x: root.wx - 60 * root.unit; y: root.wy - 50 * root.unit; width: 240 * root.unit; height: 230 * root.unit
+            visible: root.shown
+            hoverEnabled: true
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
+            cursorShape: root.grabPart !== 0 ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+            property real downX: 0
+            property real downY: 0
+            property real downTime: 0
+            property bool pulled: false
+            property bool rightDown: false
+            onPressed: m => {
+                const p = mapToItem(win.contentItem, m.x, m.y);
+                const h = root.hitPart(p.x, p.y);
+                if (h[0] === 0) { m.accepted = false; return; }
+                root.poke();
+                downX = p.x; downY = p.y; downTime = Date.now(); pulled = false; rightDown = m.button === Qt.RightButton;
+                if (!rightDown) root.startGrab(h, p.x, p.y);
             }
+            onPositionChanged: m => {
+                const p = mapToItem(win.contentItem, m.x, m.y);
+                if (pressed) {
+                    if (Math.hypot(p.x - downX, p.y - downY) > 6) pulled = true;
+                    root.mx = p.x; root.my = p.y;
+                } else {
+                    // the eyes follow the pointer while it is near
+                    body.lookX = Math.max(-1, Math.min(1, (p.x - root.torsoX()) / (90 * root.unit)));
+                    body.lookY = Math.max(-1, Math.min(1, (p.y - root.torsoY()) / (90 * root.unit)));
+                }
+            }
+            onExited: { body.lookX = 0; body.lookY = 0; }
+            onReleased: m => {
+                if (rightDown) { if (!pulled) { menu.open = !menu.open; } return; }
+                root.endGrab();
+                if (!pulled && Date.now() - downTime < 400) {
+                    root.poke();
+                    menu.open = false;
+                    if (root.listening) { root.stopListening(); return; }
+                    input.open = !input.open;
+                    if (input.open) input.focusField();
+                }
+            }
+            onDoubleClicked: { root.setCue("happy", 1800); input.open = false; }
         }
 
         // ---- the bubble: what it says (it stays until you close it or say something else), what it is doing, a question for you
@@ -298,7 +527,8 @@ Scope {
             visible: root.shown && opacity > 0.01
             opacity: (root.bubbleText !== "" || root.confirming || root.statusText !== "") ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: Theme.normal; easing.type: Easing.OutCubic } }
-            width: Math.min(maxW, Math.max(140, content.implicitWidth + 36))
+            // as wide as the text wants on one line, up to a wide cap (a hidden copy without wrapping measures it)
+            width: Math.min(maxW, Math.max(140, Math.max(probe.implicitWidth, probeStatus.implicitWidth * 0.8, root.confirming ? 300 : 0) + 40))
             height: flick.height + 24
             radius: Theme.rPop
             color: Theme.surface
@@ -309,6 +539,8 @@ Scope {
             // it grows out of the character
             transformOrigin: toLeft ? Item.BottomRight : Item.BottomLeft
             scale: 0.9 + 0.1 * opacity
+            Txt { id: probe; visible: false; text: root.bubbleText; font.pixelSize: 14; wrapMode: Text.NoWrap }
+            Txt { id: probeStatus; visible: false; text: root.statusText; font.pixelSize: 11; wrapMode: Text.NoWrap }
             Flickable {
                 id: flick
                 x: 18; y: 12
@@ -570,16 +802,20 @@ Scope {
             readonly property var spec: root.panelSpecs[modelData] || ({ kind: "text", lines: [] })
             screen: root.screenObj
             color: "transparent"
-            anchors { top: true; left: true }
-            margins.left: Math.round((root.panelPos[modelData] || { x: 100 }).x)
-            margins.top: Math.round(Math.max(40, Math.min((root.panelPos[modelData] || { y: 100 }).y, win.height - implicitHeight - 12)))
-            implicitWidth: card.width + 8
-            implicitHeight: card.height + 8
+            // the window covers the screen and only the card takes clicks: dragging moves the card inside the window, so it stays
+            // exactly under the mouse (moving a small window around with margins lagged a frame behind the pointer)
+            anchors { top: true; bottom: true; left: true; right: true }
+            mask: Region { item: card }
             exclusionMode: ExclusionMode.Ignore
             WlrLayershell.layer: WlrLayer.Top
             WlrLayershell.namespace: "oxide-companion-panel"
             CompanionPanel {
                 id: card
+                Component.onCompleted: {
+                    const p = root.panelPos[pw.modelData] || { x: 100, y: 100 };
+                    x = Math.round(Math.max(8, Math.min(p.x, win.width - width - 8)));
+                    y = Math.round(Math.max(40, Math.min(p.y, win.height - height - 8)));
+                }
                 spec: pw.spec
                 stats: root.stats
                 history: root.hist
@@ -589,7 +825,7 @@ Scope {
                 onToggleTask: i => { const t = root.tasks.slice(); t[i] = Object.assign({}, t[i], { done: !t[i].done }); root.tasks = t; tasksFile.setText(JSON.stringify(t, null, 2)); }
                 onFinished: label => { root.setCue("happy", 4000); root.bubbleText = label + " is done"; hideBubble.interval = 8000; hideBubble.restart(); Quickshell.execDetached(["notify-send", "-a", "Oxide", label, "Time is up"]); }
                 // moving the card moves its window (margins), not a drawn copy
-                onMoved: { const p = Object.assign({}, root.panelPos); p[pw.modelData] = { x: (p[pw.modelData].x) + card.x, y: (p[pw.modelData].y) + card.y }; card.x = 0; card.y = 0; root.panelPos = p; }
+                onMoved: { const p = Object.assign({}, root.panelPos); p[pw.modelData] = { x: card.x, y: card.y }; root.panelPos = p; }
             }
         }
     }

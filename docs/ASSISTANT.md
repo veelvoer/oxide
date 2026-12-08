@@ -55,3 +55,8 @@ sent until you send a message.
 ## It stays when the shell reloads
 
 The panel and the companion run as their own Quickshell (`assistant.qml` in the shell folder) with file watching off, so when you ask it to change your Quickshell or the Oxide shell and the shell reloads, the assistant and the conversation stay on screen. `oxide-ctl ipc ai toggle|open|ask <text>` and `oxide-ctl ipc companion ...` talk to it; it is started with the session and by the first key press if needed.
+
+
+## It gets to know you (and stays small)
+
+The assistant keeps three things: a **profile card** (who you are, at most 700 characters), **how you like it to behave** (250 characters) and a **personality** (humor, directness, warmth and length, each 0 to 5, moving one step at a time, at most every 8 requests, from how you talk to it), in `~/.config/oxide/ai-profile.json`; and **facts** (up to 150 short sentences, `ai-memory.json`) and **tips** (`ai-lessons.json`). Only the profile goes into every request, a block of a few hundred characters. The facts and tips are not sent: the ones that share words with your request (6 facts, 3 tips) ride along as one line, found on your computer without any model. After a request one small Haiku call may learn from it (only related facts go in), and every dozen new facts or a week another one merges and prunes the facts and rewrites the card. "Learn about me" in Settings > Assistant switches learning off; "What it knows about you" shows everything and can forget it.

@@ -40,12 +40,17 @@ Rectangle {
             MouseArea { id: xm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.closeRequested() }
         }
         // dragging by the title
-        MouseArea {
+        Item {
             anchors.fill: parent; anchors.rightMargin: 30
-            property point start
-            cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
-            onPressed: m => { start = Qt.point(m.x, m.y); }
-            onPositionChanged: m => { if (pressed) { root.x += m.x - start.x; root.y += m.y - start.y; root.moved(); } }
+            HoverHandler { id: grabHover; cursorShape: dragger.active ? Qt.ClosedHandCursor : Qt.OpenHandCursor }
+            DragHandler {
+                id: dragger
+                target: root
+                // the card never leaves the screen
+                xAxis.minimum: 0; xAxis.maximum: root.parent ? root.parent.width - root.width : 100000
+                yAxis.minimum: 0; yAxis.maximum: root.parent ? root.parent.height - root.height : 100000
+                onActiveChanged: if (!active) root.moved()
+            }
         }
     }
 

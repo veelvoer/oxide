@@ -128,8 +128,24 @@ impl Agent {
         self.trim_history();
         let reply_start = self.messages.len() + 1;
         // what the desktop looks like now goes along, so the user never has to explain it
-        let ctx = desktop::context();
-        let sent = if ctx.is_empty() { text.clone() } else { format!("{ctx}\n\n{text}") };
+        let mut ctx = desktop::context();
+        // what they know about the user that matches this request (a handful of short lines, not the whole memory)
+        let rel = memory::relevant(&text, 6);
+        if !rel.is_empty() {
+            ctx.push_str("\n[memory] ");
+            ctx.push_str(&rel.join(" | "));
+        }
+        let les = memory::relevant_lessons(&text, 3);
+        if !les.is_empty() {
+            ctx.push_str("\n[tips] ");
+            ctx.push_str(&les.join(" | "));
+        }
+        {
+            let mut p = oxide_config::ai::Profile::load();
+            p.touch();
+            p.save();
+        }
+        let sent = if ctx.trim().is_empty() { text.clone() } else { format!("{}\n\n{text}", ctx.trim_start()) };
         self.messages.push(json!({"role": "user", "content": [{"type": "text", "text": sent}]}));
         if let Err(e) = api::run(self) {
             emit(json!({"type": "error", "message": e}));

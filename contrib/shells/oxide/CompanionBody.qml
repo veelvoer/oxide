@@ -33,14 +33,14 @@ Item {
     })
     // the face: how open the eyes are, the lids (0 open .. 1 shut) of each eye and their slant (+ worried, - angry), ^ ^ eyes,
     // mouth curve (-1 sad .. 1 smile), mouth open, and a smirk (one corner higher)
-    property real eyeOpen: ({ idle: 1, thinking: 0.9, listening: 1.12, working: 0.8, happy: 1, confused: 1, sleeping: 0.06 })[mood]
-    property real lidL: ({ idle: 0.14, thinking: 0.3, listening: 0, working: 0.34, happy: 0.08, confused: 0.06, sleeping: 1 })[mood]
-    property real lidR: ({ idle: 0.14, thinking: 0.3, listening: 0, working: 0.34, happy: 0.08, confused: 0.55, sleeping: 1 })[mood]
-    property real lidTilt: ({ idle: 0, thinking: -8, listening: 0, working: -6, happy: 0, confused: 10, sleeping: 0 })[mood]
+    property real eyeOpen: ({ idle: 1.06, thinking: 0.95, listening: 1.15, working: 0.9, happy: 1.05, confused: 1, sleeping: 0.06 })[mood]
+    property real lidL: ({ idle: 0, thinking: 0.12, listening: 0, working: 0.16, happy: 0, confused: 0.05, sleeping: 1 })[mood]
+    property real lidR: ({ idle: 0, thinking: 0.12, listening: 0, working: 0.16, happy: 0, confused: 0.42, sleeping: 1 })[mood]
+    property real lidTilt: ({ idle: 0, thinking: -5, listening: 0, working: -4, happy: 0, confused: 8, sleeping: 0 })[mood]
     property real smileEyes: mood === "happy" ? 1 : 0
-    property real mouthCurve: ({ idle: 0.35, thinking: 0, listening: 0.05, working: 0.1, happy: 0.85, confused: -0.35, sleeping: 0.1 })[mood]
+    property real mouthCurve: ({ idle: 0.8, thinking: 0.25, listening: 0.45, working: 0.4, happy: 1, confused: -0.1, sleeping: 0.1 })[mood]
     property real mouthOpen: mood === "listening" ? 0.4 : 0
-    property real smirk: mood === "idle" ? 0.5 : mood === "confused" ? 0.4 : 0
+    property real smirk: mood === "idle" ? 0.18 : mood === "confused" ? 0.4 : 0
     property real cross: 0            // x-eyes (dizzy) 0..1
     // the light of the eyes and the antenna: by mood
     property color ember: ({ idle: Theme.accentSoft, thinking: Theme.warn, listening: Theme.blue, working: Theme.accentSoft, happy: Theme.good, confused: Theme.warn, sleeping: Theme.muted })[mood]
@@ -124,6 +124,13 @@ Item {
     property real handK: 190
     property real handC: 15
     property bool moving: false
+    // a hand held by the mouse: which ("l" / "r" / "") and where (stage units); the arm limits how far it comes
+    property string grabSide: ""
+    property real grabX: 0
+    property real grabY: 0
+    onGrabSideChanged: wake()
+    // a hard knock (hitting the floor or a wall): a squash, flakes and a startled face
+    function bumped(k) { sqv -= 2 * k; fx("flake", Math.round(2 + 4 * k), 60 + bx, 100); if (k > 0.5) { fx("bang", 1, 60, 10); } }
 
     // where the whole thing was last time (the character is dragged and walked around by the shell)
     property real lastSX: 0
@@ -167,26 +174,31 @@ Item {
             }
             busy = true;
         }
-        let r = spring(sq, sqv, tsq, 300, 17, dt); sq = r[0]; sqv = r[1];
+        let r = spring(sq, sqv, tsq, 300, 17, dt); sq = Math.max(-0.3, Math.min(0.3, r[0])); sqv = r[1];
         r = spring(tilt, tiltv, ttilt + lean * 4, 230, 16, dt); tilt = r[0]; tiltv = r[1];
         r = spring(bx, bvx, tbx, 170, 15, dt); bx = r[0]; bvx = r[1];
         r = spring(ant, antv, -tilt * 0.9, 300, 8, dt); ant = r[0]; antv = r[1];
         // the hands follow the body (with its hop and sway) plus their own aim
         const ox = cx + bx, oy = cy - by;
-        r = spring(lx, lvx, ox + tlx, handK, handC, dt); lx = r[0]; lvx = r[1];
-        r = spring(ly, lvy, oy + tly, handK, handC, dt); ly = r[0]; lvy = r[1];
+        const gl = grabSide === "l", gr = grabSide === "r";
+        // a held hand follows the mouse on its arm (it cannot stretch far); the other hand dangles from the body
+        const clampArm = (gx, gy, sxp) => { const dx = gx - sxp, dy = gy - (oy - 4), d = Math.hypot(dx, dy), L = 62; return d > L ? [sxp + dx / d * L, oy - 4 + dy / d * L] : [gx, gy]; };
+        const gtl = gl ? clampArm(grabX, grabY, ox - 22) : [ox + tlx, oy + tly];
+        r = spring(lx, lvx, gtl[0], gl ? 520 : handK, gl ? 30 : handC, dt); lx = r[0]; lvx = r[1];
+        r = spring(ly, lvy, gtl[1], gl ? 520 : handK, gl ? 30 : handC, dt); ly = r[0]; lvy = r[1];
         r = spring(lr, lrv, tlr, 230, 15, dt); lr = r[0]; lrv = r[1];
         r = spring(ls, lsv, tls, 280, 16, dt); ls = r[0]; lsv = r[1];
         lf += (tlf - lf) * Math.min(1, dt * 14);
-        r = spring(rx, rvx, ox + trx, handK, handC, dt); rx = r[0]; rvx = r[1];
-        r = spring(ry, rvy, oy + tryy, handK, handC, dt); ry = r[0]; rvy = r[1];
+        const gtr = gr ? clampArm(grabX, grabY, ox + 22) : [ox + trx, oy + tryy];
+        r = spring(rx, rvx, gtr[0], gr ? 520 : handK, gr ? 30 : handC, dt); rx = r[0]; rvx = r[1];
+        r = spring(ry, rvy, gtr[1], gr ? 520 : handK, gr ? 30 : handC, dt); ry = r[0]; rvy = r[1];
         r = spring(rr, rrv, trr, 230, 15, dt); rr = r[0]; rrv = r[1];
         r = spring(rs, rsv, trs, 280, 16, dt); rs = r[0]; rsv = r[1];
         rf += (trf - rf) * Math.min(1, dt * 14);
         // is anything still moving?
         const e = Math.abs(bvy) + Math.abs(sqv) + Math.abs(tiltv) + Math.abs(bvx) + Math.abs(antv) + Math.abs(lvx) + Math.abs(lvy) + Math.abs(rvx) + Math.abs(rvy) + Math.abs(lrv) + Math.abs(rrv)
             + Math.abs(sq - tsq) * 20 + Math.abs(tilt - ttilt - lean * 4) + Math.abs(by) + Math.abs(lx - ox - tlx) + Math.abs(rx - ox - trx) + Math.abs(ly - oy - tly) + Math.abs(ry - oy - tryy);
-        busy = busy || e > 0.6 || fxLive > 0;
+        busy = busy || e > 0.6 || fxLive > 0 || grabSide !== "";
         // the particles
         let live = 0;
         for (let i = 0; i < parts.count; i++) {
@@ -301,14 +313,14 @@ Item {
     function handR(x, y, turn, sc, finger) { trx = x; tryy = y; trr = turn || 0; trs = sc === undefined ? 1 : sc; trf = finger || 0; }
     // the face goes back to what the mood says (gestures set the numbers by hand, which ends the bindings)
     function bindFace() {
-        eyeOpen = Qt.binding(() => ({ idle: 1, thinking: 0.9, listening: 1.12, working: 0.8, happy: 1, confused: 1, sleeping: 0.06 })[root.mood]);
-        lidL = Qt.binding(() => ({ idle: 0.14, thinking: 0.3, listening: 0, working: 0.34, happy: 0.08, confused: 0.06, sleeping: 1 })[root.mood]);
-        lidR = Qt.binding(() => ({ idle: 0.14, thinking: 0.3, listening: 0, working: 0.34, happy: 0.08, confused: 0.55, sleeping: 1 })[root.mood]);
-        lidTilt = Qt.binding(() => ({ idle: 0, thinking: -8, listening: 0, working: -6, happy: 0, confused: 10, sleeping: 0 })[root.mood]);
+        eyeOpen = Qt.binding(() => ({ idle: 1.06, thinking: 0.95, listening: 1.15, working: 0.9, happy: 1.05, confused: 1, sleeping: 0.06 })[root.mood]);
+        lidL = Qt.binding(() => ({ idle: 0, thinking: 0.12, listening: 0, working: 0.16, happy: 0, confused: 0.05, sleeping: 1 })[root.mood]);
+        lidR = Qt.binding(() => ({ idle: 0, thinking: 0.12, listening: 0, working: 0.16, happy: 0, confused: 0.42, sleeping: 1 })[root.mood]);
+        lidTilt = Qt.binding(() => ({ idle: 0, thinking: -5, listening: 0, working: -4, happy: 0, confused: 8, sleeping: 0 })[root.mood]);
         smileEyes = Qt.binding(() => root.mood === "happy" ? 1 : 0);
-        mouthCurve = Qt.binding(() => ({ idle: 0.35, thinking: 0, listening: 0.05, working: 0.1, happy: 0.85, confused: -0.35, sleeping: 0.1 })[root.mood]);
+        mouthCurve = Qt.binding(() => ({ idle: 0.8, thinking: 0.25, listening: 0.45, working: 0.4, happy: 1, confused: -0.1, sleeping: 0.1 })[root.mood]);
         mouthOpen = Qt.binding(() => root.mood === "listening" ? 0.4 : 0);
-        smirk = Qt.binding(() => root.mood === "idle" ? 0.5 : root.mood === "confused" ? 0.4 : 0);
+        smirk = Qt.binding(() => root.mood === "idle" ? 0.18 : root.mood === "confused" ? 0.4 : 0);
     }
     function restPose() {
         handL(-46, 12); handR(46, 12);
@@ -704,7 +716,7 @@ Item {
                                 height: Math.max(1.6, parent.height * root.eyeOpen * (1 - root.blink))
                                 anchors.verticalCenter: parent.verticalCenter
                                 radius: Math.min(3.5, height / 2)
-                                color: Qt.lighter(root.ember, 1.25)
+                                color: Qt.lighter(root.ember, 1.45)
                                 Rectangle { x: 2; y: 1.5; width: 3.5; height: 2.5; radius: 1; color: "#ffffff"; opacity: 0.55; visible: parent.height > 7 }
                             }
                             // the lid: a slab of visor that slides down over the eye, slanted by lidTilt (angry / worried)
@@ -744,7 +756,7 @@ Item {
                     property real talkPhase: 0
                     NumberAnimation on talkPhase { running: root.speaking; from: 0; to: 6.2832 * 3; duration: 900; loops: Animation.Infinite }
                     ShapePath {
-                        strokeColor: Qt.lighter(root.ember, 1.2); strokeWidth: 1.9; capStyle: ShapePath.RoundCap
+                        strokeColor: Qt.lighter(root.ember, 1.35); strokeWidth: 2.3; capStyle: ShapePath.RoundCap
                         fillColor: (root.mouthOpen + mouth.talk) > 0.25 ? Qt.rgba(root.ember.r, root.ember.g, root.ember.b, 0.25) : "transparent"
                         startX: 2; startY: 3 + (1 - root.mouthCurve) * 1.6 + root.smirk * 1.8
                         PathQuad { x: mouth.width - 2; y: 3 + (1 - root.mouthCurve) * 1.6 - root.smirk * 1.8; controlX: mouth.width / 2; controlY: 3 + root.mouthCurve * 5 + (root.mouthOpen + mouth.talk) * 6 }
