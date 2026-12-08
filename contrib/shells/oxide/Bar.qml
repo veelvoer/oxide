@@ -1,6 +1,7 @@
 // The bar. Layout, size and style come from BarConfig (bar.json); the three lanes hold the modules.
 import Quickshell
 import Quickshell.Wayland
+import Quickshell.Io
 import QtQuick
 
 PanelWindow {
@@ -75,4 +76,19 @@ PanelWindow {
         window: win
         anchors { right: parent.right; rightMargin: BarConfig.inset + (win.flat ? 10 : 8) + (win.pill ? 8 : 0); verticalCenter: parent.verticalCenter }
     }
+
+    // where the modules are, for the mascot (it walks to the button it uses and presses it): a small file in the runtime dir
+    FileView { id: uiMap; path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/oxide-ui-" + (win.screen ? win.screen.name : "") + ".json" }
+    property string lastMap: ""
+    function publish() {
+        if (!win.visible || !win.screen) return;
+        const items = left.rects().concat(center.rects(), right.rects());
+        // window coordinates to screen coordinates: a bar at the bottom sits at the bottom
+        const dy = win.top ? 0 : win.screen.height - win.height;
+        for (const it of items) it.y += dy;
+        const text = JSON.stringify({ screen: win.screen.name, bar: { x: 0, y: dy, w: win.width, h: win.height }, items: items });
+        if (text !== lastMap) { lastMap = text; uiMap.setText(text); }
+    }
+    Timer { interval: 400; running: true; repeat: false; onTriggered: win.publish() }
+    Timer { interval: 4000; running: win.visible; repeat: true; onTriggered: win.publish() }
 }
