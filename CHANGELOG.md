@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.26.0
+
+* Fixed (floating mode): Alt+Tab (and any raise) did not bring the window in front: every layout pass put the window placed last on top again. The stacking order is kept now, so the window you switch to is the one you see.
+* The clock flight on unlock works for every clock face: an analog, ring, stacked or words clock (or a 12 hour clock, or one with seconds) fades out on the spot while plain digits fade in, and those fly to the bar's clock.
+* The mascot has much more life: its eyes make tiny quick movements and settle back, blinks are sometimes double and every glance blinks, it shifts its weight from side to side, the antenna twitches, the hands drift with the breath, it leans toward the pointer, it bobs to the beat while music plays (and sends out notes), it stretches when it wakes up, its mouth moves less evenly while it talks, it dips before big moves, and what it does when idle depends on the time of day (yawns late at night, coffee in the morning). 16 new gestures: hiccup, juggle, balance, stomp, peek, shy (it blushes), headbang, pace, sniff, cheer, peekaboo, dust, lookaround, hum, bounce and heart (it sends out hearts).
+
 ## 0.25.0
 
 * The mascot is the robot again (the blob and the slime are gone).

@@ -464,6 +464,7 @@ Scope {
                 unit: root.unit
                 active: root.shown
                 mood: root.mood
+                music: !!Sys.player && !!Sys.player.isPlaying
                 speaking: root.speaking
                 lean: root.leanV
                 opacity: root.sleepy ? 0.82 : 1

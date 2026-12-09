@@ -63,13 +63,17 @@ Item {
     Behavior on tintAmount { NumberAnimation { duration: Theme.normal } }
 
     // where the eyes look: the mood's own direction plus the pointer, glances and what it points at
+    property real sx: 0                // tiny quick eye movements (saccades): the eyes are never perfectly still
+    property real sy: 0
+    Behavior on sx { NumberAnimation { duration: 70 } }
+    Behavior on sy { NumberAnimation { duration: 70 } }
     property real gx: 0
     property real gy: 0
     property real aimX: 0             // set while pointing
     property real aimY: 0
     property real aim: 0
-    readonly property real eyeX: Math.max(-1, Math.min(1, look[mood][0] + lookX + gx + aimX * aim))
-    readonly property real eyeY: Math.max(-1, Math.min(1, look[mood][1] + lookY + gy + aimY * aim))
+    readonly property real eyeX: Math.max(-1, Math.min(1, look[mood][0] + lookX + gx + sx + aimX * aim))
+    readonly property real eyeY: Math.max(-1, Math.min(1, look[mood][1] + lookY + gy + sy + aimY * aim))
     Behavior on gx { NumberAnimation { duration: Theme.normal; easing.type: Easing.OutCubic } }
     Behavior on gy { NumberAnimation { duration: Theme.normal; easing.type: Easing.OutCubic } }
     Behavior on aim { NumberAnimation { duration: Theme.fast } }
@@ -175,8 +179,8 @@ Item {
             busy = true;
         }
         let r = spring(sq, sqv, tsq, 300, 17, dt); sq = Math.max(-0.3, Math.min(0.3, r[0])); sqv = r[1];
-        r = spring(tilt, tiltv, ttilt + lean * 4, 230, 16, dt); tilt = r[0]; tiltv = r[1];
-        r = spring(bx, bvx, tbx, 170, 15, dt); bx = r[0]; bvx = r[1];
+        r = spring(tilt, tiltv, ttilt + lean * 4 + lookX * 2.6, 230, 16, dt); tilt = r[0]; tiltv = r[1];
+        r = spring(bx, bvx, tbx + swayX, 170, 15, dt); bx = r[0]; bvx = r[1];
         r = spring(ant, antv, -tilt * 0.9, 300, 8, dt); ant = r[0]; antv = r[1];
         // the hands follow the body (with its hop and sway) plus their own aim
         const ox = cx + bx, oy = cy - by;
@@ -235,6 +239,48 @@ Item {
     onTbxChanged: wake()
     onLeanChanged: wake()
 
+
+    // ------------------------------------------------------------------ life: the small things that make it look alive
+    // the eyes jump a little now and then (saccades), a blink is sometimes a double blink, a glance blinks, the weight shifts from
+    // one side to the other, the antenna twitches, the hands drift with the breath, it leans toward the pointer, and it bobs to music
+    property real swayX: 0
+    Behavior on swayX { NumberAnimation { duration: 1700; easing.type: Easing.InOutSine } }
+    onSwayXChanged: wake()
+    Timer {
+        interval: 700; running: root.alive && !root.asleep && !root.pointing; repeat: true
+        onTriggered: {
+            interval = 350 + Math.random() * 1500;
+            if (root.busyGesture) return;
+            root.sx = (Math.random() - 0.5) * 0.3; root.sy = (Math.random() - 0.5) * 0.18;
+            // and sometimes it settles right back on the middle
+            if (Math.random() < 0.3) { root.sx = 0; root.sy = 0; }
+        }
+    }
+    Timer {
+        interval: 4200; running: root.alive && !root.asleep && !root.busyGesture && root.mood === "idle" && !root.pointing; repeat: true
+        onTriggered: { interval = 3800 + Math.random() * 5200; root.swayX = (Math.random() - 0.5) * 6; }
+    }
+    Timer {
+        interval: 2600; running: root.alive && !root.asleep; repeat: true
+        onTriggered: { interval = 1800 + Math.random() * 3400; root.antv += (Math.random() - 0.5) * 80; root.wake(); }
+    }
+    // the second blink of a double blink
+    Timer { id: blink2; interval: 210; onTriggered: root.blinkNow() }
+    // listens: the body bobs to the beat while something plays
+    property bool music: false
+    property bool beat: false
+    Timer {
+        interval: 480; running: root.alive && root.music && !root.asleep && !root.busyGesture && root.mood === "idle" && !root.pointing; repeat: true
+        onTriggered: {
+            root.beat = !root.beat;
+            root.tiltv += (root.beat ? 1 : -1) * 36; root.sqv -= 0.8;
+            root.lvy += root.beat ? -9 : 5; root.rvy += root.beat ? 5 : -9;
+            if (Math.random() < 0.22) root.fx("note", 1, 84, 40);
+            root.wake();
+        }
+    }
+    // waking up from sleep: a stretch
+    property string lastMood: "idle"
     // ------------------------------------------------------------------ small pieces of life
     property real blink: 0
     function blinkNow() { blinkAnim.restart(); }
@@ -259,10 +305,10 @@ Item {
         NumberAnimation { target: root; property: "breath"; to: 1; duration: root.asleep ? 1500 : 900; easing.type: Easing.InOutSine }
         NumberAnimation { target: root; property: "breath"; to: 0; duration: root.asleep ? 1900 : 1100; easing.type: Easing.InOutSine }
     }
-    Timer { interval: root.asleep ? 3400 : 3900; running: root.alive; repeat: true; onTriggered: breathAnim.restart() }
+    Timer { interval: root.asleep ? 3400 : 3900; running: root.alive; repeat: true; onTriggered: { breathAnim.restart(); if (!root.asleep) { root.lvy += 6; root.rvy += 6; root.wake(); } } }
     Timer {
         interval: 2600 + Math.random() * 3200; running: root.alive && !root.asleep; repeat: true
-        onTriggered: { root.blinkNow(); interval = 2200 + Math.random() * 4200; }
+        onTriggered: { root.blinkNow(); if (Math.random() < 0.2) blink2.restart(); interval = 2200 + Math.random() * 4200; }
     }
     // a look to the side now and then, and back
     Timer {
@@ -270,6 +316,7 @@ Item {
         interval: 5200; running: root.alive && root.mood === "idle" && !root.busyGesture; repeat: true
         onTriggered: {
             interval = 4500 + Math.random() * 6000;
+            root.blinkNow();
             root.gx = (Math.random() - 0.5) * 1.3; root.gy = (Math.random() - 0.5) * 0.5;
             back.restart();
         }
@@ -346,7 +393,13 @@ Item {
         gx = 0; gy = 0;
         restPose();
     }
-    onMoodChanged: { if (busyGesture && !pointing) cancelGesture(); applyMood(); wake(); }
+    onMoodChanged: {
+        const wasAsleep = lastMood === "sleeping";
+        lastMood = mood;
+        if (busyGesture && !pointing) cancelGesture();
+        applyMood(); wake();
+        if (wasAsleep && mood !== "sleeping" && !pointing) Qt.callLater(() => root.play("stretch"));
+    }
     // working: the hands tap on an invisible keyboard; thinking: a hand goes to the chin now and then
     property int tapSide: 0
     Timer {
@@ -416,6 +469,7 @@ Item {
             case "note": q.vx = (Math.random() - 0.5) * 24; q.vy = -30; q.grav = -4; q.life = 1.4; q.vr = (Math.random() - 0.5) * 50; break;
             case "drop": q.vx = 8; q.vy = 10; q.grav = 260; q.life = 0.7; q.vr = 0; break;
             case "puff": q.vx = 14 + Math.random() * 8; q.vy = -10 - Math.random() * 6; q.grav = -4; q.life = 1.1; q.vr = 0; break;
+            case "heart": q.vx = (Math.random() - 0.5) * 30; q.vy = -34; q.grav = -6; q.life = 1.6; q.vr = (Math.random() - 0.5) * 40; break;
             case "item": q.vx = 20; q.vy = -50; q.grav = 520; q.life = 0.9; q.vr = 240; break;
             default: q.vx = 0; q.vy = -20; q.grav = 0; q.life = 1.1; q.vr = 0;
             }
@@ -432,13 +486,16 @@ Item {
         "wave", "nod", "no", "shrug", "facepalm", "clap", "slowclap", "thumbsup", "salute", "bow", "stretch", "yawn", "scratch", "look", "sideeye",
         "eyeroll", "sigh", "deadpan", "skeptic", "ahem", "knuckles", "sip", "micdrop", "crossed", "watch", "shush", "think", "read", "search",
         "type", "tada", "fistpump", "celebrate", "dance", "spin", "flip", "jump", "laugh", "sad", "angry", "dizzy", "shiver", "whistle",
-        "nervous", "surprised", "tilt", "wink", "drumroll", "sneeze"
+        "nervous", "surprised", "tilt", "wink", "drumroll", "sneeze",
+        "hiccup", "juggle", "balance", "stomp", "peek", "shy", "headbang", "pace", "sniff", "cheer", "peekaboo", "dust", "lookaround", "hum", "bounce", "heart"
     ]
     function play(name) {
         pointing = false; aim = 0;
         // a new gesture starts from a clean face (the last one may have been cut short)
         cross = 0; tintAmount = 0; turn = 0; flipAngle = 0; gx = 0; gy = 0; tbx = 0; prop = "";
         bindFace();
+        // a big move starts with a small dip (anticipation)
+        if (["jump", "spin", "flip", "celebrate", "dance", "tada", "fistpump", "cheer", "stomp", "bounce", "peekaboo", "micdrop"].indexOf(name) >= 0) sqv -= 1.8;
         const R = (x, y, t, s, f) => handR(x, y, t, s, f);
         const L = (x, y, t, s, f) => handL(x, y, t, s, f);
         const lids = (l, r, t) => { lidL = l; lidR = r; if (t !== undefined) lidTilt = t; };
@@ -570,6 +627,68 @@ Item {
         case "sneeze":
             run([[0, () => { tsq = 0.1; ttilt = -7; eyeOpen = 0.2; mouthOpen = 0.5; }], [340, () => { tsq = -0.22; ttilt = 9; mouthOpen = 1; fx("flake", 8, 60, 62); fx("drop", 2, 70, 62); jump(160); }],
                  [900, () => { ttilt = 0; tsq = 0; lids(0.3, 0.3, 0); }], [1700, () => {}]], name); break;
+        case "hiccup":
+            run([[0, () => { jump(170); eyeOpen = 1.35; mouthOpen = 0.5; fx("puff", 1, 74, 40); }], [380, () => { eyeOpen = 1.0; mouthOpen = 0; }],
+                 [900, () => { jump(190); eyeOpen = 1.4; mouthOpen = 0.6; fx("puff", 1, 74, 40); ttilt = 3; }], [1280, () => { eyeOpen = 1.0; mouthOpen = 0; ttilt = 0; lids(0.3, 0.3, 0); }],
+                 [1900, () => { jump(150); eyeOpen = 1.3; mouthOpen = 0.4; fx("puff", 1, 74, 40); }], [2300, () => { lids(0, 0, 0); }], [2700, () => {}]], name); break;
+        case "juggle":
+            run([[0, () => { R(34, 10); L(-34, 10); lids(0.15, 0.15, 0); }],
+                 [200, () => { R(30, -34, -20); fx("item", 1, 82, 40); }], [520, () => { L(-30, -34, 20); fx("item", 1, 38, 40); R(34, 12); }],
+                 [840, () => { R(30, -34, -20); L(-34, 12); fx("item", 1, 82, 40); }], [1160, () => { L(-30, -34, 20); R(34, 12); fx("item", 1, 38, 40); }],
+                 [1480, () => { R(30, -34, -20); L(-34, 12); fx("item", 1, 82, 40); }], [1800, () => { L(-30, -34, 20); R(34, 12); fx("item", 1, 38, 40); }],
+                 [2100, () => { tsq = -0.06; R(44, 6); L(-44, 6); mouthCurve = 1; }], [2600, () => {}]], name); break;
+        case "balance":
+            run([[0, () => { R(60, -10, -60, 1.05); L(-60, -10, 60, 1.05); ttilt = 5; gy = -0.6; lids(0, 0, 0); eyeOpen = 1.2; }],
+                 [250, () => { ttilt = -10; }], [550, () => { ttilt = 11; }], [850, () => { ttilt = -8; }], [1150, () => { ttilt = 7; }], [1450, () => { ttilt = -4; }], [1750, () => { ttilt = 2; }],
+                 [2100, () => { ttilt = 0; jump(160); fx("drop", 1, 78, 36); mouthCurve = 0.9; gy = 0; }], [2700, () => {}]], name); break;
+        case "stomp":
+            run([[0, () => { tsq = -0.2; lids(0.4, 0.4, -10); mouthCurve = -0.6; R(40, 20); L(-40, 20); }],
+                 [200, () => { tsq = 0.06; jump(260); }], [560, () => { tsq = -0.1; flakes(6, 1); ttilt = 4; }], [760, () => { ttilt = -4; }], [900, () => { ttilt = 0; tsq = 0; }],
+                 [1100, () => { tsq = -0.2; }], [1250, () => { jump(250); }], [1620, () => { flakes(8, 1); ttilt = 3; }], [2100, () => {}]], name); break;
+        case "peek":
+            run([[0, () => { tbx = -34; ttilt = -9; gx = 1; R(44, 8, 10); }], [800, () => { tbx = -30; ttilt = -11; }],
+                 [1400, () => { gx = 0.1; blinkNow(); }], [2000, () => { tbx = 0; ttilt = 0; gx = 0; }], [2500, () => {}]], name); break;
+        case "shy":
+            run([[0, () => { R(16, -30, -90, 1.08); L(-16, -30, 90, 1.08); lids(0.5, 0.5, 0); smileEyes = 1; ttilt = 6; tint = "#ff6f91"; tintAmount = 0.22; gx = -0.5; }],
+                 [1500, () => { R(30, -22, -50); L(-30, -22, 50); ttilt = 3; }], [2300, () => {}]], name); break;
+        case "headbang":
+            run([[0, () => { R(46, -26, -30, 1.05); L(-46, -26, 30, 1.05); lids(0.3, 0.3, -6); smileEyes = 1; }],
+                 [0, () => {}], [260, () => { tsq = -0.14; ttilt = 8; R(46, -10, -30); L(-46, -40, 30); }], [520, () => { tsq = 0.04; ttilt = -8; R(46, -40, -30); L(-46, -10, 30); fx("note", 1, 84, 36); }],
+                 [780, () => { tsq = -0.14; ttilt = 8; R(46, -10, -30); L(-46, -40, 30); }], [1040, () => { tsq = 0.04; ttilt = -8; R(46, -40, -30); L(-46, -10, 30); fx("note", 1, 36, 36); }],
+                 [1300, () => { tsq = -0.14; ttilt = 8; R(46, -10, -30); L(-46, -40, 30); }], [1560, () => { tsq = 0.04; ttilt = -8; R(46, -40, -30); L(-46, -10, 30); fx("note", 1, 84, 36); }],
+                 [1820, () => { tsq = -0.14; ttilt = 8; }], [2080, () => { tsq = 0; ttilt = 0; }], [2500, () => {}]], name); break;
+        case "pace":
+            run([[0, () => { R(30, 16, 0, 0.95); L(-30, 16, 0, 0.95); lids(0.2, 0.2, 0); ttilt = -3; }],
+                 [100, () => { tbx = -26; jump(120); }], [500, () => { jump(120); }], [900, () => { tbx = 26; ttilt = 3; jump(120); }], [1500, () => { jump(120); }],
+                 [1900, () => { tbx = -20; ttilt = -3; jump(120); }], [2400, () => { tbx = 0; ttilt = 0; gx = 0.4; }], [2800, () => { gx = 0; }], [3200, () => {}]], name); break;
+        case "sniff":
+            run([[0, () => { gy = 0.8; tsq = -0.05; lids(0.2, 0.2, 0); }], [300, () => { tsq = 0.02; fx("puff", 1, 40, 60); }], [600, () => { tsq = -0.05; gx = 0.5; }],
+                 [900, () => { tsq = 0.02; fx("puff", 1, 40, 60); }], [1200, () => { gx = -0.5; tsq = -0.05; }], [1500, () => { tsq = 0.02; }], [1800, () => { gy = 0; gx = 0; tsq = 0; eyeOpen = 1.3; }], [2200, () => {}]], name); break;
+        case "cheer":
+            run([[0, () => { tsq = -0.16; R(40, 14); L(-40, 14); }],
+                 [150, () => { tsq = 0; jump(460); R(52, -56, -20, 1.1); L(-52, -30, 20, 1.1); mouthOpen = 0.8; smileEyes = 1; burst(60, 30, 6); }],
+                 [700, () => { tsq = -0.1; R(40, 14); L(-40, 14); }], [850, () => { jump(440); R(52, -30, -20, 1.1); L(-52, -56, 20, 1.1); burst(60, 30, 6); }],
+                 [1400, () => { tsq = -0.1; }], [1550, () => { jump(500); R(54, -58, -30, 1.12); L(-54, -58, 30, 1.12); burst(40, 30, 5); burst(80, 30, 5); }], [2300, () => {}]], name); break;
+        case "peekaboo":
+            run([[0, () => { tsq = -0.3; lids(1, 1, 0); R(20, 20); L(-20, 20); }], [900, () => { tsq = -0.24; }],
+                 [1300, () => { tsq = 0; jump(480); lids(0, 0, 0); eyeOpen = 1.45; mouthOpen = 1; R(52, -44, -30, 1.12); L(-52, -44, 30, 1.12); fx("bang", 1, 60, 10); burst(60, 40, 6); }], [2100, () => {}]], name); break;
+        case "dust":
+            run([[0, () => { R(14, -6, -30); L(-30, 10); lids(0.2, 0.2, 0); }], [260, () => { R(14, 18, -30); }], [520, () => { R(14, -6, -30); fx("flake", 2, 60, 60); }], [780, () => { R(14, 18, -30); }],
+                 [1040, () => { L(-14, -6, 30); R(30, 10); }], [1300, () => { L(-14, 18, 30); }], [1560, () => { L(-14, -6, 30); fx("flake", 2, 60, 60); }],
+                 [1900, () => { tsq = -0.06; mouthCurve = 0.9; R(44, 6); L(-44, 6); }], [2400, () => {}]], name); break;
+        case "lookaround":
+            run([[0, () => { gx = -1; ttilt = -4; }], [500, () => { blinkNow(); }], [800, () => { gx = 1; ttilt = 4; }], [1400, () => { gx = 0.4; gy = -0.7; ttilt = 0; }],
+                 [2000, () => { gy = 0.6; gx = -0.3; }], [2600, () => { gx = 0; gy = 0; eyeOpen = 1.2; }], [3000, () => {}]], name); break;
+        case "hum":
+            run([[0, () => { mouthOpen = 0.25; mouthCurve = 0.9; smileEyes = 1; ttilt = 5; R(44, 4, 10); L(-44, 4, -10); }],
+                 [200, () => fx("note", 1, 84, 50)], [700, () => { ttilt = -5; }], [900, () => fx("note", 1, 40, 50)], [1400, () => { ttilt = 5; }],
+                 [1600, () => fx("note", 1, 84, 50)], [2100, () => { ttilt = -5; }], [2300, () => fx("note", 1, 40, 50)], [2800, () => { ttilt = 0; }], [3200, () => {}]], name); break;
+        case "bounce":
+            run([[0, () => { smileEyes = 1; R(44, 2); L(-44, 2); }], [0, () => jump(260)], [520, () => { jump(280); R(46, -10, -10); L(-46, -10, 10); }],
+                 [1040, () => jump(300)], [1560, () => { jump(330); R(50, -24, -20, 1.06); L(-50, -24, 20, 1.06); }], [2200, () => {}]], name); break;
+        case "heart":
+            run([[0, () => { smileEyes = 1; mouthCurve = 1; tint = "#ff6f91"; tintAmount = 0.16; R(38, -34, -35, 1.08); L(-38, -34, 35, 1.08); ttilt = 4; }],
+                 [250, () => { fx("heart", 1, 60, 8); jump(140); }], [700, () => fx("heart", 1, 48, 8)], [1100, () => { fx("heart", 1, 72, 8); jump(120); }], [1700, () => {}]], name); break;
         default: restPose();
         }
     }
@@ -590,7 +709,13 @@ Item {
         interval: 14000; running: root.alive && root.mood === "idle" && !root.busyGesture; repeat: true
         onTriggered: {
             interval = 11000 + Math.random() * 16000;
-            const g = ["look", "stretch", "scratch", "whistle", "tilt", "yawn", "nod", "sideeye", "eyeroll", "sigh", "knuckles", "watch", "crossed", "think", "sip", "deadpan"];
+            const g = ["look", "stretch", "scratch", "whistle", "tilt", "yawn", "nod", "sideeye", "eyeroll", "sigh", "knuckles", "watch", "crossed", "think", "sip", "deadpan",
+                       "hiccup", "juggle", "balance", "peek", "sniff", "dust", "lookaround", "hum", "bounce", "pace", "shy"];
+            // what suits the time of day: late, it yawns; in the morning, coffee
+            const h = new Date().getHours();
+            if (h < 5 || h >= 23) g.push("yawn", "yawn", "sigh", "stretch");
+            else if (h >= 6 && h < 10) g.push("sip", "sip", "stretch");
+            else if (h >= 12 && h < 14) g.push("sip", "watch");
             root.play(g[Math.floor(Math.random() * g.length)]);
         }
     }
@@ -752,7 +877,7 @@ Item {
                     id: mouth
                     x: visor.width / 2 - 9 + root.eyeX * 1.6; y: 25
                     width: 18; height: 10
-                    readonly property real talk: root.speaking ? 0.5 + 0.5 * Math.abs(Math.sin(talkPhase)) : 0
+                    readonly property real talk: root.speaking ? 0.5 + 0.5 * Math.abs(Math.sin(talkPhase)) * (0.55 + 0.45 * Math.abs(Math.sin(talkPhase * 0.43 + 1))) : 0
                     property real talkPhase: 0
                     NumberAnimation on talkPhase { running: root.speaking; from: 0; to: 6.2832 * 3; duration: 900; loops: Animation.Infinite }
                     ShapePath {
@@ -820,6 +945,7 @@ Item {
                 rotation: spin
                 Rectangle { visible: q.kind === "flake"; x: -2; y: -1.5; width: 4; height: 3; radius: 1; color: Qt.darker(Theme.accent, 1.3) }
                 Rectangle { visible: q.kind === "spark"; x: -2.5; y: -2.5; width: 5; height: 5; rotation: 45; radius: 1; color: Theme.warn }
+                Text { visible: q.kind === "heart"; anchors.centerIn: parent; text: "♥"; color: "#ff6f91"; font.pixelSize: 14 }
                 Text { visible: q.kind === "z"; anchors.centerIn: parent; text: "z"; color: Theme.muted; font { pixelSize: 12; bold: true } }
                 Text { visible: q.kind === "note"; anchors.centerIn: parent; text: "♪"; color: Theme.blue; font.pixelSize: 13 }
                 Rectangle { visible: q.kind === "drop"; x: -1.5; y: -2.5; width: 3; height: 5; radius: 1.5; color: Theme.blue }
