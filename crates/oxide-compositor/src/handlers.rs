@@ -246,7 +246,7 @@ impl XdgShellHandler for Oxide {
     }
 
     fn grab(&mut self, surface: PopupSurface, seat: wl_seat::WlSeat, serial: Serial) {
-        let seat: Seat<Oxide> = Seat::from_resource(&seat).unwrap();
+        let Some(seat) = Seat::<Oxide>::from_resource(&seat) else { return };
         let kind = PopupKind::Xdg(surface);
         let Ok(root) = find_popup_root_surface(&kind) else { return };
         if let Ok(mut grab) = self.popups.grab_popup(root, kind, &seat, serial) {

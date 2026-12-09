@@ -1,5 +1,7 @@
 #!/bin/sh
 # Session wrapper: starts Oxide on the current VT (DRM backend).
+# If the compositor dies with an error it is started again (up to three times in a row within half a minute each), so a crash
+# does not throw you back to the login screen; the reason is in ~/.cache/oxide/oxide.log.
 export PATH="$HOME/.local/bin:$PATH"
 export XDG_SESSION_TYPE=wayland
 export XDG_CURRENT_DESKTOP=oxide
@@ -8,7 +10,20 @@ export QT_QPA_PLATFORM=wayland
 export SDL_VIDEODRIVER=wayland
 export _JAVA_AWT_WM_NONREPARENTING=1
 mkdir -p "${XDG_CACHE_HOME:-$HOME/.cache}/oxide"
-if command -v dbus-run-session >/dev/null 2>&1 && [ -z "$DBUS_SESSION_BUS_ADDRESS" ]; then
-    exec dbus-run-session oxide "$@"
+if [ -z "$OXIDE_SESSION_INNER" ]; then
+    if command -v dbus-run-session >/dev/null 2>&1 && [ -z "$DBUS_SESSION_BUS_ADDRESS" ]; then
+        OXIDE_SESSION_INNER=1 exec dbus-run-session "$0" "$@"
+    fi
+    OXIDE_SESSION_INNER=1 exec "$0" "$@"
 fi
-exec oxide "$@"
+crashes=0
+while :; do
+    started=$(date +%s)
+    oxide "$@"
+    rc=$?
+    [ "$rc" -eq 0 ] && exit 0
+    echo "$(date '+%F %T') oxide exited with status $rc" >> "${XDG_CACHE_HOME:-$HOME/.cache}/oxide/crashes.log"
+    if [ $(( $(date +%s) - started )) -lt 30 ]; then crashes=$((crashes + 1)); else crashes=0; fi
+    [ "$crashes" -ge 3 ] && exit "$rc"
+    sleep 1
+done

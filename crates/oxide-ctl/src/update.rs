@@ -118,14 +118,32 @@ struct Lock(PathBuf);
 
 impl Lock {
     fn take() -> Option<Lock> {
-        let p = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("oxide-update.lock");
-        if let Ok(pid) = std::fs::read_to_string(&p) {
-            if PathBuf::from(format!("/proc/{}", pid.trim())).exists() {
-                return None;
+        use std::io::Write;
+        // the runtime dir belongs to this user (mode 0700); without it the lock sits in a private folder of its own, never in a shared /tmp
+        let dir = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(|| {
+            let d = std::env::temp_dir().join(format!("oxide-{}", std::env::var("USER").unwrap_or_default()));
+            let _ = std::fs::create_dir_all(&d);
+            let _ = std::fs::set_permissions(&d, std::os::unix::fs::PermissionsExt::from_mode(0o700));
+            d
+        });
+        let p = dir.join("oxide-update.lock");
+        // created in one step: two updates cannot both win; a lock of a process that is gone is taken over
+        for _ in 0..2 {
+            match std::fs::OpenOptions::new().write(true).create_new(true).open(&p) {
+                Ok(mut f) => {
+                    let _ = write!(f, "{}", std::process::id());
+                    return Some(Lock(p));
+                }
+                Err(_) => {
+                    let alive = std::fs::read_to_string(&p).ok().is_some_and(|pid| PathBuf::from(format!("/proc/{}", pid.trim())).exists());
+                    if alive {
+                        return None;
+                    }
+                    let _ = std::fs::remove_file(&p);
+                }
             }
         }
-        std::fs::write(&p, std::process::id().to_string()).ok()?;
-        Some(Lock(p))
+        None
     }
 }
 

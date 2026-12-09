@@ -118,6 +118,16 @@ fn pair(mut c: TcpStream, sh: Shared, phone_id: String, phone_name: String, epk:
         let p = sh.pairing.lock().unwrap();
         p.code.as_ref().filter(|(_, until)| Instant::now() < *until).map(|(c, _)| c.clone())
     };
+    // every guess counts before it is checked: handshakes that run in parallel cannot all get a free try
+    {
+        let mut p = sh.pairing.lock().unwrap();
+        p.failures += 1;
+        if p.failures > 3 {
+            p.code = None;
+            drop(p);
+            return refuse(&mut c, "Too many tries. Press \"Pair a phone\" on the PC again.");
+        }
+    }
     let Some(code) = code else { return refuse(&mut c, "This PC is not waiting for a phone. Open Settings > Phone on the PC and press \"Pair a phone\".") };
     let Some(phone_epk) = unhex(&epk).and_then(|v| <[u8; 32]>::try_from(v).ok()) else { return refuse(&mut c, "bad key") };
     let key = PairKey::new();
@@ -127,11 +137,6 @@ fn pair(mut c: TcpStream, sh: Shared, phone_id: String, phone_name: String, epk:
     let shared = key.shared(&phone_epk);
     let (confirm, ltk) = pair_keys(&shared, &code, &phone_epk, &key.public);
     if !check_proof(&confirm, "phone", &mac) {
-        let mut p = sh.pairing.lock().unwrap();
-        p.failures += 1;
-        if p.failures >= 3 {
-            p.code = None;
-        }
         return refuse(&mut c, "Wrong code.");
     }
     {

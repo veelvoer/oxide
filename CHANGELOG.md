@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.27.0
+
+From the improvement plan in your Brain notes (checked against the current code first):
+
+* Security: the assistant's safety check could be passed with a new line (`ls` then `rm -rf ~` on the next line counted as safe and not risky, and a paired phone could run it without a question); a new line now counts like `;`. A test covers it.
+* Security: the pairing code could be guessed by many handshakes at once (the three tries were counted after the check); every guess is counted before it is checked now, in the PC and the Windows host.
+* Security: the compositor's socket gets mode 0600; the updater's lock is created in one step (no race) and never sits in a shared /tmp.
+* Stability: a misbehaving client or a vanished seat in a popup grab no longer panics the compositor (the error is logged and the loop goes on); `oxide-session` starts the compositor again after a crash (up to three times in a row) and writes `~/.cache/oxide/crashes.log`.
+* Updates: every install keeps the version before it, and `oxide-rollback` puts it back. docs/UPDATES.md explains automatic updates (no signature check), recovery and where the logs are.
+* Repo: copies that a file-sync tool makes (`*.conflict-*`) are ignored; the five screenshots in `.uploads/` are no longer tracked; CI's limits are stated in TESTING.md.
+
 ## 0.26.0
 
 * Fixed (floating mode): Alt+Tab (and any raise) did not bring the window in front: every layout pass put the window placed last on top again. The stacking order is kept now, so the window you switch to is the one you see.

@@ -16,3 +16,7 @@
 /wear/target
 /wear/*.apk
 /wear/*.idsig
+
+# copies a file-sync tool makes when two machines changed the same file
+*.conflict-*
+*.sync-conflict-*

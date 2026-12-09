@@ -1,0 +1,15 @@
+#!/bin/sh
+# Put back the version of Oxide that was installed before the last install or update.
+# (contrib/install.sh keeps the previous binaries in ~/.local/share/oxide/previous.) Log out and in again afterwards.
+set -e
+P="$HOME/.local/share/oxide/previous"
+if [ ! -d "$P/bin" ]; then
+    echo "There is no earlier version to go back to." >&2
+    exit 1
+fi
+for f in "$P"/bin/*; do
+    install -m755 "$f" "$HOME/.local/bin/$(basename "$f")"
+done
+[ -f "$P/version" ] && cp "$P/version" "$HOME/.local/share/oxide/version"
+[ -d "$P/shell" ] && { rm -rf "$HOME/.local/share/oxide/shells/oxide"; cp -r "$P/shell" "$HOME/.local/share/oxide/shells/oxide"; }
+echo "Went back to the earlier version. Log out and in again to run it."
