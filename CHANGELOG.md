@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.23.0
+
+* The mascot is a real slime now: its outline is a soft body that is simulated (a ring of points with springs, smoothing and a constant volume). Where you grab it decides what happens: held at the side, that side stretches out after the mouse and the rest trails behind; held at the top, the top stretches; held in the middle, all of it follows. Let go and it snaps back and wobbles. Dropped from high up it splats flat on the floor (or against a wall), bulges out sideways and slowly gathers itself, and quick moves of the window make it jiggle. The face and the antenna ride on the stretching skin. The floor shadow no longer shows while it flies.
+
 ## 0.22.0
 
 * Fixed: Alt let go after a key remapped by Oxide (the Alt+letter shortcuts that send arrow keys, and Alt+click) still counted as a lone Alt tap for Electron apps, which showed their menu bar (File, Edit, View ...). Oxide now puts a key in between.
