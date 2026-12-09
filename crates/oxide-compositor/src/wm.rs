@@ -115,7 +115,7 @@ impl Oxide {
         self.monitors.get(self.focused_mon).map_or(1, |m| m.ws)
     }
 
-    fn shown_on(&self, ws: u32) -> Option<usize> {
+    pub fn shown_on(&self, ws: u32) -> Option<usize> {
         self.monitors.iter().position(|m| m.ws == ws || m.overlay == Some(ws))
     }
 
@@ -196,6 +196,8 @@ impl Oxide {
         if popup_geo.is_some() {
             floating = true;
         }
+        let float_pref = floating;
+        let floating = floating || self.config.general.floating_mode;
         info!(app_id, title, ws, floating, "mapping window");
         self.next_uid += 1;
         self.wins.push(Win {
@@ -229,6 +231,8 @@ impl Oxide {
             borders: std::array::from_fn(|_| SolidColorBuffer::default()),
             dim: SolidColorBuffer::default(),
             border_el: None,
+            opened: std::time::Instant::now(),
+            float_pref,
             shadow_el: None,
         });
         self.arrange();
@@ -244,11 +248,22 @@ impl Oxide {
             return;
         }
         let Some(idx) = self.wins.iter().position(|w| surface_of(&w.window).as_ref() == Some(surface)) else { return };
+        self.snapshot_ghost(idx);
+    }
+
+    /// A picture of a window that fades and shrinks away where it was (closing it, or sending it to the scratchpad).
+    pub fn snapshot_ghost(&mut self, idx: usize) {
+        let anims = &self.config.animations;
+        if !(anims.enabled && anims.windows_out.enabled) {
+            return;
+        }
         let w = &self.wins[idx];
         if !w.visible || w.fullscreen || w.window.x11_surface().is_some() || w.base.w <= 0.0 {
             return;
         }
         let (window, rect, ws, border, mix) = (w.window.clone(), w.cur, w.ws, w.border, w.border_mix);
+        // a window of a layer (the scratchpad) leaves over the workspace that is under it
+        let ws = if ws >= SPECIAL_WS { self.monitors.get(self.focused_mon).map_or(ws, |m| m.ws) } else { ws };
         let radius = self.config.decoration.rounding.max(0);
         let scale = self
             .monitors
@@ -320,6 +335,9 @@ impl Oxide {
             }
         }
         if let Some(w) = &window {
+            self.mru.retain(|x| x != w);
+            self.mru.insert(0, w.clone());
+            self.mru.truncate(64);
             if let Some(i) = self.win_idx(w) {
                 let ws = self.wins[i].ws;
                 self.last_focus.insert(ws, w.clone());
@@ -409,16 +427,21 @@ impl Oxide {
                 self.wins[i].visible = true;
                 self.place(i, from_rect(r), bs, true);
             }
-            for i in floating {
+            for (k, i) in floating.into_iter().enumerate() {
                 visible[i] = true;
                 self.wins[i].visible = true;
                 let fixed = self.wins[i].fixed;
+                let cascade = self.config.general.floating_mode;
                 let geo = self.wins[i].float_geo.unwrap_or_else(|| {
                     let (w, h) = match fixed {
                         Some((fw, fh)) => (fw + 2 * bs, fh + 2 * bs),
                         None => ((area.w as f32 * g.float_size) as i32, (area.h as f32 * g.float_size) as i32),
                     };
-                    Rectangle::new((area.x + (area.w - w) / 2, area.y + (area.h - h) / 2).into(), (w, h).into())
+                    // in floating mode each new window opens a step down and to the right of the one before (like a desktop does)
+                    let step = if cascade { (k % 8) as i32 * 34 - 100 } else { 0 };
+                    let x = (area.x + (area.w - w) / 2 + step).clamp(area.x, (area.x + area.w - w).max(area.x));
+                    let y = (area.y + (area.h - h) / 2 + step).clamp(area.y, (area.y + area.h - h).max(area.y));
+                    Rectangle::new((x, y).into(), (w, h).into())
                 });
                 self.wins[i].float_geo = Some(geo);
                 self.place(i, geo, bs, false);
@@ -435,7 +458,8 @@ impl Oxide {
                     let (fw, fh) = self
                         .config
                         .scratchpads
-                        .get((gws - oxide_config::GROUP_WS) as usize)
+                        .get(gws.saturating_sub(oxide_config::GROUP_WS) as usize)
+                        .filter(|_| gws >= oxide_config::GROUP_WS)
                         .map_or((0.84, 0.72), |s| (s.width.clamp(0.2, 1.0), s.height.clamp(0.2, 1.0)));
                     let (w, h) = ((area.w as f32 * fw) as i32, (area.h as f32 * fh) as i32);
                     let (x0, y0) = (area.x + (area.w - w) / 2, area.y + (area.h - h) / 2);
@@ -756,7 +780,7 @@ impl Oxide {
             active = true;
         }
         if let Some(wa) = &self.ws_anim {
-            let e = now.saturating_sub(wa.start).as_secs_f64();
+            let e = now.saturating_sub(wa.start).as_secs_f64() / wa.slow();
             if progress(anims, &anims.workspaces, e).1 {
                 self.ws_anim = None;
             } else {
@@ -826,6 +850,10 @@ impl Oxide {
             return;
         }
         let leaving = self.cur_ws();
+        let fm = self.focused_mon;
+        if self.monitors.get(fm).is_some_and(|m| m.overlay == Some(SPECIAL_WS)) {
+            self.hide_special(fm);
+        }
         if let Some(mi) = self.shown_on(n) {
             self.focused_mon = mi;
         } else if let Some(m) = self.monitors.get_mut(self.focused_mon) {
@@ -833,11 +861,23 @@ impl Oxide {
             m.ws = n;
             let a = &self.config.animations;
             if a.enabled && a.workspaces.enabled && a.workspaces.style.trim() == "slide" && old != n {
+                // going further than the next one: the workspaces with windows in between scroll by too
+                let (lo, hi) = (old.min(n), old.max(n));
+                let mut between: Vec<u32> = self.wins.iter().map(|w| w.ws).filter(|&w| w > lo && w < hi && w < SPECIAL_WS).collect();
+                between.sort_unstable();
+                between.dedup();
+                if n < old {
+                    between.reverse();
+                }
+                let mut stops = vec![old];
+                stops.extend(between);
+                stops.push(n);
                 self.ws_anim = Some(WsAnim {
                     mon: self.focused_mon,
                     old_ws: old,
                     dir: if n > old { 1 } else { -1 },
                     start: self.clock.now().into(),
+                    stops,
                 });
             }
         }
@@ -876,17 +916,152 @@ impl Oxide {
         }
     }
 
-    /// Show the scratchpad workspace over the current one, or go back.
-    fn toggle_special(&mut self) {
-        let Some(m) = self.monitors.get_mut(self.focused_mon) else { return };
-        if m.ws == SPECIAL_WS {
-            m.ws = m.prev_ws;
-        } else {
-            m.prev_ws = m.ws;
-            m.ws = SPECIAL_WS;
+    /// Alt+Tab (floating mode): the window you used before this one comes to the front; pressing it again with Alt held goes
+    /// further back. Letting go of Alt keeps where you ended up.
+    pub fn cycle_windows(&mut self, d: i32) {
+        let ws = self.cur_ws();
+        if self.cycle.is_none() {
+            let mut list: Vec<Window> = self.mru.iter().filter(|w| self.win_idx(w).is_some_and(|i| self.wins[i].ws == ws && self.wins[i].visible)).cloned().collect();
+            for w in &self.wins {
+                if w.ws == ws && w.visible && !list.contains(&w.window) {
+                    list.push(w.window.clone());
+                }
+            }
+            if list.len() < 2 {
+                return;
+            }
+            self.cycle = Some((list, 0));
         }
+        let Some((list, idx)) = self.cycle.as_mut() else { return };
+        let n = list.len() as i32;
+        *idx = (*idx as i32 + d).rem_euclid(n) as usize;
+        let w = list[*idx].clone();
+        let cyc = self.cycle.take();
+        self.focus_window(Some(w.clone()));
+        self.space.raise_element(&w, true);
+        self.cycle = cyc;
+    }
+
+    /// Floating mode was switched on or off: windows keep their places when it starts, and go back to what they were when it ends.
+    pub fn apply_window_mode(&mut self) {
+        let on = self.config.general.floating_mode;
+        if on == self.floating_applied {
+            return;
+        }
+        self.floating_applied = on;
+        for i in 0..self.wins.len() {
+            if self.wins[i].fullscreen || self.wins[i].ws >= SPECIAL_WS {
+                continue;
+            }
+            if on {
+                self.wins[i].float_pref = self.wins[i].floating;
+                if !self.wins[i].floating && self.wins[i].visible {
+                    self.wins[i].float_geo = Some(self.wins[i].rect);
+                }
+                self.wins[i].floating = true;
+            } else {
+                self.wins[i].floating = self.wins[i].float_pref;
+                if !self.wins[i].float_pref {
+                    self.wins[i].float_geo = None;
+                }
+            }
+        }
+        // there is no scratchpad in this mode: what is in it comes out
+        if on {
+            let back = self.cur_ws();
+            for m in self.monitors.iter_mut() {
+                if m.overlay == Some(SPECIAL_WS) {
+                    m.overlay = None;
+                }
+            }
+            for w in self.wins.iter_mut().filter(|w| w.ws == SPECIAL_WS) {
+                w.ws = back;
+                w.float_geo = None;
+                w.base.w = 0.0;
+            }
+        }
+        self.compile_binds();
+        self.arrange();
+    }
+
+    /// The scratchpad is a layer over the current workspace: it opens above it (the workspace stays, dimmed) and closes again.
+    fn toggle_special(&mut self) {
+        let mi = self.focused_mon;
+        if self.monitors.get(mi).is_some_and(|m| m.overlay == Some(SPECIAL_WS)) {
+            self.hide_special(mi);
+            return;
+        }
+        if !self.wins.iter().any(|w| w.ws == SPECIAL_WS) || mi >= self.monitors.len() {
+            return;
+        }
+        for m in self.monitors.iter_mut() {
+            if m.overlay == Some(SPECIAL_WS) {
+                m.overlay = None;
+            }
+        }
+        self.monitors[mi].overlay = Some(SPECIAL_WS);
+        // its windows arrive like windows that open (they scale and fade in)
+        let now: Duration = self.clock.now().into();
+        for w in self.wins.iter_mut().filter(|w| w.ws == SPECIAL_WS) {
+            w.base.w = 0.0;
+            w.fade = 0.0;
+            w.fade_anim = Some(Tween { from: 0.0, to: 1.0, start: now });
+        }
+        self.focus = None;
+        self.arrange();
+        if let Some(w) = self.wins.iter().rev().find(|w| w.ws == SPECIAL_WS).map(|w| w.window.clone()) {
+            self.focus_window(Some(w));
+        }
+    }
+
+    /// Close the scratchpad layer: its windows leave the way closed windows do (a picture of each shrinks and fades away).
+    pub fn hide_special(&mut self, mi: usize) {
+        let idx: Vec<usize> = (0..self.wins.len()).filter(|&i| self.wins[i].ws == SPECIAL_WS).collect();
+        for i in idx {
+            self.snapshot_ghost(i);
+        }
+        if let Some(m) = self.monitors.get_mut(mi) {
+            m.overlay = None;
+        }
+        self.focus = None;
         self.arrange();
         self.refocus();
+    }
+
+    /// Super+Shift+S: the focused window goes into the scratchpad (a picture of it shrinks away), or comes back out of it to the
+    /// workspace below (and pops in there).
+    fn special_swap(&mut self) {
+        let Some(i) = self.focused_idx() else { return };
+        let mi = self.focused_mon;
+        let window = self.wins[i].window.clone();
+        if self.wins[i].ws == SPECIAL_WS {
+            let back = self.monitors.get(mi).map_or(1, |m| m.ws);
+            let now: Duration = self.clock.now().into();
+            let w = &mut self.wins[i];
+            w.ws = back;
+            w.float_geo = None;
+            w.floating = false;
+            w.base.w = 0.0;
+            w.fade = 0.0;
+            w.fade_anim = Some(Tween { from: 0.0, to: 1.0, start: now });
+            // the last one out closes the layer
+            if !self.wins.iter().any(|w| w.ws == SPECIAL_WS) {
+                if let Some(m) = self.monitors.get_mut(mi) {
+                    m.overlay = None;
+                }
+            }
+            self.focus = None;
+            self.arrange();
+            self.focus_window(Some(window));
+        } else {
+            self.snapshot_ghost(i);
+            self.wins[i].ws = SPECIAL_WS;
+            self.wins[i].float_geo = None;
+            self.wins[i].fullscreen = false;
+            self.focus = None;
+            self.arrange();
+            self.refocus();
+        }
     }
 
     /// One window, by uid (the assistant's hands): focus, close, float, tile, fullscreen, unfullscreen, maximize, minimize,
@@ -907,7 +1082,9 @@ impl Oxide {
             "focus" => {
                 // a window on another workspace: go there first
                 let ws = self.wins[i].ws;
-                if ws != SPECIAL_WS && self.shown_on(ws).is_none() {
+                if ws == SPECIAL_WS && self.shown_on(ws).is_none() {
+                    self.toggle_special();
+                } else if ws != SPECIAL_WS && self.shown_on(ws).is_none() {
                     self.switch_workspace(ws);
                 }
                 self.focus_window(Some(win.clone()));
@@ -995,10 +1172,13 @@ impl Oxide {
             return;
         }
         let Some(i) = self.focused_idx() else { return };
+        let window = self.wins[i].window.clone();
         self.wins[i].ws = n;
+        self.wins[i].float_geo = None;
         self.focus = None;
-        self.arrange();
-        self.refocus();
+        // you follow it: the workspace switches along and the window keeps the focus, so the same key moves it on
+        self.switch_workspace(n);
+        self.focus_window(Some(window));
     }
 
     /// Monitor whose center is nearest in direction `dir` from the focused monitor.
@@ -1100,15 +1280,15 @@ impl Oxide {
                 self.move_to_workspace(n);
             }
             Action::ToggleSpecial => self.toggle_special(),
-            Action::MoveToSpecial => {
-                if let Some(i) = self.focused_idx() {
-                    self.wins[i].ws = SPECIAL_WS;
-                    self.wins[i].float_geo = None;
-                    self.focus = None;
-                    self.arrange();
-                    self.refocus();
-                }
+            Action::CycleWindows(d) => self.cycle_windows(*d),
+            Action::ToggleWindowMode => {
+                let mut c = self.user_config.clone();
+                c.general.floating_mode = !c.general.floating_mode;
+                let _ = c.save();
+                self.config_mtime = crate::confwatch::mtime();
+                self.apply_config(c);
             }
+            Action::MoveToSpecial => self.special_swap(),
             Action::FocusMonitor(d) => {
                 if let Some(mi) = self.monitor_in_dir(*d) {
                     self.focused_mon = mi;
@@ -1182,7 +1362,7 @@ impl Oxide {
             .map(|id| WorkspaceInfo {
                 id,
                 windows: self.wins.iter().filter(|w| w.ws == id).count() as u32,
-                visible: self.monitors.iter().any(|m| m.ws == id),
+                visible: self.monitors.iter().any(|m| m.ws == id || m.overlay == Some(id)),
                 special: id == SPECIAL_WS,
             })
             .collect();

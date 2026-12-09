@@ -50,6 +50,10 @@ use crate::{
 pub struct Win {
     /// Lasts as long as the window does (see `WindowInfo::uid`).
     pub uid: u64,
+    /// when it was mapped (an app that has just opened may take the focus; an old one may not)
+    pub opened: std::time::Instant,
+    /// whether the window floated by its own choice (floating mode makes everything float and gives this back when it ends)
+    pub float_pref: bool,
     pub window: Window,
     pub ws: u32,
     pub floating: bool,
@@ -121,6 +125,15 @@ pub struct WsAnim {
     pub old_ws: u32,
     pub dir: i32,
     pub start: Duration,
+    /// the workspaces that scroll by, in order: where it was, the ones with windows in between, where it goes
+    pub stops: Vec<u32>,
+}
+
+impl WsAnim {
+    /// How long it takes, in screens of travel: a jump over three workspaces takes longer than a step to the next.
+    pub fn slow(&self) -> f64 {
+        1.0 + 0.8 * (self.stops.len().saturating_sub(2)) as f64
+    }
 }
 
 pub struct Monitor {
@@ -156,6 +169,8 @@ pub struct Drag {
     pub top: bool,
     /// the window was tiled when the drag began: it stays tiled (moved: swapped on release; resized: the split moves)
     pub tiled: bool,
+    /// resizing by an edge or corner of the frame (floating mode): 1 left, 2 right, 4 top, 8 bottom; 0 = from the nearest corner
+    pub edges: u8,
 }
 
 pub const MOD_LOGO: u8 = 1;
@@ -195,6 +210,16 @@ pub struct Oxide {
     pub binds: Vec<CompiledBind>,
     /// Keys whose press triggered a bind; their release is not forwarded.
     pub suppressed: Vec<Keysym>,
+    /// Alt went down on its own and has not been passed on yet (it is, when a key or a click follows): (key code, time)
+    pub alt_pending: Option<(smithay::input::keyboard::Keycode, u32)>,
+    /// windows, most recently focused first (Alt+Tab goes through this)
+    pub mru: Vec<smithay::desktop::Window>,
+    /// an Alt+Tab in progress: the windows in the order they are visited and where it is now (it ends when Alt is let go)
+    pub cycle: Option<(Vec<smithay::desktop::Window>, usize)>,
+    /// floating mode as last applied (to see when it is switched)
+    pub floating_applied: bool,
+    /// the resize cursor shown over an edge of a window's frame (floating mode)
+    pub edge_cursor: Option<smithay::input::pointer::CursorIcon>,
     /// Shortcut recorder: None = off, Some(None) = waiting for a key, Some(Some(..)) = got one.
     pub capture: Option<Option<(String, String)>>,
     /// While true injected keys skip the key binds (used by the send-key action).
@@ -373,6 +398,11 @@ impl Oxide {
             dirty: true,
             binds: vec![],
             suppressed: vec![],
+            alt_pending: None,
+            mru: vec![],
+            cycle: None,
+            floating_applied: false,
+            edge_cursor: None,
             capture: None,
             bypass_binds: false,
             on_drm: false,
@@ -476,6 +506,7 @@ impl Oxide {
         // config at the defaults made the first power tick replace everything with defaults (borders, gaps, rounding)
         s.user_config = config.clone();
         s.config = config.clone();
+        s.floating_applied = config.general.floating_mode;
         s.compile_binds();
         crate::screencopy::init(&dh);
         s
@@ -483,11 +514,21 @@ impl Oxide {
 
     pub fn compile_binds(&mut self) {
         use smithay::input::keyboard::xkb;
+        let floating = self.config.general.floating_mode;
         self.binds = self
             .config
             .binds
             .iter()
             .filter_map(|b| {
+                let mut b = b.clone();
+                // floating mode is a normal window manager: Alt+Tab goes through the windows (like Windows) and there is no scratchpad
+                if floating {
+                    match (&b.action, b.mods.to_uppercase().as_str(), b.key.to_lowercase().as_str()) {
+                        (Action::ToggleSpecial, "ALT", "tab") => b.action = Action::CycleWindows(1),
+                        (Action::ToggleSpecial | Action::MoveToSpecial, _, _) => return None,
+                        _ => {}
+                    }
+                }
                 let mods = parse_mods(&b.mods);
                 let sym = xkb::keysym_from_name(&b.key, xkb::KEYSYM_CASE_INSENSITIVE);
                 if sym.raw() == 0 {
@@ -497,6 +538,12 @@ impl Oxide {
                 Some(CompiledBind { mods, sym, action: b.action.clone() })
             })
             .collect();
+        if floating {
+            let tab = xkb::keysym_from_name("Tab", xkb::KEYSYM_CASE_INSENSITIVE);
+            if !self.binds.iter().any(|b| b.sym == tab && b.mods == MOD_ALT | MOD_SHIFT) {
+                self.binds.push(CompiledBind { mods: MOD_ALT | MOD_SHIFT, sym: tab, action: Action::CycleWindows(-1) });
+            }
+        }
         self.mouse_binds = self
             .config
             .mouse_binds
@@ -525,6 +572,7 @@ impl Oxide {
             });
         }
         self.apply_profile();
+        self.apply_window_mode();
         self.power_config_changed();
         self.sync_remote();
         crate::render::set_clear(&oxide_config::theme::palette(&self.config.theme).bg);

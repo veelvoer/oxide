@@ -96,8 +96,14 @@ pub fn layout(app: &mut App, ui: &mut Ui) {
     page_header(ui, "view-dashboard-outline", "Layout", "Tiling and focus");
     let adv = app.advanced;
     let g = &mut app.cfg.general;
-    section_label(ui, "Tiling style");
-    layout_cards(ui, &mut g.layout);
+    card(ui, "", |ui| {
+        row_sub(ui, "application-outline", "Floating windows instead of tiling", "A normal window manager: every window floats and they overlap, you move and resize them with the mouse (hold Super and drag, or drag the edges), Alt+Tab switches windows like on Windows, and there is no scratchpad. Switch back any time: nothing is lost.", true, |ui| { switch(ui, &mut g.floating_mode); });
+    });
+    let g = &mut app.cfg.general;
+    if !g.floating_mode {
+        section_label(ui, "Tiling style");
+        layout_cards(ui, &mut g.layout);
+    }
     let l = &mut app.cfg.layout;
     card(ui, "", |ui| {
         row_sub(ui, "arrow-expand-horizontal", "Make room for what matters", "A window with a compiler error or a video call grows on its own.", !adv || !l.context_aware, |ui| { switch(ui, &mut l.context_aware); });
@@ -398,7 +404,8 @@ pub fn input(app: &mut App, ui: &mut Ui) {
             slider_row(ui, "Swipe distance", "How far the fingers travel before the workspace changes. Smaller is more sensitive.", !adv, &mut i.swipe_distance, 20.0..=200.0, "");
         }
         if adv {
-            toggle_row(ui, "Pause while typing", "Ignore the touchpad while you type.", true, &mut i.disable_while_typing);
+            toggle_row(ui, "Pause while typing", "Ignore the touchpad while you type.", false, &mut i.disable_while_typing);
+            toggle_row(ui, "Ignore Alt on its own", "Pressing and letting go of Alt does nothing in apps (Electron and Chromium apps would show their hidden menu bar: File, Edit, View). Alt in shortcuts and clicks works as always.", true, &mut i.alt_tap_quiet);
         }
     });
     card(ui, "Mouse", |ui| {

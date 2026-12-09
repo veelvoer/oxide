@@ -44,6 +44,8 @@ impl Oxide {
                         if dx.abs() >= dist {
                             // fingers moving left bring the next workspace in, like turning a page
                             let dir = if *dx < 0.0 { 1 } else { -1 };
+                            // one workspace per swipe: the rest of this swipe is ignored (lift the fingers and swipe again)
+                            *fingers = 0;
                             *dx = 0.0;
                             Some(if invert { -dir } else { dir })
                         } else {
@@ -129,7 +131,7 @@ impl Oxide {
         let bypass = self.bypass_binds;
 
         let mut suppressed_esc = false;
-        let action = keyboard.input::<Option<Hit>, _>(self, keycode, state, serial, time, |st, mods, handle| {
+        let (filtered, mods_changed) = keyboard.input_intercept::<FilterResult<Option<Hit>>, _>(self, keycode, state, |st, mods, handle| {
             let Some(sym) = handle.raw_latin_sym_or_raw_current_sym() else { return FilterResult::Forward };
             st.note_key_for_hud(sym.raw(), state == KeyState::Pressed);
             // Escape zooms back in from the overview
@@ -146,6 +148,24 @@ impl Oxide {
                     return FilterResult::Intercept(Some(Hit::Vt((modified - keysyms::KEY_XF86Switch_VT_1 + 1) as i32)));
                 }
                 return FilterResult::Intercept(None);
+            }
+            let is_alt = sym.raw() == keysyms::KEY_Alt_L || sym.raw() == keysyms::KEY_Alt_R;
+            // Alt let go: an Alt+Tab choice is final
+            if is_alt && state == KeyState::Released {
+                st.cycle = None;
+            }
+            // Alt on its own (pressed and let go without anything in between) is not for the app: Electron and Chromium apps show
+            // their hidden menu bar at it. It is held back until a key or a click shows that it is part of something.
+            if is_alt && !locked && !bypass && !capturing && st.config.input.alt_tap_quiet {
+                if state == KeyState::Pressed {
+                    if st.alt_pending.is_none() && !mods.ctrl && !mods.logo && !mods.shift {
+                        st.alt_pending = Some((keycode, time));
+                        return FilterResult::Intercept(None);
+                    }
+                } else if st.alt_pending.is_some_and(|(k, _)| k == keycode) {
+                    st.alt_pending = None;
+                    return FilterResult::Intercept(None);
+                }
             }
             if state == KeyState::Pressed {
                 if capturing {
@@ -213,13 +233,26 @@ impl Oxide {
                 FilterResult::Forward
             }
         });
+        let action = match filtered {
+            FilterResult::Intercept(v) => v,
+            FilterResult::Forward => {
+                // something else is typed while Alt is held: the app gets the Alt first
+                if state == KeyState::Pressed {
+                    if let Some((akc, atime)) = self.alt_pending.take() {
+                        keyboard.input_forward(self, akc, KeyState::Pressed, serial, atime, true);
+                    }
+                }
+                keyboard.input_forward(self, keycode, state, serial, time, mods_changed);
+                None
+            }
+        };
         let _ = suppressed_esc;
         self.binds = binds;
         self.suppressed = suppressed;
         if state == KeyState::Released && self.send_repeat.is_some_and(|(k, _)| k == keycode.raw()) {
             self.send_repeat = None;
         }
-        match action.flatten() {
+        match action {
             Some(Hit::Bind(action)) => {
                 if let Action::SendKey(combo) = &action {
                     self.start_send_repeat(keycode.raw(), combo.clone());
@@ -287,8 +320,74 @@ impl Oxide {
             left: pos.x < (geo.loc.x + geo.size.w / 2) as f64,
             top: pos.y < (geo.loc.y + geo.size.h / 2) as f64,
             tiled,
+            edges: 0,
         });
         true
+    }
+
+    /// Floating mode: the window whose frame (grown by a few pixels, minus the window's own surface) holds `pos`, and which
+    /// edges that is (1 left, 2 right, 4 top, 8 bottom). Dragging there resizes, like on any desktop.
+    pub fn edge_hit(&self, pos: Point<f64, Logical>) -> Option<(usize, u8)> {
+        if !self.config.general.floating_mode || self.locked() || self.layer_focus.is_some() {
+            return None;
+        }
+        let m = 8.0;
+        for w in self.space.elements().rev() {
+            let Some(i) = self.win_idx(w) else { continue };
+            let win = &self.wins[i];
+            if !win.visible || win.fullscreen || !win.floating {
+                continue;
+            }
+            let r = win.rect.to_f64();
+            let b = win.border.max(0) as f64;
+            let grown = smithay::utils::Rectangle::<f64, Logical>::new((r.loc.x - m, r.loc.y - m).into(), (r.size.w + 2.0 * m, r.size.h + 2.0 * m).into());
+            if !grown.contains(pos) {
+                continue;
+            }
+            let inner = smithay::utils::Rectangle::<f64, Logical>::new((r.loc.x + b, r.loc.y + b).into(), ((r.size.w - 2.0 * b).max(1.0), (r.size.h - 2.0 * b).max(1.0)).into());
+            if inner.contains(pos) {
+                return None;
+            }
+            let mut e = 0u8;
+            if pos.x < r.loc.x + m + b {
+                e |= 1;
+            }
+            if pos.x > r.loc.x + r.size.w - m - b {
+                e |= 2;
+            }
+            if pos.y < r.loc.y + m + b {
+                e |= 4;
+            }
+            if pos.y > r.loc.y + r.size.h - m - b {
+                e |= 8;
+            }
+            // only the sides the pointer is really near (a corner when two)
+            if pos.x >= r.loc.x && pos.x <= r.loc.x + r.size.w && pos.y >= r.loc.y && pos.y <= r.loc.y + r.size.h {
+                if pos.x >= r.loc.x + b && pos.x <= r.loc.x + r.size.w - b {
+                    e &= !3;
+                }
+                if pos.y >= r.loc.y + b && pos.y <= r.loc.y + r.size.h - b {
+                    e &= !12;
+                }
+            }
+            return (e != 0).then_some((i, e));
+        }
+        None
+    }
+
+    /// The cursor for the edges of a frame.
+    fn edge_icon(e: u8) -> smithay::input::pointer::CursorIcon {
+        use smithay::input::pointer::CursorIcon as C;
+        match e {
+            3 | 1 | 2 => if e == 1 { C::WResize } else { C::EResize },
+            5 => C::NwResize,
+            6 => C::NeResize,
+            9 => C::SwResize,
+            10 => C::SeResize,
+            4 => C::NResize,
+            8 => C::SResize,
+            _ => C::Default,
+        }
     }
 
     /// The button came up: a moved tiled window is swapped with the tiled window under the pointer (or goes back).
@@ -332,7 +431,26 @@ impl Oxide {
             self.arrange();
             return;
         }
-        let new = if resize {
+        let new = if resize && d.edges != 0 {
+            // an edge or a corner of the frame: only that side moves
+            let e = d.edges;
+            let (mut x, mut y, mut w, mut h) = (g.loc.x, g.loc.y, g.size.w, g.size.h);
+            if e & 1 != 0 {
+                x = g.loc.x + dx.min(g.size.w - min);
+                w = (g.size.w - dx).max(min);
+            }
+            if e & 2 != 0 {
+                w = (g.size.w + dx).max(min);
+            }
+            if e & 4 != 0 {
+                y = g.loc.y + dy.min(g.size.h - min);
+                h = (g.size.h - dy).max(min);
+            }
+            if e & 8 != 0 {
+                h = (g.size.h + dy).max(min);
+            }
+            smithay::utils::Rectangle::new((x, y).into(), (w, h).into())
+        } else if resize {
             let (x, w) = if d.left { (g.loc.x + dx.min(g.size.w - min), (g.size.w - dx).max(min)) } else { (g.loc.x, (g.size.w + dx).max(min)) };
             let (y, h) = if d.top { (g.loc.y + dy.min(g.size.h - min), (g.size.h - dy).max(min)) } else { (g.loc.y, (g.size.h + dy).max(min)) };
             smithay::utils::Rectangle::new((x, y).into(), (w, h).into())
@@ -351,7 +469,17 @@ impl Oxide {
         }
     }
 
+    /// A click or scroll while a lone Alt was held back: the app should know Alt is down (Alt+click).
+    fn flush_alt(&mut self) {
+        if let Some((akc, atime)) = self.alt_pending.take() {
+            if let Some(kb) = self.seat.get_keyboard() {
+                kb.input_forward(self, akc, KeyState::Pressed, SERIAL_COUNTER.next_serial(), atime, true);
+            }
+        }
+    }
+
     fn on_button<B: InputBackend>(&mut self, event: B::PointerButtonEvent) {
+        self.flush_alt();
         self.button_event(event.button_code(), event.state(), Event::time_msec(&event));
     }
 
@@ -382,6 +510,16 @@ impl Oxide {
                 }
             }
         }
+        if state == ButtonState::Pressed && code == 0x110 && !self.pointer.is_grabbed() && !self.locked() && self.current_mods() == 0 {
+            let pos = self.pointer.current_location();
+            if let Some((i, e)) = self.edge_hit(pos) {
+                let window = self.wins[i].window.clone();
+                let geo = self.wins[i].float_geo.unwrap_or(self.wins[i].rect);
+                self.focus_window(Some(window.clone()));
+                self.drag = Some(crate::state::Drag { window, resize: true, button: code, start_ptr: pos, start_geo: geo, left: e & 1 != 0, top: e & 4 != 0, tiled: false, edges: e });
+                return;
+            }
+        }
         if state == ButtonState::Pressed && !self.pointer.is_grabbed() && !self.locked() {
             let pos = self.pointer.current_location();
             if self.group_click(pos) {
@@ -406,6 +544,7 @@ impl Oxide {
     }
 
     fn on_axis<B: InputBackend>(&mut self, event: B::PointerAxisEvent) {
+        self.flush_alt();
         let amount = |axis| {
             event.amount(axis).unwrap_or_else(|| event.amount_v120(axis).unwrap_or(0.0) * 15.0 / 120.0)
         };
@@ -505,6 +644,17 @@ impl Oxide {
             pointer.motion(self, None, &MotionEvent { location: pos, serial, time });
             pointer.frame(self);
             return;
+        }
+        // floating mode: the resize cursor over the edges of a window
+        if self.config.general.floating_mode {
+            let icon = self.edge_hit(pos).map(|(_, e)| Self::edge_icon(e));
+            if icon != self.edge_cursor {
+                self.edge_cursor = icon;
+                self.cursor_status = match icon {
+                    Some(i) => smithay::input::pointer::CursorImageStatus::Named(i),
+                    None => smithay::input::pointer::CursorImageStatus::default_named(),
+                };
+            }
         }
         let under = self.surface_under(pos);
         let pointer = self.pointer.clone();

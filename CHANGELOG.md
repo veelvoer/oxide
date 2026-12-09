@@ -1,7 +1,17 @@
 # Changelog
 
-## 0.2.0 (unreleased)
+## 0.21.0
 
+* Fixed: the Caps Lock (and Num Lock, Scroll Lock) light of the keyboard did not follow the key: Oxide now tells the keyboard.
+* Fixed: when a window closed next to another, the one that stayed came back as a tiny picture growing out of its top corner (its already full-size content was shrunk into the growing frame). The frame now grows and reveals the content, whose text keeps its size.
+* Floating windows instead of tiling (Settings > Layout, or the `toggle_window_mode` action): every window floats, they overlap and open a step apart, you move and resize them with the mouse (hold Super and drag, or drag the edge or corner of a window, the cursor shows it), and Alt+Tab (Shift+Alt+Tab backwards) switches windows, most recently used first, like Windows. There is no scratchpad in this mode. Windows keep their places when it is switched on and go back to what they were when it is switched off.
+* The scratchpad (Super+Shift+S): it is a layer now, not a place you go to. Opening it (Alt+Tab, or the S tab in the bar) shows its windows above the dimmed workspace, they pop in and leave the way closed windows do, Super+Shift+S on a window in it sends it back to the workspace (and on any other window sends it in), and the workspace strip in the bar gets a plate that slides over it while the scratchpad is open, with a tab that shows how many windows wait in it.
+* The lock screen has a new look and moves: the clock settles in, then the date, a greeting and the field; the password dots pop in, a wrong password shakes the field, and when it opens the field gives way and the big clock flies to the clock in the bar (the bar's clock fades in where it lands).
+* Moving a window to another workspace (Super+Shift+number or the next/previous keys) takes you along and keeps the focus on it, so pressing the key again moves it on.
+* An app on another workspace (a messenger that got a message) no longer takes the focus. A window may take the focus when it has just opened or when you asked for it (a click on a notification, the launcher).
+* Alt pressed and let go on its own is no longer passed to apps (Electron and Chromium apps showed their hidden menu bar: File, Edit, View ...). Alt in shortcuts and clicks works as always. Settings > Input > "Ignore Alt on its own".
+* A swipe with the fingers switches one workspace, however far the fingers go (lift and swipe again for the next).
+* Going to a workspace further away (Super+5 from 1) scrolls past the workspaces with windows in between, taking longer the more there are.
 * The mascot has real physics. You can grab any part of it: the body (it hangs from the point you hold and swings, a tile with weight), either hand (the arm has a length: pull past it and the arm drags the body after the hand) or the antenna (it dangles by it). Let go and it keeps your speed: it is thrown, falls with gravity, bounces off the edges and floor of the screen, tumbles, rights itself and stands up, and then lives where it landed.
 * Fixed: panels the mascot makes (charts, diagrams, notes) did not stay under the mouse when dragged (a small window moved by margins lagged behind the pointer). They are dragged inside a full-screen layer now, so they follow the pointer exactly, and never leave the screen.
 * The mascot's bubble is as wide as its text (up to 640 px): it no longer breaks after a few words.

@@ -36,8 +36,16 @@ Item {
     function has(i) { return !!OxideState.workspaces.find(w => w.id === i + 1 && (w.windows > 0 || w.visible)); }
     function go(i) { OxideState.workspace(i + 1); }
 
+    // the scratchpad is a layer over the workspaces: when it is open a plate slides over them, and a small tab (S) at the end opens
+    // and closes it while it holds windows
+    readonly property var special: OxideState.workspaces.find(w => w.special) || null
+    readonly property bool haveSpecial: !!special && special.windows > 0
+    readonly property bool layerOpen: !!special && special.visible
+    readonly property real tabW: haveSpecial ? 30 : 0
+    readonly property real stripW: carousel ? (kind === "stretch" ? slots * 18 : slots * (kind === "scroll" ? 20 : 18)) : row.implicitWidth
+
     implicitHeight: 26
-    implicitWidth: carousel ? (kind === "stretch" ? slots * 18 : slots * (kind === "scroll" ? 20 : 18)) : row.implicitWidth
+    implicitWidth: stripW + tabW
     clip: carousel
 
     // ------------------------------------------------------------ the position everything follows
@@ -162,7 +170,7 @@ Item {
 
         Repeater {
             id: reps
-            model: root.carousel ? [] : OxideState.workspaces.filter(w => root.showEmpty || w.windows > 0 || w.visible)
+            model: root.carousel ? [] : OxideState.workspaces.filter(w => !w.special && (root.showEmpty || w.windows > 0 || w.visible))
             onItemAdded: Qt.callLater(root.refreshCurrent)
             onItemRemoved: Qt.callLater(root.refreshCurrent)
 
@@ -235,4 +243,56 @@ Item {
         Behavior on width { SequentialAnimation { PauseAnimation { duration: root.hlWait } NumberAnimation { duration: root.hl; easing.type: Easing.OutCubic } } }
     }
     WheelHandler { onWheel: e => OxideState.dispatch({ "type": "workspace_existing", "arg": e.angleDelta.y < 0 ? 1 : -1 }) }
+
+    // ------------------------------------------------------------ the scratchpad layer
+    // the plate that slides over the workspaces while the scratchpad is open
+    Item {
+        id: plateBox
+        x: 0; y: 0; width: root.stripW; height: parent.height
+        clip: true
+        z: 20
+        Rectangle {
+            id: plate
+            width: parent.width; height: parent.height
+            radius: Theme.rControl
+            color: Theme.accent
+            x: root.layerOpen ? 0 : parent.width + 6
+            opacity: root.layerOpen ? 1 : 0
+            Behavior on x { NumberAnimation { duration: 300 * Theme.motionScale; easing.type: Easing.OutBack; easing.overshoot: 0.7 } }
+            Behavior on opacity { NumberAnimation { duration: 180 * Theme.motionScale } }
+            Row {
+                anchors.centerIn: parent
+                spacing: 6
+                Icon { anchors.verticalCenter: parent.verticalCenter; name: "view-grid-outline"; size: 14; color: Theme.ink }
+                Txt {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "Scratchpad" + (root.special && root.special.windows > 1 ? " · " + root.special.windows : "")
+                    color: Theme.ink
+                    font { pixelSize: 12; weight: Font.DemiBold }
+                }
+            }
+            TapHandler { onTapped: OxideState.dispatch({ "type": "toggle_special" }) }
+            HoverHandler { cursorShape: Qt.PointingHandCursor }
+        }
+    }
+    // the tab: it is there while the scratchpad holds windows
+    Rectangle {
+        id: tab
+        visible: root.haveSpecial || opacity > 0.01
+        opacity: root.haveSpecial ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration: 160 } }
+        x: root.stripW + 4; y: (parent.height - height) / 2
+        width: 24; height: 22; radius: Theme.rControl
+        color: root.layerOpen ? Theme.accent : (tabHover.hovered ? Theme.raised : Theme.clear(Theme.raised))
+        Behavior on color { ColorAnimation { duration: Theme.fast } }
+        Txt { anchors.centerIn: parent; text: "S"; color: root.layerOpen ? Theme.ink : Theme.muted; font { family: Theme.mono; pixelSize: 12; weight: Font.Bold } }
+        // how many windows wait in it
+        Rectangle {
+            visible: root.special && root.special.windows > 0 && !root.layerOpen
+            x: parent.width - 8; y: -2; width: 12; height: 12; radius: 6; color: Theme.accent
+            Txt { anchors.centerIn: parent; text: root.special ? root.special.windows : ""; color: Theme.ink; font { pixelSize: 9; weight: Font.Bold } }
+        }
+        HoverHandler { id: tabHover; cursorShape: Qt.PointingHandCursor }
+        TapHandler { onTapped: OxideState.dispatch({ "type": "toggle_special" }) }
+    }
 }
