@@ -463,15 +463,29 @@ impl DmabufHandler for Oxide {
     }
 }
 
+/// Tell a surface (and its subsurfaces) the scale of its output: the fractional one, and the whole-number one for clients
+/// that only know `wl_surface.preferred_buffer_scale`.
+pub fn send_scale(surface: &WlSurface, scale: f64) {
+    use smithay::wayland::compositor::{send_surface_state, with_surface_tree_downward, TraversalAction};
+    with_surface_tree_downward(
+        surface,
+        (),
+        |_, _, _| TraversalAction::DoChildren(()),
+        |s, states, _| {
+            with_fractional_scale(states, |fs| fs.set_preferred_scale(scale));
+            send_surface_state(s, states, scale.ceil().max(1.0) as i32, smithay::utils::Transform::Normal);
+        },
+        |_, _, _| true,
+    );
+}
+
 impl FractionalScaleHandler for Oxide {
     fn new_fractional_scale(&mut self, surface: WlSurface) {
         let scale = self
             .monitors
             .get(self.focused_mon)
             .map_or(1.0, |m| m.output.current_scale().fractional_scale());
-        with_states(&surface, |states| {
-            with_fractional_scale(states, |fs| fs.set_preferred_scale(scale));
-        });
+        send_scale(&surface, scale);
     }
 }
 

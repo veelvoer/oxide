@@ -856,8 +856,10 @@ impl Oxide {
         let mut next_x = 0;
         for m in &self.monitors {
             let c = cfgs.iter().find(|c| c.name == m.output.name());
-            if let Some(c) = c {
-                m.output.change_current_state(None, None, Some(smithay::output::Scale::Fractional(c.scale.clamp(0.25, 8.0))), None);
+            // an output with no entry (or whose entry was removed) goes back to scale 1, it does not keep the last one
+            let scale = c.map_or(1.0, |c| c.scale.clamp(0.25, 8.0));
+            if (m.output.current_scale().fractional_scale() - scale).abs() > f64::EPSILON {
+                m.output.change_current_state(None, None, Some(smithay::output::Scale::Fractional(scale)), None);
             }
             let pos = (c.and_then(|c| c.x).unwrap_or(next_x), c.and_then(|c| c.y).unwrap_or(0));
             m.output.change_current_state(None, None, None, Some(pos.into()));
@@ -865,7 +867,39 @@ impl Oxide {
             let width = self.space.output_geometry(&m.output).map_or(0, |g| g.size.w);
             next_x = next_x.max(pos.0 + width);
         }
+        self.notify_scales();
         self.dirty = true;
+    }
+
+    /// Tell every surface which scale its output has now. Clients only learn the scale when their surface is created or enters
+    /// an output; without this a surface made before the scale changed keeps drawing for the old one and is stretched
+    /// (blurry or pixelated), and stays so when the scale is put back.
+    pub fn notify_scales(&mut self) {
+        use smithay::desktop::{layer_map_for_output, PopupManager};
+        let mut jobs: Vec<(smithay::reexports::wayland_server::protocol::wl_surface::WlSurface, f64)> = vec![];
+        for w in &self.wins {
+            let mi = self.shown_on(w.ws).unwrap_or(self.focused_mon);
+            let Some(m) = self.monitors.get(mi) else { continue };
+            let sc = m.output.current_scale().fractional_scale();
+            if let Some(root) = crate::wm::surface_of(&w.window) {
+                for (popup, _) in PopupManager::popups_for_surface(&root) {
+                    jobs.push((popup.wl_surface().clone(), sc));
+                }
+                jobs.push((root, sc));
+            }
+        }
+        for m in &self.monitors {
+            let sc = m.output.current_scale().fractional_scale();
+            for l in layer_map_for_output(&m.output).layers() {
+                jobs.push((l.wl_surface().clone(), sc));
+            }
+            if let Some(ls) = self.lock_surface_for(&m.output) {
+                jobs.push((ls.wl_surface().clone(), sc));
+            }
+        }
+        for (surface, sc) in jobs {
+            crate::handlers::send_scale(&surface, sc);
+        }
     }
 }
 
