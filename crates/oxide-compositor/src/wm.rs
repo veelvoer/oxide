@@ -28,6 +28,13 @@ use crate::{
 fn to_rect(r: Rectangle<i32, Logical>) -> Rect {
     Rect::new(r.loc.x, r.loc.y, r.size.w, r.size.h)
 }
+/// `frac` of `area` in size, in the middle of it.
+fn centered_in(area: Rectangle<i32, Logical>, frac: f32) -> Rectangle<i32, Logical> {
+    let f = frac.clamp(0.3, 1.0);
+    let (w, h) = ((area.size.w as f32 * f) as i32, (area.size.h as f32 * f) as i32);
+    Rectangle::new((area.loc.x + (area.size.w - w) / 2, area.loc.y + (area.size.h - h) / 2).into(), (w, h).into())
+}
+
 fn from_rect(r: Rect) -> Rectangle<i32, Logical> {
     Rectangle::new((r.x, r.y).into(), (r.w, r.h).into())
 }
@@ -207,7 +214,8 @@ impl Oxide {
             floating,
             fullscreen: false,
             float_geo: popup_geo,
-            restore_geo: None,
+            free: false,
+            snap: None,
             fixed: fixed_size(&window),
             rect: Rectangle::default(),
             base: RectF::default(),
@@ -435,13 +443,15 @@ impl Oxide {
                 // floating mode, like a desktop: an ordinary window opens as big as the screen allows (like a lone tiled window) and the
                 // windows lie over each other; dialogs and windows of a fixed size keep their own size, in the middle
                 let fl = &self.config.floating;
-                let maxed = self.config.general.floating_mode && fl.open != "centered" && !self.wins[i].float_pref && fixed.is_none() && self.wins[i].float_geo.is_none();
-                let geo = if maxed {
-                    if fl.keep_gaps {
-                        let r = apply_gaps(&[area], area, g.gaps_in, g.gaps_out);
-                        from_rect(r[0])
-                    } else {
-                        from_rect(area)
+                let snapped = self.config.general.floating_mode && !self.wins[i].float_pref && fixed.is_none() && !self.wins[i].free;
+                let geo = if snapped {
+                    // snapped: the way a window opens (the whole screen, or centered), or the half / quarter it was snapped to; it goes back
+                    // there when you let go of it, a free window stays where you put it
+                    let whole = if fl.keep_gaps { from_rect(apply_gaps(&[area], area, g.gaps_in, g.gaps_out)[0]) } else { from_rect(area) };
+                    let opened = if fl.open == "centered" { centered_in(from_rect(area), fl.open_size) } else { whole };
+                    match self.wins[i].snap.clone() {
+                        Some(z) => self.snap_rect(from_rect(area), &z).unwrap_or(opened),
+                        None => opened,
                     }
                 } else {
                     let geo = self.wins[i].float_geo.unwrap_or_else(|| {
@@ -951,13 +961,11 @@ impl Oxide {
         *idx = (*idx as i32 + d).rem_euclid(n) as usize;
         let w = list[*idx].clone();
         self.dirty = true;
-        // no switcher picture: switch at once
-        if !self.config.floating.switcher {
-            let cyc = self.cycle.take();
-            self.focus_window(Some(w.clone()));
-            self.space.raise_element(&w, true);
-            self.cycle = cyc;
-        }
+        // the window comes forward at once (focus and layering go together), so you see it while you choose
+        let cyc = self.cycle.take();
+        self.focus_window(Some(w.clone()));
+        self.space.raise_element(&w, true);
+        self.cycle = cyc;
     }
 
     /// Alt was let go: the window chosen in the switcher comes forward.
@@ -998,7 +1006,7 @@ impl Oxide {
     }
 
     /// Which snap zone the pointer is in at the edge of the screen (floating mode), if any.
-    pub fn snap_zone_at(&self, pos: Point<f64, Logical>) -> Option<Rectangle<i32, Logical>> {
+    pub fn snap_zone_at(&self, pos: Point<f64, Logical>) -> Option<(String, Rectangle<i32, Logical>)> {
         let fl = &self.config.floating;
         if !self.config.general.floating_mode || !fl.snap {
             return None;
@@ -1020,30 +1028,49 @@ impl Oxide {
             (_, true, ..) => "right",
             _ => return None,
         };
-        self.snap_rect(area, zone)
+        self.snap_rect(area, zone).map(|r| (zone.to_string(), r))
     }
 
-    /// Snap the focused window (Super+arrows): "left", "right", "max", "tl", "tr", "bl", "br", or "restore" to put it back.
+    /// Snap the focused window (Super+arrows): "left", "right", "max", "tl", "tr", "bl", "br"; "restore": a half or quarter goes back
+    /// to the way windows open, and a window that is already there comes out of its place and floats.
     pub fn snap_window(&mut self, zone: &str) {
         let Some(i) = self.focus.as_ref().and_then(|w| self.win_idx(w)) else { return };
         if self.wins[i].fullscreen || !self.wins[i].floating {
             return;
         }
         if zone == "restore" {
-            if let Some(r) = self.wins[i].restore_geo.take() {
-                self.wins[i].float_geo = Some(r);
-                self.arrange();
+            if self.wins[i].snap.is_some() && !self.wins[i].free {
+                self.wins[i].snap = None;
+            } else if !self.wins[i].free {
+                self.set_free(i, true);
             }
+            self.arrange();
             return;
         }
-        let mi = self.shown_on(self.wins[i].ws).unwrap_or(self.focused_mon);
-        let Some(area) = self.monitors.get(mi).and_then(|m| self.work_area(&m.output)) else { return };
-        let Some(r) = self.snap_rect(area, zone) else { return };
-        if self.wins[i].restore_geo.is_none() {
-            self.wins[i].restore_geo = Some(self.wins[i].float_geo.unwrap_or(self.wins[i].rect));
+        if !matches!(zone, "left" | "right" | "max" | "tl" | "tr" | "bl" | "br") {
+            return;
         }
-        self.wins[i].float_geo = Some(r);
+        self.wins[i].free = false;
+        self.wins[i].snap = Some(zone.to_string());
         self.arrange();
+    }
+
+    /// Floating mode, Super+V: take the window out of its snapped place so it floats (and can be dragged and resized freely), or put it back.
+    pub fn set_free(&mut self, i: usize, free: bool) {
+        if free {
+            if self.wins[i].float_geo.is_none() || !self.wins[i].free {
+                let mi = self.shown_on(self.wins[i].ws).unwrap_or(self.focused_mon);
+                let area = self.monitors.get(mi).and_then(|m| self.work_area(&m.output));
+                self.wins[i].float_geo = Some(match area {
+                    Some(a) => centered_in(a, self.config.floating.open_size.min(0.85)),
+                    None => self.wins[i].rect,
+                });
+            }
+            self.wins[i].free = true;
+        } else {
+            self.wins[i].free = false;
+            self.wins[i].snap = None;
+        }
     }
 
     /// Floating mode was switched on or off: windows keep their places when it starts, and go back to what they were when it ends.
@@ -1059,12 +1086,13 @@ impl Oxide {
             }
             if on {
                 self.wins[i].float_pref = self.wins[i].floating;
-                if !self.wins[i].floating && self.wins[i].visible {
-                    self.wins[i].float_geo = Some(self.wins[i].rect);
-                }
+                self.wins[i].free = false;
+                self.wins[i].snap = None;
                 self.wins[i].floating = true;
             } else {
                 self.wins[i].floating = self.wins[i].float_pref;
+                self.wins[i].free = false;
+                self.wins[i].snap = None;
                 if !self.wins[i].float_pref {
                     self.wins[i].float_geo = None;
                 }
@@ -1336,6 +1364,18 @@ impl Oxide {
                         t.send_close();
                     } else if let Some(x) = w.x11_surface() {
                         let _ = x.close();
+                    }
+                }
+            }
+            Action::ToggleFloating if self.config.general.floating_mode => {
+                if let Some(i) = self.focused_idx() {
+                    if !self.wins[i].float_pref && self.wins[i].fixed.is_none() && !self.wins[i].fullscreen {
+                        let free = !self.wins[i].free;
+                        self.set_free(i, free);
+                        self.arrange();
+                        if let Some(w) = self.focus.clone() {
+                            self.space.raise_element(&w, false);
+                        }
                     }
                 }
             }

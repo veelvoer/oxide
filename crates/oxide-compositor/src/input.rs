@@ -312,7 +312,16 @@ impl Oxide {
         }
         // like Hyprland: a tiled window stays tiled (Super+drag swaps it with the one you drop it on, Super+right-drag
         // moves the split); only floating windows move and resize freely
-        let tiled = !self.wins[i].floating;
+        let mut tiled = !self.wins[i].floating;
+        // floating mode: a snapped window follows the pointer and goes back to its place when let go (unless dropped at an edge);
+        // resizing it takes it out of its place
+        let snapped = self.config.general.floating_mode && self.wins[i].floating && !self.wins[i].float_pref && self.wins[i].fixed.is_none() && !self.wins[i].free;
+        if snapped && resize {
+            self.wins[i].float_geo = Some(self.wins[i].rect);
+            self.wins[i].free = true;
+        } else if snapped {
+            tiled = true;
+        }
         let geo = if tiled { self.wins[i].rect } else { self.wins[i].float_geo.unwrap_or(self.wins[i].rect) };
         self.focus_window(Some(window.clone()));
         self.drag = Some(crate::state::Drag {
@@ -402,13 +411,12 @@ impl Oxide {
         let snap = self.snap_target.take();
         let Some(i) = self.win_idx(&d.window) else { return };
         self.wins[i].drag_geo = None;
-        if let (Some(r), false, false) = (snap, d.tiled, d.resize) {
-            if self.wins[i].restore_geo.is_none() {
-                self.wins[i].restore_geo = Some(d.start_geo);
-            }
-            self.wins[i].float_geo = Some(r);
+        if let (Some(z), false) = (snap, d.resize) {
+            // dropped at an edge: it snaps there (and is no longer free)
+            self.wins[i].snap = Some(z);
+            self.wins[i].free = false;
         }
-        if d.tiled && !d.resize {
+        if d.tiled && !d.resize && !self.config.general.floating_mode {
             let pos = self.pointer.current_location();
             let ws = self.wins[i].ws;
             let target = (0..self.wins.len()).find(|&j| {
@@ -470,9 +478,10 @@ impl Oxide {
             smithay::utils::Rectangle::new((g.loc.x + dx, g.loc.y + dy).into(), g.size)
         };
         // floating mode: against the edge of the screen the window would snap
-        let snapping = !tiled && !resize && self.config.general.floating_mode;
-        let target = if snapping { self.snap_zone_at(pos) } else { None };
-        let show = target.filter(|_| self.config.floating.snap_preview);
+        let snapping = !resize && self.config.general.floating_mode;
+        let found = if snapping { self.snap_zone_at(pos) } else { None };
+        let show = found.as_ref().map(|f| f.1).filter(|_| self.config.floating.snap_preview);
+        let target = found.map(|f| f.0);
         if show != self.snap_preview {
             self.snap_preview = show;
             self.dirty = true;
@@ -539,6 +548,11 @@ impl Oxide {
             let pos = self.pointer.current_location();
             if let Some((i, e)) = self.edge_hit(pos) {
                 let window = self.wins[i].window.clone();
+                if !self.wins[i].free && !self.wins[i].float_pref {
+                    // an edge of a snapped window: it comes out of its place
+                    self.wins[i].float_geo = Some(self.wins[i].rect);
+                    self.wins[i].free = true;
+                }
                 let geo = self.wins[i].float_geo.unwrap_or(self.wins[i].rect);
                 self.focus_window(Some(window.clone()));
                 self.drag = Some(crate::state::Drag { window, resize: true, button: code, start_ptr: pos, start_geo: geo, left: e & 1 != 0, top: e & 4 != 0, tiled: false, edges: e });

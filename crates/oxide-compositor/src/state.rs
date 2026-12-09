@@ -59,8 +59,10 @@ pub struct Win {
     pub floating: bool,
     pub fullscreen: bool,
     pub float_geo: Option<Rectangle<i32, Logical>>,
-    /// where a floating window was before it was snapped (Super+Down puts it back)
-    pub restore_geo: Option<Rectangle<i32, Logical>>,
+    /// floating mode: the window was taken out of its snapped place (Super+V) and lies where you put it; false: it is snapped
+    pub free: bool,
+    /// floating mode: where a snapped window sits: "left", "right", "max", "tl", "tr", "bl", "br" (None: the way new windows open)
+    pub snap: Option<String>,
     /// a window that cannot change size (dialogs): floated at exactly this size, centred
     pub fixed: Option<(i32, i32)>,
     /// Target outer rect (including border) of the last layout pass.
@@ -222,7 +224,7 @@ pub struct Oxide {
     pub cycle_commit: bool,
     /// where the window being dragged would land if let go now (floating mode: snapped to an edge, half or quarter)
     pub snap_preview: Option<Rectangle<i32, Logical>>,
-    pub snap_target: Option<Rectangle<i32, Logical>>,
+    pub snap_target: Option<String>,
     /// floating mode as last applied (to see when it is switched)
     pub floating_applied: bool,
     /// the resize cursor shown over an edge of a window's frame (floating mode)
@@ -537,7 +539,7 @@ impl Oxide {
                     match (&b.action, b.mods.to_uppercase().as_str(), b.key.to_lowercase().as_str()) {
                         (Action::ToggleSpecial, "ALT", "tab") => b.action = Action::CycleWindows(1),
                         // tiling things do not exist here: the scratchpad, layouts, split sizes, swapping tiles
-                        (Action::ToggleSpecial | Action::MoveToSpecial | Action::ToggleScratchpad(_) | Action::CycleLayout | Action::GrowMaster | Action::ShrinkMaster | Action::MoveDir(_) | Action::ToggleFloating, _, _) => return None,
+                        (Action::ToggleSpecial | Action::MoveToSpecial | Action::ToggleScratchpad(_) | Action::CycleLayout | Action::GrowMaster | Action::ShrinkMaster | Action::MoveDir(_), _, _) => return None,
                         (_, "SUPER", k @ ("left" | "right" | "up" | "down")) if keys => {
                             b.action = Action::SnapWindow(match k { "left" => "left", "right" => "right", "up" => "max", _ => "restore" }.into());
                         }
