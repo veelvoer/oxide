@@ -35,7 +35,12 @@ fn listen(handle: &LoopHandle<'static, Oxide>) {
     let path = oxide_ipc::socket_path();
     // another Oxide (for example a nested test window) is already answering here: do not take its socket
     if path.exists() && UnixStream::connect(&path).is_ok() {
-        OUR_INO.store(0, Ordering::Relaxed);
+        // only this user talks to the compositor (the socket may sit in /tmp when there is no runtime dir)
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+    }
+    OUR_INO.store(0, Ordering::Relaxed);
         return warn!("another Oxide is listening on {}; ipc is off for this instance", path.display());
     }
     let _ = std::fs::remove_file(&path);

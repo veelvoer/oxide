@@ -23,8 +23,8 @@ const RISKY_WORDS: &[&str] = &[
 
 pub fn is_safe_command(cmd: &str) -> bool {
     let c = cmd.trim();
-    // no chaining, substitution or redirection: a "safe" prefix must really be all there is
-    if c.contains(['&', ';', '`', '>', '<']) || c.contains("$(") || c.contains("||") {
+    // no chaining, substitution or redirection (a new line chains like `;` does): a "safe" prefix must really be all there is
+    if c.contains(['&', ';', '`', '>', '<', '\n', '\r']) || c.contains("$(") || c.contains("||") {
         return false;
     }
     c.split('|').all(|part| {
@@ -34,7 +34,8 @@ pub fn is_safe_command(cmd: &str) -> bool {
 }
 
 pub fn is_risky_command(cmd: &str) -> bool {
-    let c = format!(" {} ", cmd.to_lowercase());
+    // a new line starts another command, like `;`
+    let c = format!(" {} ", cmd.to_lowercase().replace(['\n', '\r'], ";"));
     RISKY_WORDS.iter().any(|w| c.contains(&format!(" {w}")) || c.contains(&format!("&{w}")) || c.contains(&format!(";{w}")) || c.contains(&format!("|{w}")) || c.contains(w) && w.starts_with('|'))
 }
 
@@ -115,5 +116,18 @@ mod tests {
         assert_eq!(needs_confirmation("safe", "shell", &rm), (true, "high"));
         assert_eq!(needs_confirmation("ask", "shell", &ls).0, true);
         assert_eq!(needs_confirmation("full", "shell", &rm).0, false);
+    }
+}
+
+#[cfg(test)]
+mod newline_tests {
+    use super::*;
+
+    #[test]
+    fn a_new_line_does_not_hide_a_second_command() {
+        assert!(!is_safe_command("ls\nrm -rf ~"));
+        assert!(is_risky_command("ls\nrm -rf ~"));
+        assert!(is_risky_command("ls\r\nrm -rf ~"));
+        assert!(is_safe_command("ls -la"));
     }
 }

@@ -383,7 +383,10 @@ impl Oxide {
         loop_handle
             .insert_source(Generic::new(display, Interest::READ, Mode::Level), |_, display, state| {
                 // Safety: the display is never dropped while the source lives.
-                unsafe { display.get_mut().dispatch_clients(state).unwrap() };
+                // a client that misbehaves must not take the session down: the error is logged and the loop goes on
+                if let Err(e) = unsafe { display.get_mut().dispatch_clients(state) } {
+                    tracing::error!("dispatching clients: {e}");
+                }
                 Ok(PostAction::Continue)
             })
             .expect("wayland display source");

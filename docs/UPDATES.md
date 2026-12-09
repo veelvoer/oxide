@@ -25,3 +25,19 @@ The log of the last build is `~/.local/state/oxide/update.log`; build files are 
 (delete it any time to free space).
 
 The phone app updates itself from the GitHub releases: *Settings → Updates → Update* in the app.
+
+## Automatic updates: what to know
+
+Automatic updates are **off** by default. When you turn them on, Oxide fetches the newest commit of the repository's branch
+(`[update] repo` and `branch`), builds it and installs it, with no signature check: turn it on only for a repository you
+trust. Writing your own `repo` in the config points it at your fork.
+
+## If something goes wrong
+
+* **Go back to the version before:** every install and update keeps the previous one. Run `oxide-rollback` (from a TTY
+  if the session does not start), then log in again.
+* **The session crashed:** `oxide-session` starts the compositor again by itself (up to three times in a row) and writes
+  the reasons to `~/.cache/oxide/crashes.log`; the compositor's own log, with the panic, is `~/.cache/oxide/oxide.log`.
+* **The update itself failed:** `~/.local/state/oxide/update.log`.
+* Which copy wins: `make install` and `contrib/install.sh` both put the programs in `~/.local/bin`; the last one you ran is
+  the one in use.
