@@ -393,8 +393,19 @@ impl Oxide {
         self.retarget_borders();
     }
 
-    /// Recompute the layout of every visible workspace and configure windows.
+    /// Recompute the layout of every visible workspace and configure windows. The stacking order is kept: placing a window
+    /// re-maps it, which would put the one placed last on top whatever was raised.
     pub fn arrange(&mut self) {
+        let before: Vec<Window> = self.space.elements().cloned().collect();
+        self.arrange_windows();
+        let after: Vec<Window> = self.space.elements().cloned().collect();
+        let fresh: Vec<Window> = after.iter().filter(|w| !before.contains(w)).cloned().collect();
+        for w in before.iter().filter(|w| after.contains(w)).chain(fresh.iter()) {
+            self.space.raise_element(w, false);
+        }
+    }
+
+    fn arrange_windows(&mut self) {
         let g = self.config.general.clone();
         let bs = g.border_size.max(0);
 

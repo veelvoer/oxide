@@ -220,8 +220,22 @@ Item {
             opacity: (root.editing ? (shown ? 1 : 0.35) : 1) * e * (isClock ? 1 : 1 - Math.min(1, fl * 3))
             z: root.selected === wid ? 5 : 1
 
+            // a clock that is not a plain "HH:mm" (analog, ring, words, stacked, 12 hour, seconds) hands over to a plain one when the lock
+            // opens: the face fades out and the digits fade in on the same spot, and those are what fly to the bar's clock
+            readonly property bool ghost: isClock && (face !== "digital" || fmt === "12" || style === "seconds")
+            readonly property real swap: Math.min(1, fl * 4)
+            LockText {
+                visible: slot.ghost && slot.fl > 0
+                anchors.centerIn: parent
+                z: 3
+                opacity: slot.swap * slot.alpha
+                text: Qt.formatDateTime(clock.date, "HH:mm")
+                color: root.colr(slot, Theme.text)
+                font { family: Theme.mono; pixelSize: root.clockPx; weight: Font.Light }
+            }
             Loader {
                 id: ld
+                opacity: slot.ghost ? 1 - slot.swap : 1
                 // it settles in from a little lower
                 y: (1 - slot.e) * 18
                 sourceComponent: ({ clock: cClock, date: cDate, greeting: cGreeting, field: cField, media: cMedia, battery: cBattery, note: cNote, glyph: cGlyph })[slot.wid]
