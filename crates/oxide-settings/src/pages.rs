@@ -92,18 +92,115 @@ pub fn appearance(app: &mut App, ui: &mut Ui) {
     });
 }
 
+/// The first choice about windows: tiling or floating. Everything else about windows follows from it.
+pub fn wm_mode(app: &mut App, ui: &mut Ui) {
+    page_header(ui, "application-outline", "Window manager", "Choose how windows are handled");
+    let g = &mut app.cfg.general;
+    mode_cards(ui, &mut g.floating_mode);
+    let floating = g.floating_mode;
+    card(ui, "What this means", |ui| {
+        if floating {
+            row_sub(ui, "application-outline", "Windows lie over each other", "Every window opens as big as the screen allows (or centered, your choice) and the newest is on top, like on Windows or Plasma. Move a window by holding Super and dragging, resize it at its edges.", false, |_| {});
+            row_sub(ui, "view-grid-outline", "Snapping", "Drag a window against the edge or a corner of the screen: it becomes a half, a quarter or the whole screen. Super+arrows do the same from the keyboard.", false, |_| {});
+            row_sub(ui, "keyboard-variant", "Alt+Tab", "A switcher with a card and the icon of each window, the one you used last first.", false, |_| {});
+            row_sub(ui, "leaf", "No scratchpad, no tiling layouts", "Those belong to tiling and are not there. Your tiling settings are kept for when you switch back.", true, |_| {});
+        } else {
+            row_sub(ui, "view-grid-outline", "Windows are arranged for you", "New windows share the screen without overlapping (dwindle or master layout). Float a window when you want it free.", false, |_| {});
+            row_sub(ui, "leaf", "Scratchpad and groups", "Send windows to the scratchpad, summon groups of apps with one key.", false, |_| {});
+            row_sub(ui, "keyboard-variant", "Keyboard first", "Move focus and windows with the keys; workspaces for everything else.", true, |_| {});
+        }
+    });
+    section_label(ui, "The settings in the sidebar follow your choice: the Layout page becomes Floating when windows float.");
+}
+
+fn mode_cards(ui: &mut Ui, floating: &mut bool) {
+    let gap = 12.0;
+    let w = ((ui.available_width() - gap) / 2.0).floor();
+    let h = 190.0;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = gap;
+        for (is_floating, name, help) in [(false, "Tiling", "Windows share the screen, never overlap."), (true, "Floating", "Windows overlap and snap, like Windows or Plasma.")] {
+            let (rect, resp) = ui.allocate_exact_size(vec2(w, h), Sense::click());
+            if resp.clicked() {
+                *floating = is_floating;
+            }
+            let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+            let sel = tween(ui.ctx(), resp.id, (*floating == is_floating) as u8 as f32, 0.18);
+            let hov = tween(ui.ctx(), resp.id.with("h"), resp.hovered() as u8 as f32, 0.12);
+            let p = ui.painter();
+            let r = if expressive() { egui::CornerRadius::same(20) } else { radius(8) };
+            p.rect_filled(rect, r, lerp_color(lerp_color(CARD(), CARD_HOVER(), hov), lerp_color(CARD(), ACCENT(), 0.10), sel));
+            p.rect_stroke(rect, r, Stroke::new(1.0 + sel, lerp_color(BORDER(), ACCENT(), sel)), egui::StrokeKind::Inside);
+            let pic = Rect::from_min_max(rect.min + vec2(16.0, 16.0), egui::pos2(rect.right() - 16.0, rect.top() + 122.0));
+            p.rect_filled(pic, radius(6), DEEP());
+            let inner = pic.shrink(8.0);
+            let tile = |x0: f32, y0: f32, x1: f32, y1: f32, lift: f32| {
+                let t = Rect::from_min_max(
+                    egui::pos2(egui::lerp(inner.left()..=inner.right(), x0), egui::lerp(inner.top()..=inner.bottom(), y0)),
+                    egui::pos2(egui::lerp(inner.left()..=inner.right(), x1), egui::lerp(inner.top()..=inner.bottom(), y1)),
+                );
+                p.rect_filled(t, radius(3), lerp_color(FIELD(), lerp_color(FIELD(), ACCENT(), 0.25), sel * lift));
+                p.rect_stroke(t, radius(3), Stroke::new(1.0, lerp_color(BORDER(), ACCENT(), sel * 0.6 * lift)), egui::StrokeKind::Inside);
+            };
+            if is_floating {
+                tile(0.04, 0.08, 0.62, 0.72, 0.4);
+                tile(0.28, 0.24, 0.8, 0.9, 0.7);
+                tile(0.5, 0.1, 0.96, 0.62, 1.0);
+            } else {
+                tile(0.0, 0.0, 0.49, 1.0, 1.0);
+                tile(0.51, 0.0, 1.0, 0.49, 1.0);
+                tile(0.51, 0.51, 1.0, 1.0, 1.0);
+            }
+            p.text(egui::pos2(rect.left() + 16.0, rect.top() + 134.0), egui::Align2::LEFT_TOP, name, egui::FontId::new(15.0, crate::theme::medium()), TEXT());
+            p.text(egui::pos2(rect.left() + 16.0, rect.top() + 158.0), egui::Align2::LEFT_TOP, help, egui::FontId::proportional(12.5), MUTED());
+        }
+    });
+}
+
+/// The floating window manager's own settings.
+pub fn floating(app: &mut App, ui: &mut Ui) {
+    page_header(ui, "application-outline", "Floating", "Your window manager");
+    let f = &mut app.cfg.floating;
+    card(ui, "New windows", |ui| {
+        choice_row(ui, "A window opens", "", false, &mut f.open, &[("maximized".to_string(), "Filling the screen"), ("centered".to_string(), "Centered")]);
+        if f.open == "centered" {
+            slider_row(ui, "Size", "As a share of the screen.", false, &mut f.open_size, 0.3..=1.0, "");
+        }
+        toggle_row(ui, "Keep the gaps", "Leave the space around windows that tiling uses. Off: windows go right to the edge of the screen.", true, &mut f.keep_gaps);
+    });
+    card(ui, "Snapping", |ui| {
+        toggle_row(ui, "Snap at the screen's edge", "Drag a window against the edge: left or right for a half, a corner for a quarter, the top for the whole screen.", false, &mut f.snap);
+        if f.snap {
+            slider_row(ui, "How close", "Distance to the edge, in pixels.", false, &mut f.snap_distance, 8..=80, "");
+            toggle_row(ui, "Show where it will land", "A soft outline while you drag.", false, &mut f.snap_preview);
+        }
+        toggle_row(ui, "Super+arrows", "Left and right: halves. Up: the whole screen. Down: back to the size it had.", true, &mut f.keyboard_snap);
+    });
+    card(ui, "Moving and resizing", |ui| {
+        slider_row(ui, "Edge to resize", "How wide the zone around a window is where you can drag its edges and corners.", false, &mut f.resize_zone, 3..=24, "");
+        row(ui, "Move", "Hold Super and drag a window with the left button; Super and the right button resizes.", true, |ui| {
+            tag(ui, "Super + drag", GOOD());
+        });
+    });
+    card(ui, "Switching", |ui| {
+        toggle_row(ui, "Alt+Tab switcher", "Shows a card with the icon of each window. Off: Alt+Tab switches at once, without a picture.", true, &mut f.switcher);
+    });
+    let g = &mut app.cfg.general;
+    card(ui, "Focus", |ui| {
+        toggle_row(ui, "Focus follows mouse", "Hovering a window focuses it.", false, &mut g.focus_follows_mouse);
+        toggle_row(ui, "Scroll to change workspace", "Hold Super and use the mouse wheel.", true, &mut g.scroll_workspaces);
+    });
+}
+
 pub fn layout(app: &mut App, ui: &mut Ui) {
+    if app.cfg.general.floating_mode {
+        return floating(app, ui);
+    }
     page_header(ui, "view-dashboard-outline", "Layout", "Tiling and focus");
     let adv = app.advanced;
     let g = &mut app.cfg.general;
-    card(ui, "", |ui| {
-        row_sub(ui, "application-outline", "Floating windows instead of tiling", "A normal window manager: every window floats and they overlap, you move and resize them with the mouse (hold Super and drag, or drag the edges), Alt+Tab switches windows like on Windows, and there is no scratchpad. Switch back any time: nothing is lost.", true, |ui| { switch(ui, &mut g.floating_mode); });
-    });
-    let g = &mut app.cfg.general;
-    if !g.floating_mode {
-        section_label(ui, "Tiling style");
-        layout_cards(ui, &mut g.layout);
-    }
+    section_label(ui, "Tiling style");
+    layout_cards(ui, &mut g.layout);
     let l = &mut app.cfg.layout;
     card(ui, "", |ui| {
         row_sub(ui, "arrow-expand-horizontal", "Make room for what matters", "A window with a compiler error or a video call grows on its own.", !adv || !l.context_aware, |ui| { switch(ui, &mut l.context_aware); });

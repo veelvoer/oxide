@@ -59,6 +59,8 @@ pub struct Win {
     pub floating: bool,
     pub fullscreen: bool,
     pub float_geo: Option<Rectangle<i32, Logical>>,
+    /// where a floating window was before it was snapped (Super+Down puts it back)
+    pub restore_geo: Option<Rectangle<i32, Logical>>,
     /// a window that cannot change size (dialogs): floated at exactly this size, centred
     pub fixed: Option<(i32, i32)>,
     /// Target outer rect (including border) of the last layout pass.
@@ -218,6 +220,9 @@ pub struct Oxide {
     pub cycle: Option<(Vec<smithay::desktop::Window>, usize)>,
     /// Alt was let go while the switcher was open (handled right after the key, outside the keyboard's lock)
     pub cycle_commit: bool,
+    /// where the window being dragged would land if let go now (floating mode: snapped to an edge, half or quarter)
+    pub snap_preview: Option<Rectangle<i32, Logical>>,
+    pub snap_target: Option<Rectangle<i32, Logical>>,
     /// floating mode as last applied (to see when it is switched)
     pub floating_applied: bool,
     /// the resize cursor shown over an edge of a window's frame (floating mode)
@@ -404,6 +409,8 @@ impl Oxide {
             mru: vec![],
             cycle: None,
             cycle_commit: false,
+            snap_preview: None,
+            snap_target: None,
             floating_applied: false,
             edge_cursor: None,
             capture: None,
@@ -526,9 +533,14 @@ impl Oxide {
                 let mut b = b.clone();
                 // floating mode is a normal window manager: Alt+Tab goes through the windows (like Windows) and there is no scratchpad
                 if floating {
+                    let keys = self.config.floating.keyboard_snap;
                     match (&b.action, b.mods.to_uppercase().as_str(), b.key.to_lowercase().as_str()) {
                         (Action::ToggleSpecial, "ALT", "tab") => b.action = Action::CycleWindows(1),
-                        (Action::ToggleSpecial | Action::MoveToSpecial, _, _) => return None,
+                        // tiling things do not exist here: the scratchpad, layouts, split sizes, swapping tiles
+                        (Action::ToggleSpecial | Action::MoveToSpecial | Action::ToggleScratchpad(_) | Action::CycleLayout | Action::GrowMaster | Action::ShrinkMaster | Action::MoveDir(_) | Action::ToggleFloating, _, _) => return None,
+                        (_, "SUPER", k @ ("left" | "right" | "up" | "down")) if keys => {
+                            b.action = Action::SnapWindow(match k { "left" => "left", "right" => "right", "up" => "max", _ => "restore" }.into());
+                        }
                         _ => {}
                     }
                 }
@@ -545,6 +557,14 @@ impl Oxide {
             let tab = xkb::keysym_from_name("Tab", xkb::KEYSYM_CASE_INSENSITIVE);
             if !self.binds.iter().any(|b| b.sym == tab && b.mods == MOD_ALT | MOD_SHIFT) {
                 self.binds.push(CompiledBind { mods: MOD_ALT | MOD_SHIFT, sym: tab, action: Action::CycleWindows(-1) });
+            }
+            if self.config.floating.keyboard_snap {
+                for (name, act) in [("Left", "left"), ("Right", "right"), ("Up", "max"), ("Down", "restore")] {
+                    let sym = xkb::keysym_from_name(name, xkb::KEYSYM_CASE_INSENSITIVE);
+                    if !self.binds.iter().any(|b| b.sym == sym && b.mods == MOD_LOGO) {
+                        self.binds.push(CompiledBind { mods: MOD_LOGO, sym, action: Action::SnapWindow(act.into()) });
+                    }
+                }
             }
         }
         self.mouse_binds = self

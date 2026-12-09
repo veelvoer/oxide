@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.24.0
+
+* Window manager is a choice now (Settings > Window manager): Tiling or Floating, and the settings follow it. Floating has its own section `[floating]` and its own page (the Layout page turns into Floating): new windows open filling the screen or centered at a size, with or without the gaps; drag a window against the edge of the screen and it snaps (left or right for a half, a corner for a quarter, the top for the whole screen) with an outline that shows where it lands; Super+Left / Right / Up / Down snap, maximize and put back; the width of the zone for resizing at the edges is yours; the Alt+Tab switcher can be turned off. The tiling-only keys (layouts, split sizes, scratchpad, swapping tiles) are not there in floating.
+* The lock screen editor has a grid (16 to 64 px) and guides: elements snap to the grid, to the middle of the screen, to the margin and to each other's edges and middles (hold Alt to move freely); align buttons (left, middle, right, top, middle, bottom), "Space evenly", and the arrow keys nudge the chosen element (Shift: ten pixels).
+* Every lock screen element has its own options in a panel on the right: the clock has five faces (digital, stacked, analog, ring, words), 12 / 24 hour and seconds; the date has six formats; the password field has four styles and a width and a hint of your own; the greeting can be your own words; battery and now-playing have styles. All of them: any font installed on the system (with search), weight, size, letter spacing, opacity, color (theme colors or your own set) and a soft shadow, and a reset for that element.
+* The mascot is jelly now: much softer and wobblier (slow, bouncy springs), it stretches further after the mouse, and lying on the floor it slumps into a wide, flat puddle with a soft dome instead of staying a ball; it gathers itself up again when you pick it up.
+
 ## 0.23.0
 
 * The mascot is a real slime now: its outline is a soft body that is simulated (a ring of points with springs, smoothing and a constant volume). Where you grab it decides what happens: held at the side, that side stretches out after the mouse and the rest trails behind; held at the top, the top stretches; held in the middle, all of it follows. Let go and it snaps back and wobbles. Dropped from high up it splats flat on the floor (or against a wall), bulges out sideways and slowly gathers itself, and quick moves of the window make it jiggle. The face and the antenna ride on the stretching skin. The floor shadow no longer shows while it flies.

@@ -335,7 +335,7 @@ impl Oxide {
         if !self.config.general.floating_mode || self.locked() || self.layer_focus.is_some() {
             return None;
         }
-        let m = 8.0;
+        let m = self.config.floating.resize_zone.clamp(2, 40) as f64;
         for w in self.space.elements().rev() {
             let Some(i) = self.win_idx(w) else { continue };
             let win = &self.wins[i];
@@ -398,8 +398,16 @@ impl Oxide {
     fn end_drag(&mut self) {
         let Some(d) = self.drag.take() else { return };
         self.drag_ratio_start = None;
+        self.snap_preview = None;
+        let snap = self.snap_target.take();
         let Some(i) = self.win_idx(&d.window) else { return };
         self.wins[i].drag_geo = None;
+        if let (Some(r), false, false) = (snap, d.tiled, d.resize) {
+            if self.wins[i].restore_geo.is_none() {
+                self.wins[i].restore_geo = Some(d.start_geo);
+            }
+            self.wins[i].float_geo = Some(r);
+        }
         if d.tiled && !d.resize {
             let pos = self.pointer.current_location();
             let ws = self.wins[i].ws;
@@ -461,6 +469,15 @@ impl Oxide {
         } else {
             smithay::utils::Rectangle::new((g.loc.x + dx, g.loc.y + dy).into(), g.size)
         };
+        // floating mode: against the edge of the screen the window would snap
+        let snapping = !tiled && !resize && self.config.general.floating_mode;
+        let target = if snapping { self.snap_zone_at(pos) } else { None };
+        let show = target.filter(|_| self.config.floating.snap_preview);
+        if show != self.snap_preview {
+            self.snap_preview = show;
+            self.dirty = true;
+        }
+        self.snap_target = target;
         if let Some(i) = self.win_idx(&window) {
             if tiled {
                 // follows the pointer, its tile stays where it is until the drop

@@ -42,6 +42,7 @@ pub enum Page {
     Launcher,
     Assistant,
     Shell,
+    Mode,
     Layout,
     Input,
     Shortcuts,
@@ -68,7 +69,7 @@ const fn nav(page: Page, name: &'static str, icon: &'static str, group: &'static
 }
 
 impl Page {
-    const ALL: [NavItem; 22] = [
+    const ALL: [NavItem; 23] = [
         nav(Page::Wifi, "Wi-Fi", "wifi", "System", "network internet wireless password connect", false),
         nav(Page::Bluetooth, "Bluetooth", "bluetooth", "System", "headphones pair device speaker", false),
         nav(Page::Sound, "Sound", "volume-high", "System", "volume audio speaker microphone mute output input", false),
@@ -82,6 +83,7 @@ impl Page {
         nav(Page::Launcher, "Launcher", "apps", "Shell", "rofi search apps calculator web run", false),
         nav(Page::Assistant, "Assistant", "robot-outline", "Shell", "ai claude model api key chat control", false),
         nav(Page::Shell, "Shells", "puzzle-outline", "Shell", "quickshell import upload switch config install", true),
+        nav(Page::Mode, "Window manager", "application-outline", "Desktop", "tiling floating windows mode choice snap alt tab stacking like windows plasma kde preset", false),
         nav(Page::Layout, "Layout", "view-grid-outline", "Desktop", "tiling dwindle master workspace focus floating", false),
         nav(Page::Input, "Input", "keyboard-outline", "Desktop", "keyboard touchpad mouse scroll tap repeat layout language", false),
         nav(Page::Shortcuts, "Shortcuts", "keyboard-variant", "Desktop", "keys bind hotkey super mouse", false),
@@ -437,7 +439,7 @@ impl App {
                 ui.painter().text(
                     egui::pos2(inner.left() + 38.0, inner.center().y),
                     Align2::LEFT_CENTER,
-                    item.name,
+                    if item.page == Page::Layout && self.cfg.general.floating_mode { "Floating" } else { item.name },
                     egui::FontId::proportional(14.5),
                     lerp_color(lerp_color(MUTED(), TEXT(), 0.55), on_fg, sel),
                 );
@@ -617,6 +619,7 @@ impl eframe::App for App {
                             Page::Mods => modspage::page(self, ui),
                             Page::Phone => phonepage::page(self, ui),
                             Page::Appearance => pages::appearance(self, ui),
+                            Page::Mode => pages::wm_mode(self, ui),
                             Page::Layout => pages::layout(self, ui),
                             Page::Animations => pages::animations(self, ui),
                             Page::Input => pages::input(self, ui),

@@ -622,10 +622,10 @@ Item {
     property real smy: 0
     property real sgSigma: 18
     // tuning: stiffness of the shape, smoothing, damping, pressure, how much of the inertia the slime feels, how hard the grab pulls
-    property real kShape: 120
-    property real kSmooth: 90
-    property real cDamp: 6
-    property real kPress: 14000
+    property real kShape: 55
+    property real kSmooth: 50
+    property real cDamp: 3.0
+    property real kPress: 9000
     property real gFeel: 0.2
     property real kGrab: 190
     property var sim: null
@@ -637,17 +637,19 @@ Item {
     property real topX: 37
     property real topY: 0
     property real topRot: 0
+    property bool landed: false        // set by Companion.qml: the body lies on the floor (held and thrown ones are not)
     property bool softAwake: true
     property real quiet: 0
+    property real slump: 0             // 0 standing up round .. 1 lying about as a puddle (when it rests on the floor)
     readonly property real halfBox: 37
 
     function blobInit() {
-        const n = nPts, a = { x: new Float64Array(n), y: new Float64Array(n), vx: new Float64Array(n), vy: new Float64Array(n), rx: new Float64Array(n), ry: new Float64Array(n), a0: 0 };
+        const n = nPts, a = { x: new Float64Array(n), y: new Float64Array(n), vx: new Float64Array(n), vy: new Float64Array(n), rx: new Float64Array(n), ry: new Float64Array(n), bx: new Float64Array(n), by: new Float64Array(n), a0: 0 };
         for (let i = 0; i < n; i++) {
             const th = -Math.PI / 2 + i * 2 * Math.PI / n;
             const r = 37.5 * (1 + 0.045 * Math.sin(3 * th + 0.6) + 0.03 * Math.sin(5 * th + 2.0));
             a.rx[i] = r * Math.cos(th); a.ry[i] = r * Math.sin(th);
-            a.x[i] = a.rx[i]; a.y[i] = a.ry[i];
+            a.x[i] = a.rx[i]; a.y[i] = a.ry[i]; a.bx[i] = a.rx[i]; a.by[i] = a.ry[i];
         }
         a.a0 = polyArea(a.rx, a.ry);
         sim = a;
@@ -670,8 +672,17 @@ Item {
         const s = sim; if (!s) return;
         dt = Math.min(dt, 0.033);
         const n = nPts, sub = dt > 0.02 ? 4 : 3, h = dt / sub;
-        const pl = planes || [[0, 1, halfBox + by]];
+        const pl = planes || [[0, 1, 35.6 + by]];
         let maxV = 0;
+        // resting on the floor it slumps: wide and low with a flat base and a soft dome, like slime does; up in the air or held it is round
+        const onFloor = !softGrab && (rigid ? false : by < 0.5);
+        const target = onFloor || (rigid && !softGrab && landed) ? 1 : 0;
+        slump += (target - slump) * Math.min(1, dt * (target > slump ? 1.4 : 5));
+        const sl = slump, wide = 1 + 0.2 * sl, bot = 35.6;
+        let lowest = -1e9;
+        for (let i = 0; i < n; i++) { const yy = s.by[i] * (s.by[i] > 0 ? 1 - 0.34 * sl : 1 - 0.18 * sl); lowest = Math.max(lowest, yy); s.ry[i] = yy; s.rx[i] = s.bx[i] * (wide + (s.by[i] > 0 ? 0.08 * sl : 0)); }
+        for (let i = 0; i < n; i++) s.ry[i] += bot - lowest;
+        s.a0 = polyArea(s.rx, s.ry);
         // where on the outline it is held: the grab point pushed out to the rim (held in the middle: it pulls all of it)
         const gl = Math.hypot(sgx, sgy), gUniform = gl < 12, gpx = gUniform ? 0 : sgx * 35.5 / gl, gpy = gUniform ? 0 : sgy * 35.5 / gl;
         for (let k = 0; k < sub; k++) {
@@ -687,8 +698,8 @@ Item {
                     // the points near where it is held follow the mouse: held at the side, that side stretches out; held in the middle, all of it
                     const dx = s.rx[i] - gpx, dy = s.ry[i] - gpy;
                     const w = gUniform ? 0.4 : Math.exp(-(dx * dx + dy * dy) / (2 * sgSigma * sgSigma));
-                    fx += w * kGrab * (s.rx[i] + (smx - sgx) * 1.5 - s.x[i]) - w * 7 * s.vx[i];
-                    fy += w * kGrab * (s.ry[i] + (smy - sgy) * 1.5 - s.y[i]) - w * 7 * s.vy[i];
+                    fx += w * kGrab * (s.rx[i] + (smx - sgx) * 2.0 - s.x[i]) - w * 7 * s.vx[i];
+                    fy += w * kGrab * (s.ry[i] + (smy - sgy) * 2.0 - s.y[i]) - w * 7 * s.vy[i];
                 }
                 s.vx[i] += fx * h; s.vy[i] += fy * h;
             }
@@ -708,7 +719,7 @@ Item {
         }
         for (let i = 0; i < n; i++) maxV = Math.max(maxV, Math.abs(s.vx[i]) + Math.abs(s.vy[i]));
         blobPaint();
-        if (softGrab || rigid || maxV > 3) quiet = 0; else { quiet += dt; if (quiet > 0.4) softAwake = false; }
+        if (softGrab || rigid || maxV > 3 || Math.abs(target - slump) > 0.01) quiet = 0; else { quiet += dt; if (quiet > 0.4) softAwake = false; }
     }
 
     // the outline as a smooth closed curve through the points (Catmull-Rom as Beziers), the face and the antenna ride on it

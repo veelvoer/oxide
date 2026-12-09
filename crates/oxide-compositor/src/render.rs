@@ -191,6 +191,16 @@ impl Oxide {
         // a scratchpad group sits above a dimmed workspace
         let overlay = self.monitors.iter().find(|m| &m.output == output).and_then(|m| m.overlay);
         let mut scrim_done = overlay.is_none();
+        // where a dragged window would land (floating mode)
+        if let (Some(r), Some(sh)) = (self.snap_preview, self.shaders.as_ref()) {
+            if geo.overlaps(r) {
+                let ac = oxide_config::parse_color(&oxide_config::theme::palette(&self.config.theme).accent).unwrap_or([0.5, 0.6, 1.0, 1.0]);
+                let radius = (self.config.decoration.rounding.max(0) as f32 + 2.0) * scale.x as f32;
+                for (border, a) in [(0.0f32, 0.16f32), (2.5 * scale.x as f32, 0.9)] {
+                    out.push(PixelShaderElement::new(sh.fill.clone(), r, None, 1.0, vec![crate::shaders::uniform_f("radius", radius), crate::shaders::uniform_f("border", border), crate::shaders::uniform_4f("color", [ac[0] * a, ac[1] * a, ac[2] * a, a])], Kind::Unspecified).into());
+                }
+            }
+        }
         for (wi, dx) in list.into_iter().rev() {
             if !scrim_done && Some(self.wins[wi].ws) != overlay {
                 scrim_done = true;

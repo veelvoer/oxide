@@ -108,7 +108,7 @@ Scope {
         limp = 0.5;
     }
     function finishDyn() {
-        body.rigid = false; body.softGrab = false; body.planes = null; body.gAccX = 0; body.gAccY = 2300; body.wakeSoft();
+        body.rigid = false; body.landed = false; body.softGrab = false; body.planes = null; body.gAccX = 0; body.gAccY = 2300; body.wakeSoft();
         dyn = false; ang = 0; angv = 0; vx = 0; vy = 0; wvx = 0; wvy = 0; leanV = 0;
         px = wx; py = wy;
         homeX = (wx + bw / 2) / win.width; homeY = (wy + bh) / win.height;
@@ -200,6 +200,7 @@ Scope {
             const plane = (nx, ny, d) => { const nb = [ca * nx + sa * ny, -sa * nx + ca * ny]; return [nb[0], nb[1], (d - (nx * tx + ny * ty)) / u]; };
             body.planes = [plane(0, 1, floorY), plane(0, -1, -top), plane(-1, 0, -left), plane(1, 0, right)];
             body.rigid = true;
+            body.landed = grabPart === 0 && bottom >= floorY - 3;
             if (grabPart === 1 || grabPart === 4) {
                 const m = toB(mx - tx, my - ty);
                 body.sgx = glx / u; body.sgy = gly / u; body.smx = m[0]; body.smy = m[1];

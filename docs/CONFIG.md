@@ -22,6 +22,22 @@ and are saved). The settings app and the file are two views of the same data.
 | `xwayland` | true | start XWayland for X11 apps |
 | `scroll_workspaces` | true | `Super+scroll` switches workspaces |
 
+## `[floating]`
+
+The floating window manager (used when `general.floating_mode = true`; chosen in Settings > Window manager).
+
+| Key | Default | |
+|---|---|---|
+| `open` | `"maximized"` | how a new window opens: `maximized` (as big as the screen allows) or `centered` |
+| `open_size` | `0.7` | size of a centered window, as a share of the screen |
+| `keep_gaps` | `true` | leave the gaps and border of tiling around windows; off: right to the edge |
+| `snap` | `true` | dragging a window against an edge or corner snaps it to a half, a quarter or the whole screen |
+| `snap_distance` | `28` | how close (px) to the edge |
+| `snap_preview` | `true` | show where it will land |
+| `keyboard_snap` | `true` | Super+Left/Right/Up/Down snap, maximize and restore (the `snap_window` action) |
+| `resize_zone` | `8` | width (px) of the zone around a window where its edges can be dragged |
+| `switcher` | `true` | Alt+Tab shows the switcher with the apps' icons |
+
 ## `[decoration]`
 
 `rounding` (12), `active_opacity` (1.0), `inactive_opacity` (0.94), `dim_inactive` (0.0), `telemetry` (true: borders

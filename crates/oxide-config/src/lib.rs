@@ -46,6 +46,8 @@ pub struct Config {
     pub remote: RemoteCfg,
     /// Updates from the git repository (oxide-ctl update).
     pub update: UpdateCfg,
+    /// The floating window manager (general.floating_mode): its own settings, separate from the tiling ones.
+    pub floating: FloatingCfg,
     /// Performance profile, lid and idle behaviour.
     pub power: PowerCfg,
     pub exec_once: Vec<String>,
@@ -394,6 +396,8 @@ pub enum Action {
     CycleWindows(i32),
     /// Tiling <-> a normal floating window manager.
     ToggleWindowMode,
+    /// Floating window manager: snap the focused window: "left", "right", "max" (up), "restore" (down), "tl", "tr", "bl", "br".
+    SnapWindow(String),
     FocusMonitor(Dir),
     MoveToMonitor(Dir),
     CycleLayout,
@@ -535,6 +539,37 @@ pub struct UpdateCfg {
 impl Default for UpdateCfg {
     fn default() -> Self {
         Self { auto: false, repo: "https://github.com/veelvoer/oxide".into(), branch: "main".into() }
+    }
+}
+
+/// The floating window manager: a window opens as big as the screen allows (or centered at a size) and lies over the others; you snap
+/// it to the edges, to halves and quarters of the screen, and Alt+Tab shows a switcher.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct FloatingCfg {
+    /// How a new window opens: "maximized" (fills the screen) or "centered" (at `open_size`).
+    pub open: String,
+    /// Size of a centered window as a fraction of the screen.
+    pub open_size: f32,
+    /// Windows leave the gaps (and the border) around them as in tiling; off: they go right to the screen's edge.
+    pub keep_gaps: bool,
+    /// Dragging a window against an edge or a corner of the screen snaps it to a half, a quarter or the whole screen.
+    pub snap: bool,
+    /// How close to the edge (px) the pointer must be to snap.
+    pub snap_distance: i32,
+    /// Show where the window will land while you drag it.
+    pub snap_preview: bool,
+    /// Super+arrow keys snap the window (left/right half, maximize, back to its size).
+    pub keyboard_snap: bool,
+    /// How wide (px) the zone around a window is where its edges and corners can be dragged to resize.
+    pub resize_zone: i32,
+    /// Alt+Tab shows the switcher with the apps' icons (off: it switches at once, without a picture).
+    pub switcher: bool,
+}
+
+impl Default for FloatingCfg {
+    fn default() -> Self {
+        Self { open: "maximized".into(), open_size: 0.7, keep_gaps: true, snap: true, snap_distance: 28, snap_preview: true, keyboard_snap: true, resize_zone: 8, switcher: true }
     }
 }
 
@@ -803,6 +838,7 @@ impl Default for Config {
             scratchpads: vec![],
             remote: RemoteCfg::default(),
             update: UpdateCfg::default(),
+            floating: FloatingCfg::default(),
             power: PowerCfg::default(),
             exec_once: vec![],
             shell: ShellCfg::default(),

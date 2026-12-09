@@ -22,6 +22,17 @@ floating_mode = false
 xwayland = true
 scroll_workspaces = true
 
+[floating]
+open = "maximized"
+open_size = 0.7
+keep_gaps = true
+snap = true
+snap_distance = 28
+snap_preview = true
+keyboard_snap = true
+resize_zone = 8
+switcher = true
+
 [decoration]
 rounding = 12
 active_opacity = 1.0
