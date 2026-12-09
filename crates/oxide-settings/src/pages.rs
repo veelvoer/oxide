@@ -100,9 +100,9 @@ pub fn wm_mode(app: &mut App, ui: &mut Ui) {
     let floating = g.floating_mode;
     card(ui, "What this means", |ui| {
         if floating {
-            row_sub(ui, "application-outline", "Windows lie over each other", "Every window opens as big as the screen allows (or centered, your choice) and the newest is on top, like on Windows or Plasma. Move a window by holding Super and dragging, resize it at its edges.", false, |_| {});
+            row_sub(ui, "application-outline", "Windows lie over each other", "Windows are snapped: each opens as big as the screen allows (or centered) and they lie over each other, the one you switch to comes on top. Drag a window and let go and it snaps back; drop it at an edge and it snaps there. Super+V takes it out of its place: then it floats, and you move and resize it freely. Super+V again snaps it back.", false, |_| {});
             row_sub(ui, "view-grid-outline", "Snapping", "Drag a window against the edge or a corner of the screen: it becomes a half, a quarter or the whole screen. Super+arrows do the same from the keyboard.", false, |_| {});
-            row_sub(ui, "keyboard-variant", "Alt+Tab", "A switcher with a card and the icon of each window, the one you used last first.", false, |_| {});
+            row_sub(ui, "keyboard-variant", "Alt+Tab", "The window you choose comes to the front at once, and a row of cards with the icons shows where you are, the window you used last first.", false, |_| {});
             row_sub(ui, "leaf", "No scratchpad, no tiling layouts", "Those belong to tiling and are not there. Your tiling settings are kept for when you switch back.", true, |_| {});
         } else {
             row_sub(ui, "view-grid-outline", "Windows are arranged for you", "New windows share the screen without overlapping (dwindle or master layout). Float a window when you want it free.", false, |_| {});
@@ -178,7 +178,7 @@ pub fn floating(app: &mut App, ui: &mut Ui) {
     });
     card(ui, "Moving and resizing", |ui| {
         slider_row(ui, "Edge to resize", "How wide the zone around a window is where you can drag its edges and corners.", false, &mut f.resize_zone, 3..=24, "");
-        row(ui, "Move", "Hold Super and drag a window with the left button; Super and the right button resizes.", true, |ui| {
+        row(ui, "Float a window", "Super+V takes the focused window out of its snapped place (and puts it back). Hold Super and drag to move, Super and the right button to resize.", true, |ui| {
             tag(ui, "Super + drag", GOOD());
         });
     });

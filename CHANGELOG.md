@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.25.0
+
+* The mascot is the robot again (the blob and the slime are gone).
+* Floating mode works the way a floating window manager does: windows are snapped. Each one opens as big as the screen allows (or centered) and they lie over each other. Drag one and let go and it snaps back to its place; drop it at an edge or corner and it snaps there. Super+V takes the focused window out of its place: it floats, and you move and resize it freely; Super+V again snaps it back. Resizing a snapped window at its edges also lets it float.
+* Focus and layering go together: Alt+Tab brings the window you choose to the front at once, so you see it while you choose, and the row of cards with the icons sits at the bottom of the screen instead of covering it. (Clicking a window raises it, as before.)
+
 ## 0.24.0
 
 * Window manager is a choice now (Settings > Window manager): Tiling or Floating, and the settings follow it. Floating has its own section `[floating]` and its own page (the Layout page turns into Floating): new windows open filling the screen or centered at a size, with or without the gaps; drag a window against the edge of the screen and it snaps (left or right for a half, a corner for a quarter, the top for the whole screen) with an outline that shows where it lands; Super+Left / Right / Up / Down snap, maximize and put back; the width of the zone for resizing at the edges is yours; the Alt+Tab switcher can be turned off. The tiling-only keys (layouts, split sizes, scratchpad, swapping tiles) are not there in floating.

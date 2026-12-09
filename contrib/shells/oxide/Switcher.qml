@@ -33,11 +33,11 @@ Scope {
 
         Rectangle {
             id: panel
-            readonly property int cardW: 140
+            readonly property int cardW: 118
             readonly property int count: root.data ? root.data.uids.length : 0
-            anchors.centerIn: parent
+            anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 56 }
             width: Math.min(parent.width - 80, count * (cardW + 8) + 24)
-            height: 188
+            height: 150
             radius: 20
             color: Theme.alpha(Theme.surface, 0.94)
             border.color: Theme.line
@@ -67,9 +67,9 @@ Scope {
                         width: panel.cardW; height: panel.height - 24
                         Image {
                             id: ic
-                            anchors { horizontalCenter: parent.horizontalCenter; top: parent.top; topMargin: 22 }
-                            width: 64; height: 64
-                            sourceSize: Qt.size(64, 64)
+                            anchors { horizontalCenter: parent.horizontalCenter; top: parent.top; topMargin: 16 }
+                            width: 56; height: 56
+                            sourceSize: Qt.size(56, 56)
                             source: root.iconOf(card.w ? card.w.app_id : "")
                             visible: status === Image.Ready
                         }

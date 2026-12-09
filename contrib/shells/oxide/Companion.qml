@@ -73,7 +73,7 @@ Scope {
     readonly property real gravity: 2300
     function normAng(a) { return a - 2 * Math.PI * Math.round(a / (2 * Math.PI)); }
     function torsoX() { return wx + 60 * unit; }
-    function torsoY() { return wy + 87 * unit; }
+    function torsoY() { return wy + 81 * unit; }
     // a point of the 120 x 132 box (stage units) in window coordinates, with the body's turn
     function stageToWorld(sx, sy) {
         const tx = torsoX(), ty = torsoY(), ca = Math.cos(ang), sa = Math.sin(ang);
@@ -86,12 +86,11 @@ Scope {
         const rp = stageToWorld(body.rx, body.ry), lp = stageToWorld(body.lx, body.ly);
         if (Math.hypot(x - rp[0], y - rp[1]) < 17 * u) return [3, 0, 0];
         if (Math.hypot(x - lp[0], y - lp[1]) < 17 * u) return [2, 0, 0];
-        const tsx = 23 + body.bx + body.topX + 12, tsy = 50 - body.by + body.topY - 4;
-        const tip = stageToWorld(tsx, tsy);
-        if (Math.hypot(x - tip[0], y - tip[1]) < 15 * u) return [4, (tsx - 60) * u, (tsy - 87) * u];
+        const tip = stageToWorld(60 + body.bx, 14 - body.by);
+        if (Math.hypot(x - tip[0], y - tip[1]) < 15 * u) return [4, 0, -67 * u];
         const dx = x - tx, dy = y - ty;
         const lx = ca * dx + sa * dy, ly = -sa * dx + ca * dy;
-        if (Math.hypot(lx, ly) <= 40 * u) return [1, lx, ly];
+        if (Math.abs(lx) <= 31 * u && Math.abs(ly) <= 45 * u) return [1, lx, ly];
         return [0, 0, 0];
     }
     function startGrab(h, x, y) {
@@ -108,7 +107,6 @@ Scope {
         limp = 0.5;
     }
     function finishDyn() {
-        body.rigid = false; body.landed = false; body.softGrab = false; body.planes = null; body.gAccX = 0; body.gAccY = 2300; body.wakeSoft();
         dyn = false; ang = 0; angv = 0; vx = 0; vy = 0; wvx = 0; wvy = 0; leanV = 0;
         px = wx; py = wy;
         homeX = (wx + bw / 2) / win.width; homeY = (wy + bh) / win.height;
@@ -120,15 +118,11 @@ Scope {
         onTriggered: root.dynStep(Math.min(frameTime, 0.033))
     }
     function dynStep(dt) {
-        const u = unit, W = 72 * u, H = 72 * u, I = (W * W + H * H) / 12;
+        const u = unit, W = 58 * u, H = 86 * u, I = (W * W + H * H) / 12;
         const n = 4, h = dt / n;
         const left = 6, right = win.width - 6, top = 6, floorY = win.height - 6;
         let tx = torsoX(), ty = torsoY();
         let bottom = -1e9, hardest = 0;
-        const v0x = vx, v0y = vy;
-        let hardX = 0, hardY = 0;      // the push of hard hits (the slime keeps going, see below)
-        const rim = [];
-        for (let q = 0; q < 12; q++) rim.push([Math.cos(q * Math.PI / 6) * 36 * u, Math.sin(q * Math.PI / 6) * 36 * u]);
         for (let s = 0; s < n; s++) {
             const ca = Math.cos(ang), sa = Math.sin(ang);
             let ax = 0, ay = gravity, alpha = 0;
@@ -136,7 +130,7 @@ Scope {
                 // a spring-damper between the point you hold and the mouse: it hangs from that point, swings, and follows
                 const rx = ca * glx - sa * gly, ry = sa * glx + ca * gly;
                 const pvx = vx - angv * ry, pvy = vy + angv * rx;
-                const fx = 330 * (mx - (tx + rx)) - 30 * pvx, fy = 330 * (my - (ty + ry)) - 30 * pvy;
+                const fx = 1100 * (mx - (tx + rx)) - 45 * pvx, fy = 1100 * (my - (ty + ry)) - 45 * pvy;
                 ax += fx; ay += fy; alpha += (rx * fy - ry * fx) / I;
             } else if (grabPart === 2 || grabPart === 3) {
                 // an arm has a length: past it, it pulls the shoulder (and so the whole body) toward the hand
@@ -158,7 +152,7 @@ Scope {
             // the screen's edges and floor: corners against walls, with an impulse at the contact (bounce and friction)
             const ca2 = Math.cos(ang), sa2 = Math.sin(ang);
             bottom = -1e9;
-            for (const c of rim) {
+            for (const c of [[-W / 2, -H / 2], [W / 2, -H / 2], [W / 2, H / 2], [-W / 2, H / 2]]) {
                 const rx = ca2 * c[0] - sa2 * c[1], ry = sa2 * c[0] + ca2 * c[1];
                 const cxw = tx + rx, cyw = ty + ry;
                 bottom = Math.max(bottom, cyw);
@@ -172,49 +166,26 @@ Scope {
                     const vrx = vx - angv * ry, vry = vy + angv * rx;
                     const vn = vrx * nx + vry * ny;
                     if (vn < 0) {
-                        const e = -vn > 220 ? 0.16 : 0;            // it bounces when it hits hard, rests when it does not
+                        const e = -vn > 220 ? 0.32 : 0;            // it bounces when it hits hard, rests when it does not
                         const rn = rx * ny - ry * nx;
                         const j = -(1 + e) * vn / (1 + rn * rn / I);
-                        const pvx = vx, pvy = vy;
                         vx += j * nx; vy += j * ny; angv += (rx * j * ny - ry * j * nx) / I;
                         const tnx = -ny, tny = nx, vt = vrx * tnx + vry * tny, rt = rx * tny - ry * tnx;
                         const jt = Math.max(-0.55 * j, Math.min(0.55 * j, -vt / (1 + rt * rt / I)));
                         vx += jt * tnx; vy += jt * tny; angv += (rx * jt * tny - ry * jt * tnx) / I;
                         hardest = Math.max(hardest, j);
-                        if (-vn > 160) { hardX += vx - pvx; hardY += vy - pvy; }
                     }
                 }
             }
         }
         if (hardest > 200) body.bumped(Math.min(1, hardest / 900));
-        // the slime feels what the body feels: its inertia, the floor and walls, and the hand that holds it
-        {
-            const ca = Math.cos(ang), sa = Math.sin(ang);
-            const toB = (X, Y) => [(ca * X + sa * Y) / u, (-sa * X + ca * Y) / u];
-            // a hard hit: the body stops, the slime does not (it splats); the rest of the motion reaches it as a steady pull
-            const hk = toB(-hardX, -hardY), hm = Math.hypot(hk[0], hk[1]);
-            if (hm > 40) { const f = Math.min(1, 820 / hm) * 0.8; body.blobKick(hk[0] * f, hk[1] * f); }
-            const g = toB(-(vx - v0x - hardX) / dt, gravity - (vy - v0y - hardY) / dt);
-            const gm = Math.hypot(g[0], g[1]), lim = gm > 90000 ? 90000 / gm : 1;
-            body.gAccX = g[0] * lim; body.gAccY = g[1] * lim;
-            const plane = (nx, ny, d) => { const nb = [ca * nx + sa * ny, -sa * nx + ca * ny]; return [nb[0], nb[1], (d - (nx * tx + ny * ty)) / u]; };
-            body.planes = [plane(0, 1, floorY), plane(0, -1, -top), plane(-1, 0, -left), plane(1, 0, right)];
-            body.rigid = true;
-            body.landed = grabPart === 0 && bottom >= floorY - 3;
-            if (grabPart === 1 || grabPart === 4) {
-                const m = toB(mx - tx, my - ty);
-                body.sgx = glx / u; body.sgy = gly / u; body.smx = m[0]; body.smy = m[1];
-                body.sgSigma = grabPart === 4 ? 9 : 20;
-                body.softGrab = true;
-            } else body.softGrab = false;
-        }
         if (limp > 0) limp = Math.max(0, limp - dt);
-        wx = tx - 60 * u; wy = ty - 87 * u;
+        wx = tx - 60 * u; wy = ty - 81 * u;
         leanV = 0;
         // the hand that is held goes where the mouse is (in the box's own coordinates)
         if (grabPart === 2 || grabPart === 3) {
             const ca = Math.cos(ang), sa = Math.sin(ang), dx = mx - tx, dy = my - ty;
-            body.grabX = (60 * u + ca * dx + sa * dy) / u; body.grabY = (87 * u - sa * dx + ca * dy) / u;
+            body.grabX = (60 * u + ca * dx + sa * dy) / u; body.grabY = (81 * u - sa * dx + ca * dy) / u;
         }
         // standing again: upright, still, on the floor
         if (grabPart === 0 && limp <= 0 && Math.abs(normAng(ang)) < 0.07 && Math.abs(angv) < 0.6 && Math.hypot(vx, vy) < 30 && bottom >= floorY - 2) {
@@ -485,7 +456,7 @@ Scope {
             Behavior on appear { NumberAnimation { duration: root.shown ? Theme.spatial : Theme.normal; easing.type: root.shown ? Easing.OutBack : Easing.OutCubic; easing.overshoot: 1.2 } }
             transform: [
                 Scale { origin.x: char.width / 2; origin.y: char.height; xScale: 0.6 + 0.4 * char.appear; yScale: 0.6 + 0.4 * char.appear },
-                Rotation { origin.x: 60 * root.unit; origin.y: 87 * root.unit; angle: root.ang * 180 / Math.PI }
+                Rotation { origin.x: 60 * root.unit; origin.y: 81 * root.unit; angle: root.ang * 180 / Math.PI }
             ]
 
             CompanionBody {

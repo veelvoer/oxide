@@ -1,10 +1,10 @@
-// The mascot: an expressive blob, soft and wavy, in green, with a dark screen for a face (one tall eye, one round eye, a small smile),
-// an antenna with a status light and two small round hands that float next to it, trail behind when it moves, point, clap and hold
-// things. The humor is in the timing (an eye roll, a sigh, a slow clap).
+// The mascot: the Oxide logo come alive. The tall tile is its body (brushed rust, a dark visor with a face of light), the two
+// small tiles are its hands: they float next to it, trail behind when it moves, point, clap and hold things. It is a dry,
+// capable little machine, not a toy: the humor is in the timing (an eye roll, a sigh, a slow clap).
 // Everything is drawn with plain shapes (no images), so it follows the theme and costs nothing while it is still.
 //
 // Physics: the body, the antenna and both hands are springs (a hop has gravity and a short squash on landing; moving the
-// character makes the hands lag and the body lean; flakes fall). The simulation only runs while something moves; a
+// character makes the hands lag and the body lean; flakes of rust fall). The simulation only runs while something moves; a
 // still mascot draws no frames.
 //
 // Mood: "idle" | "thinking" | "listening" | "working" | "happy" | "confused" | "sleeping", each with its own ambient motion.
@@ -43,7 +43,7 @@ Item {
     property real smirk: mood === "idle" ? 0.18 : mood === "confused" ? 0.4 : 0
     property real cross: 0            // x-eyes (dizzy) 0..1
     // the light of the eyes and the antenna: by mood
-    property color ember: ({ idle: "#84FFFF", thinking: Theme.warn, listening: Theme.blue, working: "#84FFFF", happy: Theme.good, confused: Theme.warn, sleeping: Theme.muted })[mood]
+    property color ember: ({ idle: Theme.accentSoft, thinking: Theme.warn, listening: Theme.blue, working: Theme.accentSoft, happy: Theme.good, confused: Theme.warn, sleeping: Theme.muted })[mood]
     property real emberGlow: ({ idle: 0.55, thinking: 0.9, listening: 0.9, working: 0.8, happy: 1, confused: 0.7, sleeping: 0.12 })[mood]
     property color tint: "transparent" // a color wash on the body (anger red, cold blue)
     property real tintAmount: 0
@@ -130,14 +130,12 @@ Item {
     property real grabY: 0
     onGrabSideChanged: wake()
     // a hard knock (hitting the floor or a wall): a squash, flakes and a startled face
-    function bumped(k) { if (!rigid) blobKick(0, 520 * k); sqv -= 2 * k; fx("flake", Math.round(2 + 4 * k), 60 + bx, 100); if (k > 0.5) { fx("bang", 1, 60, 10); } }
+    function bumped(k) { sqv -= 2 * k; fx("flake", Math.round(2 + 4 * k), 60 + bx, 100); if (k > 0.5) { fx("bang", 1, 60, 10); } }
 
     // where the whole thing was last time (the character is dragged and walked around by the shell)
     property real lastSX: 0
     property real lastSY: 0
     property bool haveLast: false
-    property real lastExv: 0
-    property real lastEyv: 0
     readonly property real cx: 60
     readonly property real cy: 80
 
@@ -155,12 +153,9 @@ Item {
         let ex = 0, ey = 0;
         if (haveLast) { ex = (p.x - lastSX) / root.unit; ey = (p.y - lastSY) / root.unit; }
         lastSX = p.x; lastSY = p.y; haveLast = true;
-        const lastEx = lastExv, lastEy = lastEyv; lastExv = ex; lastEyv = ey;
         if (Math.abs(ex) + Math.abs(ey) > 0.01) {
             busy = true;
             tiltv += ex * 16;
-            // the slime lags behind a push of the whole window (not while Companion.qml feeds it the real motion)
-            if (!rigid) blobKick(-(ex - lastEx) / Math.max(dt, 0.004) * 0.35, -(ey - lastEy) / Math.max(dt, 0.004) * 0.35);
             antv += -ex * 8;
             lx -= ex * 0.5; ly -= ey * 0.5; rx -= ex * 0.5; ry -= ey * 0.5;
             lvx -= ex * 4; rvx -= ex * 4;
@@ -172,7 +167,6 @@ Item {
             if (by <= 0) {
                 if (bvy < -190) {
                     sqv -= Math.min(5, -bvy / 280);          // a short squash when it lands
-                    blobKick(0, -bvy * 0.7);
                     flakes(Math.min(4, Math.round(-bvy / 340)), 0.9);
                     bvy = -bvy * 0.12;
                     by = 0.001;
@@ -250,7 +244,7 @@ Item {
     }
     function hopNow() { jump(420); }
     function shake() { play("no"); }
-    function jump(v) { blobKick(0, v * 0.45); bvy = v; by = Math.max(by, 0.01); sqv += 3; wake(); }
+    function jump(v) { bvy = v; by = Math.max(by, 0.01); sqv += 3; wake(); }
     // one step of a walk: a small hop, the hands swing the other way each time
     property int stride: 0
     function stepOnce(speed) {
@@ -601,157 +595,11 @@ Item {
         }
     }
     onAliveChanged: if (alive) { haveLast = false; wake(); }
-    Component.onCompleted: { restPose(); blobInit(); }
+    Component.onCompleted: restPose()
     function hello() { play("wave"); }
 
-    // ------------------------------------------------------------------ the soft body (slime)
-    // The outline is a ring of points that are really simulated (stage units, the origin is the middle of the blob): each one is
-    // pulled back to its place in the resting shape by a spring and smoothed with its neighbours, and the ring keeps its volume
-    // (an inner pressure), so pushing it flat makes it bulge out to the sides, and a pull makes a stretch that the rest follows.
-    // The window's rigid motion (dragging, falling, bouncing, see Companion.qml) reaches the points as inertia: the body is
-    // stopped, the slime is not, so it splats; or it is dragged and the slime trails behind.
-    readonly property int nPts: 28
-    property real gAccX: 0             // the pull on a free point in the body's frame (gravity minus the body's own acceleration)
-    property real gAccY: 2300
-    property var planes: null          // walls and floor in the body's frame: [[nx, ny, d], ...] (points may not pass n.p = d); null: the floor
-    property bool rigid: false         // Companion.qml moves it (held, thrown, falling) and feeds gAcc and planes itself
-    property bool softGrab: false      // held by the mouse at (sgx, sgy) of the body, the mouse is at (smx, smy), pulling within sgSigma
-    property real sgx: 0
-    property real sgy: 0
-    property real smx: 0
-    property real smy: 0
-    property real sgSigma: 18
-    // tuning: stiffness of the shape, smoothing, damping, pressure, how much of the inertia the slime feels, how hard the grab pulls
-    property real kShape: 55
-    property real kSmooth: 50
-    property real cDamp: 3.0
-    property real kPress: 9000
-    property real gFeel: 0.2
-    property real kGrab: 190
-    property var sim: null
-    property string blobPathDyn: ""
-    property real faceX: 0
-    property real faceY: 0
-    property real faceSX: 1
-    property real faceSY: 1
-    property real topX: 37
-    property real topY: 0
-    property real topRot: 0
-    property bool landed: false        // set by Companion.qml: the body lies on the floor (held and thrown ones are not)
-    property bool softAwake: true
-    property real quiet: 0
-    property real slump: 0             // 0 standing up round .. 1 lying about as a puddle (when it rests on the floor)
-    readonly property real halfBox: 37
-
-    function blobInit() {
-        const n = nPts, a = { x: new Float64Array(n), y: new Float64Array(n), vx: new Float64Array(n), vy: new Float64Array(n), rx: new Float64Array(n), ry: new Float64Array(n), bx: new Float64Array(n), by: new Float64Array(n), a0: 0 };
-        for (let i = 0; i < n; i++) {
-            const th = -Math.PI / 2 + i * 2 * Math.PI / n;
-            const r = 37.5 * (1 + 0.045 * Math.sin(3 * th + 0.6) + 0.03 * Math.sin(5 * th + 2.0));
-            a.rx[i] = r * Math.cos(th); a.ry[i] = r * Math.sin(th);
-            a.x[i] = a.rx[i]; a.y[i] = a.ry[i]; a.bx[i] = a.rx[i]; a.by[i] = a.ry[i];
-        }
-        a.a0 = polyArea(a.rx, a.ry);
-        sim = a;
-        blobPaint();
-    }
-    function polyArea(xs, ys) {
-        let A = 0; const n = xs.length;
-        for (let i = 0; i < n; i++) { const j = (i + 1) % n; A += xs[i] * ys[j] - xs[j] * ys[i]; }
-        return Math.abs(A) / 2;
-    }
-    // a push on the whole slime (a landing, a jump, a shove): (dvx, dvy) is how fast it moves against the body, px/s
-    function blobKick(dvx, dvy) {
-        if (!sim) return;
-        for (let i = 0; i < nPts; i++) { sim.vx[i] += dvx; sim.vy[i] += dvy; }
-        wakeSoft();
-    }
-    function wakeSoft() { quiet = 0; softAwake = true; }
-
-    function blobStep(dt) {
-        const s = sim; if (!s) return;
-        dt = Math.min(dt, 0.033);
-        const n = nPts, sub = dt > 0.02 ? 4 : 3, h = dt / sub;
-        const pl = planes || [[0, 1, 35.6 + by]];
-        let maxV = 0;
-        // resting on the floor it slumps: wide and low with a flat base and a soft dome, like slime does; up in the air or held it is round
-        const onFloor = !softGrab && (rigid ? false : by < 0.5);
-        const target = onFloor || (rigid && !softGrab && landed) ? 1 : 0;
-        slump += (target - slump) * Math.min(1, dt * (target > slump ? 1.4 : 5));
-        const sl = slump, wide = 1 + 0.2 * sl, bot = 35.6;
-        let lowest = -1e9;
-        for (let i = 0; i < n; i++) { const yy = s.by[i] * (s.by[i] > 0 ? 1 - 0.34 * sl : 1 - 0.18 * sl); lowest = Math.max(lowest, yy); s.ry[i] = yy; s.rx[i] = s.bx[i] * (wide + (s.by[i] > 0 ? 0.08 * sl : 0)); }
-        for (let i = 0; i < n; i++) s.ry[i] += bot - lowest;
-        s.a0 = polyArea(s.rx, s.ry);
-        // where on the outline it is held: the grab point pushed out to the rim (held in the middle: it pulls all of it)
-        const gl = Math.hypot(sgx, sgy), gUniform = gl < 12, gpx = gUniform ? 0 : sgx * 35.5 / gl, gpy = gUniform ? 0 : sgy * 35.5 / gl;
-        for (let k = 0; k < sub; k++) {
-            const A = Math.max(1, polyArea(s.x, s.y));
-            const press = Math.max(-1.2, Math.min(2.5, s.a0 / A - 1)) * kPress;
-            for (let i = 0; i < n; i++) {
-                const ip = (i + n - 1) % n, inx = (i + 1) % n;
-                let fx = kShape * (s.rx[i] - s.x[i]) + kSmooth * (s.x[ip] + s.x[inx] - 2 * s.x[i]) - cDamp * s.vx[i] + gAccX * gFeel;
-                let fy = kShape * (s.ry[i] - s.y[i]) + kSmooth * (s.y[ip] + s.y[inx] - 2 * s.y[i]) - cDamp * s.vy[i] + gAccY * gFeel;
-                const tx = s.x[inx] - s.x[ip], ty = s.y[inx] - s.y[ip], tl = Math.hypot(tx, ty) || 1;
-                fx += (ty / tl) * press; fy += (-tx / tl) * press;
-                if (softGrab) {
-                    // the points near where it is held follow the mouse: held at the side, that side stretches out; held in the middle, all of it
-                    const dx = s.rx[i] - gpx, dy = s.ry[i] - gpy;
-                    const w = gUniform ? 0.4 : Math.exp(-(dx * dx + dy * dy) / (2 * sgSigma * sgSigma));
-                    fx += w * kGrab * (s.rx[i] + (smx - sgx) * 2.0 - s.x[i]) - w * 7 * s.vx[i];
-                    fy += w * kGrab * (s.ry[i] + (smy - sgy) * 2.0 - s.y[i]) - w * 7 * s.vy[i];
-                }
-                s.vx[i] += fx * h; s.vy[i] += fy * h;
-            }
-            for (let i = 0; i < n; i++) { s.x[i] += s.vx[i] * h; s.y[i] += s.vy[i] * h; }
-            // walls and floor: a point cannot go through, it stays on it (slime sticks) and the rest bulges
-            for (const q of pl) {
-                for (let i = 0; i < n; i++) {
-                    const pen = q[0] * s.x[i] + q[1] * s.y[i] - q[2];
-                    if (pen > 0) {
-                        s.x[i] -= q[0] * pen; s.y[i] -= q[1] * pen;
-                        const vn = s.vx[i] * q[0] + s.vy[i] * q[1];
-                        if (vn > 0) { s.vx[i] -= vn * q[0]; s.vy[i] -= vn * q[1]; }
-                        s.vx[i] *= 0.9; s.vy[i] *= 0.9;
-                    }
-                }
-            }
-        }
-        for (let i = 0; i < n; i++) maxV = Math.max(maxV, Math.abs(s.vx[i]) + Math.abs(s.vy[i]));
-        blobPaint();
-        if (softGrab || rigid || maxV > 3 || Math.abs(target - slump) > 0.01) quiet = 0; else { quiet += dt; if (quiet > 0.4) softAwake = false; }
-    }
-
-    // the outline as a smooth closed curve through the points (Catmull-Rom as Beziers), the face and the antenna ride on it
-    function blobPaint() {
-        const s = sim, n = nPts, o = halfBox;
-        let d = "M " + (s.x[0] + o).toFixed(2) + " " + (s.y[0] + o).toFixed(2);
-        let sx = 0, sy = 0, minx = 1e9, maxx = -1e9, miny = 1e9, maxy = -1e9;
-        for (let i = 0; i < n; i++) {
-            const p0 = (i + n - 1) % n, p1 = i, p2 = (i + 1) % n, p3 = (i + 2) % n;
-            const c1x = s.x[p1] + (s.x[p2] - s.x[p0]) / 6, c1y = s.y[p1] + (s.y[p2] - s.y[p0]) / 6;
-            const c2x = s.x[p2] - (s.x[p3] - s.x[p1]) / 6, c2y = s.y[p2] - (s.y[p3] - s.y[p1]) / 6;
-            d += " C " + (c1x + o).toFixed(2) + " " + (c1y + o).toFixed(2) + " " + (c2x + o).toFixed(2) + " " + (c2y + o).toFixed(2) + " " + (s.x[p2] + o).toFixed(2) + " " + (s.y[p2] + o).toFixed(2);
-            sx += s.x[i]; sy += s.y[i];
-            if (s.x[i] < minx) minx = s.x[i]; if (s.x[i] > maxx) maxx = s.x[i];
-            if (s.y[i] < miny) miny = s.y[i]; if (s.y[i] > maxy) maxy = s.y[i];
-        }
-        blobPathDyn = d + " Z";
-        // the face sits where the middle of the slime is, and is squeezed and stretched with it
-        faceX = sx / n * 0.9; faceY = sy / n * 0.9;
-        faceSX = Math.max(0.55, Math.min(1.5, (maxx - minx) / 71)); faceSY = Math.max(0.55, Math.min(1.5, (maxy - miny) / 71));
-        topX = s.x[0] + o; topY = s.y[0] + o;
-        topRot = Math.atan2(s.y[1] - s.y[n - 1], s.x[1] - s.x[n - 1]) * 180 / Math.PI;
-    }
-    FrameAnimation {
-        running: root.alive && (root.softAwake || root.softGrab || root.rigid)
-        onTriggered: root.blobStep(frameTime)
-    }
-
     // ------------------------------------------------------------------ drawing
-    readonly property color visorColor: "#131712"
-    readonly property color blobColor: "#95D977"
-    readonly property string blobPath: "M64 18 C72 18 76 23 84 21 C92 19 98 25 98 33 C98 41 105 44 107 52 C109 60 104 66 107 74 C110 82 105 90 97 93 C89 96 88 104 80 107 C72 110 66 105 58 107 C50 109 44 103 38 97 C32 91 24 91 21 83 C18 75 23 68 21 60 C19 52 24 45 29 38 C34 31 35 23 43 21 C51 19 56 18 64 18 Z"
+    readonly property color visorColor: Qt.darker(Theme.bg, 1.35)
     Item {
         id: stage
         width: 120; height: 132
@@ -760,73 +608,92 @@ Item {
 
         // the floor shadow (smaller and fainter the higher it hops)
         Rectangle {
-            visible: !root.rigid
             x: 60 + root.bx - width / 2; y: 123
             width: 52 * Math.max(0.35, 1 - root.by / 160); height: 8 * Math.max(0.35, 1 - root.by / 160); radius: height / 2
             color: "#000000"; opacity: 0.25 * Math.max(0.2, 1 - root.by / 140)
         }
 
-        // the left hand: a small blob of the same green
+        // the left hand (the logo's pale tile)
         Item {
             id: leftHand
-            x: root.lx - 12; y: root.ly - 12; width: 24; height: 24
+            x: root.lx - 13; y: root.ly - 13; width: 26; height: 26
             rotation: root.lr
             scale: root.ls
-            Rectangle { anchors.fill: parent; radius: width / 2; color: Qt.darker(root.blobColor, 1.1) }
-            Rectangle { x: 5; y: 4; width: 8; height: 4; radius: 2; color: "#ffffff"; opacity: 0.25 }
-            Rectangle { x: parent.width - 4; y: parent.height / 2 - 3; width: 13 * root.lf; height: 6; radius: 3; color: Qt.darker(root.blobColor, 1.1); opacity: root.lf }
+            Rectangle { anchors.fill: parent; radius: 5; color: Theme.accentSoft; opacity: 0.7; border.width: 1; border.color: Qt.darker(Theme.accentSoft, 1.6) }
+            Rectangle { x: 3; y: 3; width: parent.width - 10; height: 3; radius: 1.5; color: "#ffffff"; opacity: 0.2 }
+            Rectangle { x: parent.width - 3; y: parent.height / 2 - 3; width: 14 * root.lf; height: 6; radius: 3; color: Theme.accentSoft; opacity: 0.7 * root.lf }
             // a book
             Rectangle { visible: root.prop === "book"; x: -4; y: -14; width: 30; height: 22; radius: 2; color: Qt.darker(Theme.blue, 1.6); border.width: 1; border.color: Qt.lighter(Theme.blue, 1.2)
                 Rectangle { x: 14; y: 2; width: 1.5; height: 18; color: Qt.lighter(Theme.blue, 1.3); opacity: 0.6 } }
         }
 
-        // the body: an expressive blob (a soft, wavy outline) with a dark screen for a face, and an antenna with a light
+        // the body: the logo's tall tile
         Item {
             id: bodyItem
-            width: 74; height: 74
+            width: 58; height: 86
             x: root.cx - width / 2 + root.bx
             y: 124 - height - root.by
             // squash and stretch keep the volume; the turn and flip are whole-body moves
             transform: [
-                Scale { origin.x: 37; origin.y: 74; xScale: (1 - root.sq * 0.6) * Math.max(0.08, Math.abs(Math.cos(root.turn * Math.PI / 180))); yScale: (1 + root.sq) * (1 + 0.01 * root.breath) },
-                Rotation { origin.x: 37; origin.y: 74; angle: root.tilt + root.flipAngle }
+                Scale { origin.x: 29; origin.y: 86; xScale: (1 - root.sq * 0.6) * Math.max(0.08, Math.abs(Math.cos(root.turn * Math.PI / 180))); yScale: (1 + root.sq) * (1 + 0.01 * root.breath) },
+                Rotation { origin.x: 29; origin.y: 86; angle: root.tilt + root.flipAngle }
             ]
 
-            // the antenna: a curl of a stalk with a light on the end (it lags and overshoots, see `ant`)
+            // the antenna with its status light
             Item {
                 id: antenna
-                x: root.topX; y: root.topY + 1; width: 0; height: 0
-                rotation: root.ant + root.topRot
-                Shape {
-                    preferredRendererType: Shape.CurveRenderer
-                    ShapePath {
-                        strokeColor: "#80CBC4"; strokeWidth: 4; fillColor: "transparent"; capStyle: ShapePath.RoundCap
-                        startX: 0; startY: -4.8
-                        PathCubic { x: 11.2; y: -4.8; control1X: 0; control1Y: -11.2; control2X: 9.6; control2Y: -11.2 }
+                x: 29; y: 1; width: 0; height: 0
+                rotation: root.ant
+                Rectangle { x: -1.1; y: -12; width: 2.2; height: 13; radius: 1.1; color: Theme.muted; opacity: 0.85 }
+                Item {
+                    x: 0; y: -14
+                    Rectangle { x: -9; y: -9; width: 18; height: 18; radius: 9; color: root.ember; opacity: (0.14 + 0.2 * root.flare) * root.emberGlow }
+                    Rectangle { x: -3.2; y: -3.2; width: 6.4; height: 6.4; radius: 3.2; color: root.ember; opacity: 0.55 + 0.45 * root.emberGlow }
+                    Rectangle { x: -1.4; y: -1.4; width: 2.8; height: 2.8; radius: 1.4; color: "#fff6e8"; opacity: 0.8 * root.emberGlow }
+                }
+            }
+
+            // the shell: brushed rust, lighter at the top where the light is, a seam, rivets, patina
+            Rectangle {
+                id: shell
+                anchors.fill: parent
+                radius: 9
+                gradient: Gradient {
+                    GradientStop { position: 0; color: Qt.lighter(Theme.accent, 1.12) }
+                    GradientStop { position: 0.5; color: Theme.accent }
+                    GradientStop { position: 1; color: Qt.darker(Theme.accent, 1.5) }
+                }
+                border.width: 1.2
+                border.color: Qt.darker(Theme.accent, 1.7)
+                Repeater {
+                    model: [[7, 50, 5, 0], [44, 56, 4, 1], [10, 76, 3, 0], [46, 8, 3, 1], [40, 76, 4, 0], [6, 62, 3, 1]]
+                    Rectangle {
+                        required property var modelData
+                        x: modelData[0]; y: modelData[1]; width: modelData[2]; height: modelData[2] * 0.8; radius: width / 2
+                        color: modelData[3] === 1 ? Qt.rgba(0.42, 0.75, 0.62, 1) : Qt.darker(Theme.accent, 1.7)
+                        opacity: modelData[3] === 1 ? 0.28 : 0.3
                     }
                 }
-                Item {
-                    x: 12; y: -4.8
-                    Rectangle { x: -9; y: -9; width: 18; height: 18; radius: 9; color: root.ember; opacity: (0.14 + 0.2 * root.flare) * root.emberGlow }
-                    Rectangle { x: -4.5; y: -4.5; width: 9; height: 9; radius: 4.5; color: root.ember; opacity: 0.75 + 0.25 * root.emberGlow }
+                // rivets
+                Repeater {
+                    model: [[5, 5], [50, 5], [5, 78], [50, 78]]
+                    Rectangle { required property var modelData; x: modelData[0]; y: modelData[1]; width: 3; height: 3; radius: 1.5; color: Qt.darker(Theme.accent, 1.9); opacity: 0.8 }
                 }
+                // the seam under the visor
+                Rectangle { x: 5; y: 49; width: parent.width - 10; height: 1; color: Qt.darker(Theme.accent, 1.8); opacity: 0.55 }
+                Rectangle { x: 8; y: 3; width: parent.width - 20; height: 3; radius: 1.5; color: "#ffffff"; opacity: 0.18 }
+                Rectangle { anchors.fill: parent; radius: parent.radius; color: root.tint; opacity: root.tintAmount }
             }
 
-            // the blob: the simulated outline
-            Shape {
-                anchors.fill: parent
-                preferredRendererType: Shape.CurveRenderer
-                ShapePath { fillColor: root.blobColor; strokeWidth: -1; PathSvg { path: root.blobPathDyn } }
-                ShapePath { fillColor: Qt.rgba(root.tint.r, root.tint.g, root.tint.b, root.tintAmount); strokeWidth: -1; PathSvg { path: root.blobPathDyn } }
-            }
-
-            // ---- the face: a dark screen with light eyes (one tall, one round) and a small smile
+            // ---- the visor: a dark screen with a face of light
             Rectangle {
                 id: visor
-                x: 13 + root.faceX; y: 19.4 + root.faceY; width: 48; height: 35.2; radius: 17.6
+                x: 6; y: 11; width: 46; height: 36; radius: 7
                 color: root.visorColor
-                transform: Scale { origin.x: 24; origin.y: 17.6; xScale: root.faceSX; yScale: root.faceSY }
+                border.width: 1; border.color: Qt.darker(Theme.accent, 2.2)
+                Rectangle { x: 3; y: 2; width: parent.width - 6; height: 6; radius: 3; color: "#ffffff"; opacity: 0.05 }
 
+                // the eyes: lit blocks that move inside the visor; lids slide over them
                 Repeater {
                     model: 2
                     Item {
@@ -834,11 +701,10 @@ Item {
                         required property int index
                         readonly property bool winking: index === 1 && root.wink > 0.5
                         readonly property real lid: index === 0 ? root.lidL : root.lidR
-                        width: index === 0 ? 10.4 : 12; height: index === 0 ? 15.2 : 12
-                        x: (index === 0 ? 13.6 : 34.4) - width / 2 + root.eyeX * 2.4
-                        y: (index === 0 ? 14.4 : 15.2) - height / 2 + root.eyeY * 1.7
+                        x: (index === 0 ? 8 : 27) + root.eyeX * 2.6; y: 6 + root.eyeY * 1.8
+                        width: 11; height: 14
                         // the glow around
-                        Rectangle { visible: root.smileEyes < 0.5 && root.cross < 0.5 && !eye.winking; x: -3; y: -3; width: parent.width + 6; height: parent.height + 6; radius: width / 2; color: root.ember; opacity: 0.1 * root.emberGlow + 0.04 }
+                        Rectangle { visible: root.smileEyes < 0.5 && root.cross < 0.5 && !eye.winking; x: -3; y: -3; width: parent.width + 6; height: parent.height + 6; radius: 6; color: root.ember; opacity: 0.12 * root.emberGlow + 0.06 }
                         Item {
                             id: socket
                             visible: root.smileEyes < 0.5 && root.cross < 0.5 && !eye.winking
@@ -849,14 +715,14 @@ Item {
                                 width: parent.width
                                 height: Math.max(1.6, parent.height * root.eyeOpen * (1 - root.blink))
                                 anchors.verticalCenter: parent.verticalCenter
-                                radius: Math.min(width, height) / 2
-                                color: Qt.lighter(root.ember, 1.5)
-                                Rectangle { x: width * 0.25; y: 1.5; width: 3; height: 2.4; radius: 1.2; color: "#ffffff"; opacity: 0.55; visible: parent.height > 7 }
+                                radius: Math.min(3.5, height / 2)
+                                color: Qt.lighter(root.ember, 1.45)
+                                Rectangle { x: 2; y: 1.5; width: 3.5; height: 2.5; radius: 1; color: "#ffffff"; opacity: 0.55; visible: parent.height > 7 }
                             }
-                            // the lid: a slab of screen that slides down over the eye, slanted by lidTilt (angry / worried)
+                            // the lid: a slab of visor that slides down over the eye, slanted by lidTilt (angry / worried)
                             Rectangle {
-                                width: eye.width + 8; height: eye.height; x: -4
-                                y: -eye.height + eye.lid * eye.height
+                                width: 20; height: 14; x: -4.5
+                                y: -14 + eye.lid * 14 + (root.mood === "confused" && eye.index === 0 ? 0 : 0)
                                 color: root.visorColor
                                 transformOrigin: Item.Center
                                 rotation: (eye.index === 0 ? 1 : -1) * root.lidTilt
@@ -866,34 +732,31 @@ Item {
                         Shape {
                             visible: (root.smileEyes >= 0.5 && root.cross < 0.5) || eye.winking
                             anchors.fill: parent
-                            preferredRendererType: Shape.CurveRenderer
                             ShapePath {
                                 strokeColor: Qt.lighter(root.ember, 1.25); strokeWidth: 2.6; fillColor: "transparent"; capStyle: ShapePath.RoundCap
-                                startX: 1; startY: eye.height * 0.7
-                                PathQuad { x: eye.width - 1; y: eye.height * 0.7; controlX: eye.width / 2; controlY: eye.height * 0.05 }
+                                startX: 1; startY: 9
+                                PathQuad { x: 10; y: 9; controlX: 5.5; controlY: 1 }
                             }
                         }
                         // x x (dizzy)
                         Shape {
                             visible: root.cross >= 0.5
                             anchors.fill: parent
-                            preferredRendererType: Shape.CurveRenderer
-                            ShapePath { strokeColor: Qt.lighter(root.ember, 1.25); strokeWidth: 2.2; capStyle: ShapePath.RoundCap; fillColor: "transparent"; startX: 2; startY: eye.height * 0.22; PathLine { x: eye.width - 2; y: eye.height * 0.78 } }
-                            ShapePath { strokeColor: Qt.lighter(root.ember, 1.25); strokeWidth: 2.2; capStyle: ShapePath.RoundCap; fillColor: "transparent"; startX: eye.width - 2; startY: eye.height * 0.22; PathLine { x: 2; y: eye.height * 0.78 } }
+                            ShapePath { strokeColor: Qt.lighter(root.ember, 1.25); strokeWidth: 2.2; capStyle: ShapePath.RoundCap; fillColor: "transparent"; startX: 2; startY: 3; PathLine { x: 9; y: 11 } }
+                            ShapePath { strokeColor: Qt.lighter(root.ember, 1.25); strokeWidth: 2.2; capStyle: ShapePath.RoundCap; fillColor: "transparent"; startX: 9; startY: 3; PathLine { x: 2; y: 11 } }
                         }
                     }
                 }
-                // the mouth: a soft line (a smirk when one corner is higher)
+                // the mouth: a thin line of light under the eyes (a smirk when one corner is higher)
                 Shape {
                     id: mouth
-                    x: visor.width / 2 - 9 + root.eyeX * 1.6; y: 21
+                    x: visor.width / 2 - 9 + root.eyeX * 1.6; y: 25
                     width: 18; height: 10
-                    preferredRendererType: Shape.CurveRenderer
                     readonly property real talk: root.speaking ? 0.5 + 0.5 * Math.abs(Math.sin(talkPhase)) : 0
                     property real talkPhase: 0
                     NumberAnimation on talkPhase { running: root.speaking; from: 0; to: 6.2832 * 3; duration: 900; loops: Animation.Infinite }
                     ShapePath {
-                        strokeColor: Qt.lighter(root.ember, 1.15); strokeWidth: 2.8; capStyle: ShapePath.RoundCap
+                        strokeColor: Qt.lighter(root.ember, 1.35); strokeWidth: 2.3; capStyle: ShapePath.RoundCap
                         fillColor: (root.mouthOpen + mouth.talk) > 0.25 ? Qt.rgba(root.ember.r, root.ember.g, root.ember.b, 0.25) : "transparent"
                         startX: 2; startY: 3 + (1 - root.mouthCurve) * 1.6 + root.smirk * 1.8
                         PathQuad { x: mouth.width - 2; y: 3 + (1 - root.mouthCurve) * 1.6 - root.smirk * 1.8; controlX: mouth.width / 2; controlY: 3 + root.mouthCurve * 5 + (root.mouthOpen + mouth.talk) * 6 }
@@ -901,19 +764,29 @@ Item {
                     }
                 }
             }
+
+            // the chest: a panel with the four tiles of the logo; they run round while it thinks or works
+            Rectangle { x: 10; y: 57; width: 38; height: 22; radius: 5; color: "#1b0f0b"; opacity: 0.5 }
+            Item {
+                x: 29 - 13; y: 61
+                Rectangle { x: 0; y: 0; width: 8; height: 14; radius: 2; color: "#fff1e2"; opacity: root.tileGlow(0) }
+                Rectangle { x: 10; y: 0; width: 7; height: 6.5; radius: 2; color: "#fff1e2"; opacity: root.tileGlow(1) }
+                Rectangle { x: 10; y: 7.5; width: 7; height: 6.5; radius: 2; color: "#fff1e2"; opacity: root.tileGlow(2) * 0.6 }
+                Rectangle { x: 19; y: 0; width: 7; height: 14; radius: 2; color: "#fff1e2"; opacity: root.tileGlow(3) * 0.5 }
+            }
         }
 
         // the right hand (the logo's solid small tile), in front of the body
         Item {
             id: rightHand
-            x: root.rx - 12; y: root.ry - 12; width: 24; height: 24
+            x: root.rx - 13; y: root.ry - 13; width: 26; height: 26
             rotation: root.rr
             scale: root.rs
-            Rectangle { anchors.fill: parent; radius: width / 2; color: root.blobColor }
-            Rectangle { x: 5; y: 4; width: 8; height: 4; radius: 2; color: "#ffffff"; opacity: 0.3 }
+            Rectangle { anchors.fill: parent; radius: 5; color: Theme.accent; border.width: 1; border.color: Qt.darker(Theme.accent, 1.6) }
+            Rectangle { x: 3; y: 3; width: parent.width - 10; height: 3; radius: 1.5; color: "#ffffff"; opacity: 0.28 }
             // the pointing finger (it lights at the tip)
-            Rectangle { x: parent.width - 4; y: parent.height / 2 - 3.5; width: 16 * root.rf; height: 7; radius: 3.5; color: root.blobColor; opacity: root.rf }
-            Rectangle { x: parent.width + 11 * root.rf; y: parent.height / 2 - 3; width: 6; height: 6; radius: 3; color: Qt.lighter(root.ember, 1.5); opacity: 0.9 * root.rf }
+            Rectangle { x: parent.width - 4; y: parent.height / 2 - 3.5; width: 16 * root.rf; height: 7; radius: 3.5; color: Theme.accent; border.width: 1; border.color: Qt.darker(Theme.accent, 1.6); opacity: root.rf }
+            Rectangle { x: parent.width + 11 * root.rf; y: parent.height / 2 - 3; width: 6; height: 6; radius: 3; color: "#fff6e8"; opacity: 0.9 * root.rf }
             // a cup
             Item { visible: root.prop === "cup"; x: 8; y: -12
                 Rectangle { width: 12; height: 13; radius: 2; color: "#e8e2da"; border.width: 1; border.color: "#9a928a" }
@@ -945,7 +818,7 @@ Item {
                 visible: life > 0
                 opacity: Math.min(1, life * 2.2)
                 rotation: spin
-                Rectangle { visible: q.kind === "flake"; x: -2; y: -1.5; width: 4; height: 3; radius: 1; color: Qt.darker(root.blobColor, 1.3) }
+                Rectangle { visible: q.kind === "flake"; x: -2; y: -1.5; width: 4; height: 3; radius: 1; color: Qt.darker(Theme.accent, 1.3) }
                 Rectangle { visible: q.kind === "spark"; x: -2.5; y: -2.5; width: 5; height: 5; rotation: 45; radius: 1; color: Theme.warn }
                 Text { visible: q.kind === "z"; anchors.centerIn: parent; text: "z"; color: Theme.muted; font { pixelSize: 12; bold: true } }
                 Text { visible: q.kind === "note"; anchors.centerIn: parent; text: "♪"; color: Theme.blue; font.pixelSize: 13 }
