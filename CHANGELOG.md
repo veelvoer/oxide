@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.28.0
+
+* Fixed: after changing the screen scale everything stayed blurry or pixelated, also after putting it back to 1. Windows, panels and the shell were only told their scale when they were created, so anything that was already open kept drawing for the old scale and was stretched. Every surface is told the new scale now (both the fractional one and the whole-number one), at once, whenever the scale changes. Also, a screen whose entry was removed from the config goes back to scale 1 instead of keeping the last scale.
+
 ## 0.27.0
 
 From the improvement plan in your Brain notes (checked against the current code first):
