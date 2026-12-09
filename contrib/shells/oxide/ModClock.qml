@@ -9,9 +9,8 @@ Rectangle {
     implicitWidth: row.width + 18
     implicitHeight: 28
     radius: Theme.rControl
-    // while the big clock of the lock screen flies in, this one waits and then fades in
-    opacity: shell && shell.clockFlying ? 0 : 1
-    Behavior on opacity { NumberAnimation { duration: shell && shell.clockFlying ? 0 : 260 } }
+    // the middle of the time text, in window coordinates (the lock screen's clock flies there)
+    function timeCenter() { return timeTxt.mapToItem(null, timeTxt.width / 2, timeTxt.height / 2); }
     color: mouse.containsMouse || (shell && shell.calendarShown) ? Theme.raised : Theme.clear(Theme.raised)
     Behavior on color { ColorAnimation { duration: Theme.fast } }
 
@@ -21,6 +20,7 @@ Rectangle {
         anchors.centerIn: parent
         spacing: 10
         Txt {
+            id: timeTxt
             text: Qt.formatDateTime(clock.date, (root.opts.format24 === false ? "h:mm" : "HH:mm") + (root.opts.seconds ? ":ss" : "") + (root.opts.format24 === false ? " AP" : ""))
             font { family: Theme.mono; pixelSize: 14; weight: Font.Medium }
         }

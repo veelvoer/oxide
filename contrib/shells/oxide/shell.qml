@@ -19,8 +19,6 @@ import Oxide
 
 ShellRoot {
     id: root
-    // the lock screen's clock is on its way to the bar: the bar's own clock waits (it fades in when the flight lands)
-    readonly property bool clockFlying: clockFlight.flying
 
     property bool controlShown: false
     property bool calendarShown: false
@@ -47,8 +45,9 @@ ShellRoot {
     function dismissNotification(uid) { notifs.remove(uid); }
 
     Wallpaper { }
-    LockScreen { id: lockScreen; onFlight: rects => clockFlight.start(rects) }
-    ClockFlight { id: clockFlight }
+    LockScreen { id: lockScreen }
+    LockEditor { id: lockEditor }
+    Switcher {}
     Notifications { id: notifs }
     // remembers what you copy, for the clipboard panel (stops with the shell)
     Process { running: true; command: ["oxide-ctl", "clip", "watch"] }
@@ -92,7 +91,6 @@ ShellRoot {
         function closeMenus(): void { root.closeMenus(); }
         function lock(): void { root.closeMenus(); lockScreen.lock(); }
         function unlock(): void { lockScreen.unlocked(); }
-        // (for testing) play the clock flight again from where the lock screen's clock was
-        function flightNow(): void { lockScreen.flight(lockScreen.clockRects); }
+        function editLock(): void { root.closeMenus(); lockEditor.open(); }
     }
 }

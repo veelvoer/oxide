@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.22.0
+
+* Fixed: Alt let go after a key remapped by Oxide (the Alt+letter shortcuts that send arrow keys, and Alt+click) still counted as a lone Alt tap for Electron apps, which showed their menu bar (File, Edit, View ...). Oxide now puts a key in between.
+* Floating mode is a desktop like Windows or Plasma now: every window opens as big as the screen allows and the windows lie over each other (dialogs and fixed-size windows keep their own size). Alt+Tab (Shift+Alt+Tab backwards) opens a switcher with a card per window, with the app's icon, most recently used first; letting go of Alt brings the chosen window forward.
+* The lock screen shows the desktop's picture blurred and a little darker, and the typing no longer flickers (the dots have fixed places and the glow animation is gone).
+* The lock screen is arranged by you: Settings > Theme > Lock screen > Arrange opens it full screen and you drag the clock, date, greeting, password field, battery, now-playing, a note of your own and the Oxide mark where you want them (scroll over one to size it, chips switch them on and off, Save / Cancel / Reset). Also `oxide-ctl ipc shell editLock`. Saved in ~/.config/oxide/lockscreen.json.
+* The clock flight on unlock is fixed: the lock's own clock now flies to the bar's clock, lands exactly on its time (also when the bar's clock shows no date) and the lock opens at that moment, so it no longer vanishes and comes back.
+* The mascot is an expressive blob now (a soft wavy green body, a dark screen face with one tall and one round eye, a small smile, an antenna with a light) instead of the rust robot. Grabbing, hands, pointing and moods work as before.
+
 ## 0.21.0
 
 * Fixed: the Caps Lock (and Num Lock, Scroll Lock) light of the keyboard did not follow the key: Oxide now tells the keyboard.

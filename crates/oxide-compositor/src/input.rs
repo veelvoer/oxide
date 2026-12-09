@@ -151,8 +151,8 @@ impl Oxide {
             }
             let is_alt = sym.raw() == keysyms::KEY_Alt_L || sym.raw() == keysyms::KEY_Alt_R;
             // Alt let go: an Alt+Tab choice is final
-            if is_alt && state == KeyState::Released {
-                st.cycle = None;
+            if is_alt && state == KeyState::Released && st.cycle.is_some() {
+                st.cycle_commit = true;
             }
             // Alt on its own (pressed and let go without anything in between) is not for the app: Electron and Chromium apps show
             // their hidden menu bar at it. It is held back until a key or a click shows that it is part of something.
@@ -233,6 +233,10 @@ impl Oxide {
                 FilterResult::Forward
             }
         });
+        if self.cycle_commit {
+            self.cycle_commit = false;
+            self.commit_cycle();
+        }
         let action = match filtered {
             FilterResult::Intercept(v) => v,
             FilterResult::Forward => {
@@ -474,6 +478,10 @@ impl Oxide {
         if let Some((akc, atime)) = self.alt_pending.take() {
             if let Some(kb) = self.seat.get_keyboard() {
                 kb.input_forward(self, akc, KeyState::Pressed, SERIAL_COUNTER.next_serial(), atime, true);
+                // a key in between: letting go of Alt after the click must not count as a lone Alt tap
+                let f24 = smithay::input::keyboard::Keycode::new(194 + 8);
+                kb.input_forward(self, f24, KeyState::Pressed, SERIAL_COUNTER.next_serial(), atime, false);
+                kb.input_forward(self, f24, KeyState::Released, SERIAL_COUNTER.next_serial(), atime, false);
             }
         }
     }

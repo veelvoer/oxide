@@ -108,6 +108,13 @@ impl Oxide {
         for k in &held {
             self.key_event(*k, KeyState::Pressed, t);
         }
+        // the modifiers are down for the app again: without another key in between, letting go of Alt would count as a tap
+        // (Electron then shows its menu bar)
+        if !held.is_empty() {
+            let f24 = Keycode::new(194 + 8);
+            self.key_event(f24, KeyState::Pressed, t);
+            self.key_event(f24, KeyState::Released, t);
+        }
         self.bypass_binds = false;
     }
 

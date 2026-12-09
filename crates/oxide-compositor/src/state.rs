@@ -216,6 +216,8 @@ pub struct Oxide {
     pub mru: Vec<smithay::desktop::Window>,
     /// an Alt+Tab in progress: the windows in the order they are visited and where it is now (it ends when Alt is let go)
     pub cycle: Option<(Vec<smithay::desktop::Window>, usize)>,
+    /// Alt was let go while the switcher was open (handled right after the key, outside the keyboard's lock)
+    pub cycle_commit: bool,
     /// floating mode as last applied (to see when it is switched)
     pub floating_applied: bool,
     /// the resize cursor shown over an edge of a window's frame (floating mode)
@@ -401,6 +403,7 @@ impl Oxide {
             alt_pending: None,
             mru: vec![],
             cycle: None,
+            cycle_commit: false,
             floating_applied: false,
             edge_cursor: None,
             capture: None,

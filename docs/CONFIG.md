@@ -18,7 +18,7 @@ and are saved). The settings app and the file are two views of the same data.
 | `focus_follows_mouse` | true | |
 | `cursor_theme` / `cursor_size` | `default` / 24 | |
 | `float_size` | 0.6 | default size of a floating window, as a fraction of the screen |
-| `floating_mode` | false | a normal floating window manager: every window floats and overlaps, move/resize with the mouse (Super+drag or the edges), Alt+Tab switches windows, no scratchpad (Settings > Layout, or the `toggle_window_mode` action) |
+| `floating_mode` | false | a desktop like Windows or Plasma: every window opens as big as the screen allows and the windows lie over each other (move/resize with Super+drag or the edges), Alt+Tab opens a switcher with the app icons, no scratchpad (Settings > Layout, or the `toggle_window_mode` action) |
 | `xwayland` | true | start XWayland for X11 apps |
 | `scroll_workspaces` | true | `Super+scroll` switches workspaces |
 
