@@ -427,23 +427,29 @@ impl Oxide {
                 self.wins[i].visible = true;
                 self.place(i, from_rect(r), bs, true);
             }
-            for (k, i) in floating.into_iter().enumerate() {
+            for i in floating {
                 visible[i] = true;
                 self.wins[i].visible = true;
                 let fixed = self.wins[i].fixed;
-                let cascade = self.config.general.floating_mode;
-                let geo = self.wins[i].float_geo.unwrap_or_else(|| {
-                    let (w, h) = match fixed {
-                        Some((fw, fh)) => (fw + 2 * bs, fh + 2 * bs),
-                        None => ((area.w as f32 * g.float_size) as i32, (area.h as f32 * g.float_size) as i32),
-                    };
-                    // in floating mode each new window opens a step down and to the right of the one before (like a desktop does)
-                    let step = if cascade { (k % 8) as i32 * 34 - 100 } else { 0 };
-                    let x = (area.x + (area.w - w) / 2 + step).clamp(area.x, (area.x + area.w - w).max(area.x));
-                    let y = (area.y + (area.h - h) / 2 + step).clamp(area.y, (area.y + area.h - h).max(area.y));
-                    Rectangle::new((x, y).into(), (w, h).into())
-                });
-                self.wins[i].float_geo = Some(geo);
+                // floating mode, like a desktop: an ordinary window opens as big as the screen allows (like a lone tiled window) and the
+                // windows lie over each other; dialogs and windows of a fixed size keep their own size, in the middle
+                let maxed = self.config.general.floating_mode && !self.wins[i].float_pref && fixed.is_none() && self.wins[i].float_geo.is_none();
+                let geo = if maxed {
+                    let r = apply_gaps(&[area], area, g.gaps_in, g.gaps_out);
+                    from_rect(r[0])
+                } else {
+                    let geo = self.wins[i].float_geo.unwrap_or_else(|| {
+                        let (w, h) = match fixed {
+                            Some((fw, fh)) => (fw + 2 * bs, fh + 2 * bs),
+                            None => ((area.w as f32 * g.float_size) as i32, (area.h as f32 * g.float_size) as i32),
+                        };
+                        let x = (area.x + (area.w - w) / 2).clamp(area.x, (area.x + area.w - w).max(area.x));
+                        let y = (area.y + (area.h - h) / 2).clamp(area.y, (area.y + area.h - h).max(area.y));
+                        Rectangle::new((x, y).into(), (w, h).into())
+                    });
+                    self.wins[i].float_geo = Some(geo);
+                    geo
+                };
                 self.place(i, geo, bs, false);
             }
             for i in full {
@@ -708,7 +714,8 @@ impl Oxide {
         let first = (tiled || fullscreen) && win.window.toplevel().is_some_and(|t| !t.is_initial_configure_sent()) && self.is_chromium(i);
         // a floating window without a size of its own yet: it picks one (a phone-shaped scrcpy, a small tool), and is
         // centred at that size once it has drawn (see `float_to_client_size`)
-        let free = !tiled && !fullscreen && win.fixed.is_none() && win.window.toplevel().is_some_and(|t| !t.is_initial_configure_sent());
+        let desktop_like = self.config.general.floating_mode && !win.float_pref;
+        let free = !tiled && !fullscreen && !desktop_like && win.fixed.is_none() && win.window.toplevel().is_some_and(|t| !t.is_initial_configure_sent());
         if free {
             self.wins[i].auto_float = true;
         }
@@ -935,11 +942,17 @@ impl Oxide {
         let Some((list, idx)) = self.cycle.as_mut() else { return };
         let n = list.len() as i32;
         *idx = (*idx as i32 + d).rem_euclid(n) as usize;
-        let w = list[*idx].clone();
-        let cyc = self.cycle.take();
-        self.focus_window(Some(w.clone()));
-        self.space.raise_element(&w, true);
-        self.cycle = cyc;
+        self.dirty = true;
+    }
+
+    /// Alt was let go: the window chosen in the switcher comes forward.
+    pub fn commit_cycle(&mut self) {
+        let Some((list, idx)) = self.cycle.take() else { return };
+        if let Some(w) = list.get(idx).cloned() {
+            self.focus_window(Some(w.clone()));
+            self.space.raise_element(&w, true);
+        }
+        self.dirty = true;
     }
 
     /// Floating mode was switched on or off: windows keep their places when it starts, and go back to what they were when it ends.
@@ -1425,6 +1438,10 @@ impl Oxide {
             config_error: self.config_error.clone(),
             whats_new: self.whats_new.clone(),
             super_held: self.super_held,
+            switcher: self.cycle.as_ref().map(|(list, idx)| oxide_ipc::Switcher {
+                uids: list.iter().filter_map(|w| self.win_idx(w)).map(|i| self.wins[i].uid).collect(),
+                index: *idx,
+            }),
         }
     }
 }

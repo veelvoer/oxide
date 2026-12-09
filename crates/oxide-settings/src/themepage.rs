@@ -120,6 +120,13 @@ pub fn page(app: &mut App, ui: &mut Ui) {
 
     if app.cfg.default_shell_active() {
         background_card(ui);
+        card(ui, "Lock screen", |ui| {
+            row(ui, "Arrange the lock screen", "The blurred desktop with the clock, date, greeting, password field and widgets: shown full screen, drag them where you want them.", true, |ui| {
+                if primary_button(ui, "Arrange...").clicked() {
+                    let _ = std::process::Command::new("oxide-ctl").args(["ipc", "shell", "editLock"]).spawn();
+                }
+            });
+        });
     } else {
         card(ui, "Background", |ui| {
             row_full(ui, None, "Wallpaper", "Your own shell draws the wallpaper. Pick \"From wallpaper\" above and the colors follow it.", "", true, |_| {});

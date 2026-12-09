@@ -1,10 +1,10 @@
-// The mascot: the Oxide logo come alive. The tall tile is its body (brushed rust, a dark visor with a face of light), the two
-// small tiles are its hands: they float next to it, trail behind when it moves, point, clap and hold things. It is a dry,
-// capable little machine, not a toy: the humor is in the timing (an eye roll, a sigh, a slow clap).
+// The mascot: an expressive blob, soft and wavy, in green, with a dark screen for a face (one tall eye, one round eye, a small smile),
+// an antenna with a status light and two small round hands that float next to it, trail behind when it moves, point, clap and hold
+// things. The humor is in the timing (an eye roll, a sigh, a slow clap).
 // Everything is drawn with plain shapes (no images), so it follows the theme and costs nothing while it is still.
 //
 // Physics: the body, the antenna and both hands are springs (a hop has gravity and a short squash on landing; moving the
-// character makes the hands lag and the body lean; flakes of rust fall). The simulation only runs while something moves; a
+// character makes the hands lag and the body lean; flakes fall). The simulation only runs while something moves; a
 // still mascot draws no frames.
 //
 // Mood: "idle" | "thinking" | "listening" | "working" | "happy" | "confused" | "sleeping", each with its own ambient motion.
@@ -43,7 +43,7 @@ Item {
     property real smirk: mood === "idle" ? 0.18 : mood === "confused" ? 0.4 : 0
     property real cross: 0            // x-eyes (dizzy) 0..1
     // the light of the eyes and the antenna: by mood
-    property color ember: ({ idle: Theme.accentSoft, thinking: Theme.warn, listening: Theme.blue, working: Theme.accentSoft, happy: Theme.good, confused: Theme.warn, sleeping: Theme.muted })[mood]
+    property color ember: ({ idle: "#84FFFF", thinking: Theme.warn, listening: Theme.blue, working: "#84FFFF", happy: Theme.good, confused: Theme.warn, sleeping: Theme.muted })[mood]
     property real emberGlow: ({ idle: 0.55, thinking: 0.9, listening: 0.9, working: 0.8, happy: 1, confused: 0.7, sleeping: 0.12 })[mood]
     property color tint: "transparent" // a color wash on the body (anger red, cold blue)
     property real tintAmount: 0
@@ -599,7 +599,9 @@ Item {
     function hello() { play("wave"); }
 
     // ------------------------------------------------------------------ drawing
-    readonly property color visorColor: Qt.darker(Theme.bg, 1.35)
+    readonly property color visorColor: "#131712"
+    readonly property color blobColor: "#95D977"
+    readonly property string blobPath: "M64 18 C72 18 76 23 84 21 C92 19 98 25 98 33 C98 41 105 44 107 52 C109 60 104 66 107 74 C110 82 105 90 97 93 C89 96 88 104 80 107 C72 110 66 105 58 107 C50 109 44 103 38 97 C32 91 24 91 21 83 C18 75 23 68 21 60 C19 52 24 45 29 38 C34 31 35 23 43 21 C51 19 56 18 64 18 Z"
     Item {
         id: stage
         width: 120; height: 132
@@ -613,87 +615,71 @@ Item {
             color: "#000000"; opacity: 0.25 * Math.max(0.2, 1 - root.by / 140)
         }
 
-        // the left hand (the logo's pale tile)
+        // the left hand: a small blob of the same green
         Item {
             id: leftHand
-            x: root.lx - 13; y: root.ly - 13; width: 26; height: 26
+            x: root.lx - 12; y: root.ly - 12; width: 24; height: 24
             rotation: root.lr
             scale: root.ls
-            Rectangle { anchors.fill: parent; radius: 5; color: Theme.accentSoft; opacity: 0.7; border.width: 1; border.color: Qt.darker(Theme.accentSoft, 1.6) }
-            Rectangle { x: 3; y: 3; width: parent.width - 10; height: 3; radius: 1.5; color: "#ffffff"; opacity: 0.2 }
-            Rectangle { x: parent.width - 3; y: parent.height / 2 - 3; width: 14 * root.lf; height: 6; radius: 3; color: Theme.accentSoft; opacity: 0.7 * root.lf }
+            Rectangle { anchors.fill: parent; radius: width / 2; color: Qt.darker(root.blobColor, 1.1) }
+            Rectangle { x: 5; y: 4; width: 8; height: 4; radius: 2; color: "#ffffff"; opacity: 0.25 }
+            Rectangle { x: parent.width - 4; y: parent.height / 2 - 3; width: 13 * root.lf; height: 6; radius: 3; color: Qt.darker(root.blobColor, 1.1); opacity: root.lf }
             // a book
             Rectangle { visible: root.prop === "book"; x: -4; y: -14; width: 30; height: 22; radius: 2; color: Qt.darker(Theme.blue, 1.6); border.width: 1; border.color: Qt.lighter(Theme.blue, 1.2)
                 Rectangle { x: 14; y: 2; width: 1.5; height: 18; color: Qt.lighter(Theme.blue, 1.3); opacity: 0.6 } }
         }
 
-        // the body: the logo's tall tile
+        // the body: an expressive blob (a soft, wavy outline) with a dark screen for a face, and an antenna with a light
         Item {
             id: bodyItem
-            width: 58; height: 86
+            width: 74; height: 74
             x: root.cx - width / 2 + root.bx
             y: 124 - height - root.by
             // squash and stretch keep the volume; the turn and flip are whole-body moves
             transform: [
-                Scale { origin.x: 29; origin.y: 86; xScale: (1 - root.sq * 0.6) * Math.max(0.08, Math.abs(Math.cos(root.turn * Math.PI / 180))); yScale: (1 + root.sq) * (1 + 0.01 * root.breath) },
-                Rotation { origin.x: 29; origin.y: 86; angle: root.tilt + root.flipAngle }
+                Scale { origin.x: 37; origin.y: 74; xScale: (1 - root.sq * 0.6) * Math.max(0.08, Math.abs(Math.cos(root.turn * Math.PI / 180))); yScale: (1 + root.sq) * (1 + 0.01 * root.breath) },
+                Rotation { origin.x: 37; origin.y: 74; angle: root.tilt + root.flipAngle }
             ]
 
-            // the antenna with its status light
+            // the antenna: a curl of a stalk with a light on the end (it lags and overshoots, see `ant`)
             Item {
                 id: antenna
-                x: 29; y: 1; width: 0; height: 0
+                x: 35.2; y: 1; width: 0; height: 0
                 rotation: root.ant
-                Rectangle { x: -1.1; y: -12; width: 2.2; height: 13; radius: 1.1; color: Theme.muted; opacity: 0.85 }
-                Item {
-                    x: 0; y: -14
-                    Rectangle { x: -9; y: -9; width: 18; height: 18; radius: 9; color: root.ember; opacity: (0.14 + 0.2 * root.flare) * root.emberGlow }
-                    Rectangle { x: -3.2; y: -3.2; width: 6.4; height: 6.4; radius: 3.2; color: root.ember; opacity: 0.55 + 0.45 * root.emberGlow }
-                    Rectangle { x: -1.4; y: -1.4; width: 2.8; height: 2.8; radius: 1.4; color: "#fff6e8"; opacity: 0.8 * root.emberGlow }
-                }
-            }
-
-            // the shell: brushed rust, lighter at the top where the light is, a seam, rivets, patina
-            Rectangle {
-                id: shell
-                anchors.fill: parent
-                radius: 9
-                gradient: Gradient {
-                    GradientStop { position: 0; color: Qt.lighter(Theme.accent, 1.12) }
-                    GradientStop { position: 0.5; color: Theme.accent }
-                    GradientStop { position: 1; color: Qt.darker(Theme.accent, 1.5) }
-                }
-                border.width: 1.2
-                border.color: Qt.darker(Theme.accent, 1.7)
-                Repeater {
-                    model: [[7, 50, 5, 0], [44, 56, 4, 1], [10, 76, 3, 0], [46, 8, 3, 1], [40, 76, 4, 0], [6, 62, 3, 1]]
-                    Rectangle {
-                        required property var modelData
-                        x: modelData[0]; y: modelData[1]; width: modelData[2]; height: modelData[2] * 0.8; radius: width / 2
-                        color: modelData[3] === 1 ? Qt.rgba(0.42, 0.75, 0.62, 1) : Qt.darker(Theme.accent, 1.7)
-                        opacity: modelData[3] === 1 ? 0.28 : 0.3
+                Shape {
+                    preferredRendererType: Shape.CurveRenderer
+                    ShapePath {
+                        strokeColor: "#80CBC4"; strokeWidth: 4; fillColor: "transparent"; capStyle: ShapePath.RoundCap
+                        startX: 0; startY: -4.8
+                        PathCubic { x: 11.2; y: -4.8; control1X: 0; control1Y: -11.2; control2X: 9.6; control2Y: -11.2 }
                     }
                 }
-                // rivets
-                Repeater {
-                    model: [[5, 5], [50, 5], [5, 78], [50, 78]]
-                    Rectangle { required property var modelData; x: modelData[0]; y: modelData[1]; width: 3; height: 3; radius: 1.5; color: Qt.darker(Theme.accent, 1.9); opacity: 0.8 }
+                Item {
+                    x: 12; y: -4.8
+                    Rectangle { x: -9; y: -9; width: 18; height: 18; radius: 9; color: root.ember; opacity: (0.14 + 0.2 * root.flare) * root.emberGlow }
+                    Rectangle { x: -4.5; y: -4.5; width: 9; height: 9; radius: 4.5; color: root.ember; opacity: 0.75 + 0.25 * root.emberGlow }
                 }
-                // the seam under the visor
-                Rectangle { x: 5; y: 49; width: parent.width - 10; height: 1; color: Qt.darker(Theme.accent, 1.8); opacity: 0.55 }
-                Rectangle { x: 8; y: 3; width: parent.width - 20; height: 3; radius: 1.5; color: "#ffffff"; opacity: 0.18 }
-                Rectangle { anchors.fill: parent; radius: parent.radius; color: root.tint; opacity: root.tintAmount }
             }
 
-            // ---- the visor: a dark screen with a face of light
+            // the blob (the outline is the SVG of the design, scaled to the body)
+            Item {
+                x: -16; y: -14.4; width: 128; height: 128
+                scale: 0.8
+                transformOrigin: Item.TopLeft
+                Shape {
+                    anchors.fill: parent
+                    preferredRendererType: Shape.CurveRenderer
+                    ShapePath { fillColor: root.blobColor; strokeWidth: -1; PathSvg { path: root.blobPath } }
+                    ShapePath { fillColor: Qt.rgba(root.tint.r, root.tint.g, root.tint.b, root.tintAmount); strokeWidth: -1; PathSvg { path: root.blobPath } }
+                }
+            }
+
+            // ---- the face: a dark screen with light eyes (one tall, one round) and a small smile
             Rectangle {
                 id: visor
-                x: 6; y: 11; width: 46; height: 36; radius: 7
+                x: 11.2; y: 19.2; width: 48; height: 35.2; radius: 17.6
                 color: root.visorColor
-                border.width: 1; border.color: Qt.darker(Theme.accent, 2.2)
-                Rectangle { x: 3; y: 2; width: parent.width - 6; height: 6; radius: 3; color: "#ffffff"; opacity: 0.05 }
 
-                // the eyes: lit blocks that move inside the visor; lids slide over them
                 Repeater {
                     model: 2
                     Item {
@@ -701,10 +687,11 @@ Item {
                         required property int index
                         readonly property bool winking: index === 1 && root.wink > 0.5
                         readonly property real lid: index === 0 ? root.lidL : root.lidR
-                        x: (index === 0 ? 8 : 27) + root.eyeX * 2.6; y: 6 + root.eyeY * 1.8
-                        width: 11; height: 14
+                        width: index === 0 ? 10.4 : 12; height: index === 0 ? 15.2 : 12
+                        x: (index === 0 ? 13.6 : 34.4) - width / 2 + root.eyeX * 2.4
+                        y: (index === 0 ? 14.4 : 15.2) - height / 2 + root.eyeY * 1.7
                         // the glow around
-                        Rectangle { visible: root.smileEyes < 0.5 && root.cross < 0.5 && !eye.winking; x: -3; y: -3; width: parent.width + 6; height: parent.height + 6; radius: 6; color: root.ember; opacity: 0.12 * root.emberGlow + 0.06 }
+                        Rectangle { visible: root.smileEyes < 0.5 && root.cross < 0.5 && !eye.winking; x: -3; y: -3; width: parent.width + 6; height: parent.height + 6; radius: width / 2; color: root.ember; opacity: 0.1 * root.emberGlow + 0.04 }
                         Item {
                             id: socket
                             visible: root.smileEyes < 0.5 && root.cross < 0.5 && !eye.winking
@@ -715,14 +702,14 @@ Item {
                                 width: parent.width
                                 height: Math.max(1.6, parent.height * root.eyeOpen * (1 - root.blink))
                                 anchors.verticalCenter: parent.verticalCenter
-                                radius: Math.min(3.5, height / 2)
-                                color: Qt.lighter(root.ember, 1.45)
-                                Rectangle { x: 2; y: 1.5; width: 3.5; height: 2.5; radius: 1; color: "#ffffff"; opacity: 0.55; visible: parent.height > 7 }
+                                radius: Math.min(width, height) / 2
+                                color: Qt.lighter(root.ember, 1.5)
+                                Rectangle { x: width * 0.25; y: 1.5; width: 3; height: 2.4; radius: 1.2; color: "#ffffff"; opacity: 0.55; visible: parent.height > 7 }
                             }
-                            // the lid: a slab of visor that slides down over the eye, slanted by lidTilt (angry / worried)
+                            // the lid: a slab of screen that slides down over the eye, slanted by lidTilt (angry / worried)
                             Rectangle {
-                                width: 20; height: 14; x: -4.5
-                                y: -14 + eye.lid * 14 + (root.mood === "confused" && eye.index === 0 ? 0 : 0)
+                                width: eye.width + 8; height: eye.height; x: -4
+                                y: -eye.height + eye.lid * eye.height
                                 color: root.visorColor
                                 transformOrigin: Item.Center
                                 rotation: (eye.index === 0 ? 1 : -1) * root.lidTilt
@@ -732,31 +719,34 @@ Item {
                         Shape {
                             visible: (root.smileEyes >= 0.5 && root.cross < 0.5) || eye.winking
                             anchors.fill: parent
+                            preferredRendererType: Shape.CurveRenderer
                             ShapePath {
                                 strokeColor: Qt.lighter(root.ember, 1.25); strokeWidth: 2.6; fillColor: "transparent"; capStyle: ShapePath.RoundCap
-                                startX: 1; startY: 9
-                                PathQuad { x: 10; y: 9; controlX: 5.5; controlY: 1 }
+                                startX: 1; startY: eye.height * 0.7
+                                PathQuad { x: eye.width - 1; y: eye.height * 0.7; controlX: eye.width / 2; controlY: eye.height * 0.05 }
                             }
                         }
                         // x x (dizzy)
                         Shape {
                             visible: root.cross >= 0.5
                             anchors.fill: parent
-                            ShapePath { strokeColor: Qt.lighter(root.ember, 1.25); strokeWidth: 2.2; capStyle: ShapePath.RoundCap; fillColor: "transparent"; startX: 2; startY: 3; PathLine { x: 9; y: 11 } }
-                            ShapePath { strokeColor: Qt.lighter(root.ember, 1.25); strokeWidth: 2.2; capStyle: ShapePath.RoundCap; fillColor: "transparent"; startX: 9; startY: 3; PathLine { x: 2; y: 11 } }
+                            preferredRendererType: Shape.CurveRenderer
+                            ShapePath { strokeColor: Qt.lighter(root.ember, 1.25); strokeWidth: 2.2; capStyle: ShapePath.RoundCap; fillColor: "transparent"; startX: 2; startY: eye.height * 0.22; PathLine { x: eye.width - 2; y: eye.height * 0.78 } }
+                            ShapePath { strokeColor: Qt.lighter(root.ember, 1.25); strokeWidth: 2.2; capStyle: ShapePath.RoundCap; fillColor: "transparent"; startX: eye.width - 2; startY: eye.height * 0.22; PathLine { x: 2; y: eye.height * 0.78 } }
                         }
                     }
                 }
-                // the mouth: a thin line of light under the eyes (a smirk when one corner is higher)
+                // the mouth: a soft line (a smirk when one corner is higher)
                 Shape {
                     id: mouth
-                    x: visor.width / 2 - 9 + root.eyeX * 1.6; y: 25
+                    x: visor.width / 2 - 9 + root.eyeX * 1.6; y: 21
                     width: 18; height: 10
+                    preferredRendererType: Shape.CurveRenderer
                     readonly property real talk: root.speaking ? 0.5 + 0.5 * Math.abs(Math.sin(talkPhase)) : 0
                     property real talkPhase: 0
                     NumberAnimation on talkPhase { running: root.speaking; from: 0; to: 6.2832 * 3; duration: 900; loops: Animation.Infinite }
                     ShapePath {
-                        strokeColor: Qt.lighter(root.ember, 1.35); strokeWidth: 2.3; capStyle: ShapePath.RoundCap
+                        strokeColor: Qt.lighter(root.ember, 1.15); strokeWidth: 2.8; capStyle: ShapePath.RoundCap
                         fillColor: (root.mouthOpen + mouth.talk) > 0.25 ? Qt.rgba(root.ember.r, root.ember.g, root.ember.b, 0.25) : "transparent"
                         startX: 2; startY: 3 + (1 - root.mouthCurve) * 1.6 + root.smirk * 1.8
                         PathQuad { x: mouth.width - 2; y: 3 + (1 - root.mouthCurve) * 1.6 - root.smirk * 1.8; controlX: mouth.width / 2; controlY: 3 + root.mouthCurve * 5 + (root.mouthOpen + mouth.talk) * 6 }
@@ -764,29 +754,19 @@ Item {
                     }
                 }
             }
-
-            // the chest: a panel with the four tiles of the logo; they run round while it thinks or works
-            Rectangle { x: 10; y: 57; width: 38; height: 22; radius: 5; color: "#1b0f0b"; opacity: 0.5 }
-            Item {
-                x: 29 - 13; y: 61
-                Rectangle { x: 0; y: 0; width: 8; height: 14; radius: 2; color: "#fff1e2"; opacity: root.tileGlow(0) }
-                Rectangle { x: 10; y: 0; width: 7; height: 6.5; radius: 2; color: "#fff1e2"; opacity: root.tileGlow(1) }
-                Rectangle { x: 10; y: 7.5; width: 7; height: 6.5; radius: 2; color: "#fff1e2"; opacity: root.tileGlow(2) * 0.6 }
-                Rectangle { x: 19; y: 0; width: 7; height: 14; radius: 2; color: "#fff1e2"; opacity: root.tileGlow(3) * 0.5 }
-            }
         }
 
         // the right hand (the logo's solid small tile), in front of the body
         Item {
             id: rightHand
-            x: root.rx - 13; y: root.ry - 13; width: 26; height: 26
+            x: root.rx - 12; y: root.ry - 12; width: 24; height: 24
             rotation: root.rr
             scale: root.rs
-            Rectangle { anchors.fill: parent; radius: 5; color: Theme.accent; border.width: 1; border.color: Qt.darker(Theme.accent, 1.6) }
-            Rectangle { x: 3; y: 3; width: parent.width - 10; height: 3; radius: 1.5; color: "#ffffff"; opacity: 0.28 }
+            Rectangle { anchors.fill: parent; radius: width / 2; color: root.blobColor }
+            Rectangle { x: 5; y: 4; width: 8; height: 4; radius: 2; color: "#ffffff"; opacity: 0.3 }
             // the pointing finger (it lights at the tip)
-            Rectangle { x: parent.width - 4; y: parent.height / 2 - 3.5; width: 16 * root.rf; height: 7; radius: 3.5; color: Theme.accent; border.width: 1; border.color: Qt.darker(Theme.accent, 1.6); opacity: root.rf }
-            Rectangle { x: parent.width + 11 * root.rf; y: parent.height / 2 - 3; width: 6; height: 6; radius: 3; color: "#fff6e8"; opacity: 0.9 * root.rf }
+            Rectangle { x: parent.width - 4; y: parent.height / 2 - 3.5; width: 16 * root.rf; height: 7; radius: 3.5; color: root.blobColor; opacity: root.rf }
+            Rectangle { x: parent.width + 11 * root.rf; y: parent.height / 2 - 3; width: 6; height: 6; radius: 3; color: Qt.lighter(root.ember, 1.5); opacity: 0.9 * root.rf }
             // a cup
             Item { visible: root.prop === "cup"; x: 8; y: -12
                 Rectangle { width: 12; height: 13; radius: 2; color: "#e8e2da"; border.width: 1; border.color: "#9a928a" }
@@ -818,7 +798,7 @@ Item {
                 visible: life > 0
                 opacity: Math.min(1, life * 2.2)
                 rotation: spin
-                Rectangle { visible: q.kind === "flake"; x: -2; y: -1.5; width: 4; height: 3; radius: 1; color: Qt.darker(Theme.accent, 1.3) }
+                Rectangle { visible: q.kind === "flake"; x: -2; y: -1.5; width: 4; height: 3; radius: 1; color: Qt.darker(root.blobColor, 1.3) }
                 Rectangle { visible: q.kind === "spark"; x: -2.5; y: -2.5; width: 5; height: 5; rotation: 45; radius: 1; color: Theme.warn }
                 Text { visible: q.kind === "z"; anchors.centerIn: parent; text: "z"; color: Theme.muted; font { pixelSize: 12; bold: true } }
                 Text { visible: q.kind === "note"; anchors.centerIn: parent; text: "♪"; color: Theme.blue; font.pixelSize: 13 }

@@ -19,6 +19,7 @@ Singleton {
     property var focused: null      // {app_id, title} or null
     property var windows: []
     property var outputs: []
+    property var switcher: null     // the Alt+Tab switcher is open: {uids, index}
     // the config file has an error ({message, line, path}) or null; Super held alone (ambient HUD)
     property var configError: null
     property var whatsNew: null
@@ -76,6 +77,7 @@ Singleton {
                     root.focused = s.focused;
                     root.windows = s.windows;
                     root.outputs = s.outputs;
+                    root.switcher = s.switcher || null;
                     root.configError = s.config_error || null;
                     root.whatsNew = s.whats_new || null;
                     root.superHeld = !!s.super_held;

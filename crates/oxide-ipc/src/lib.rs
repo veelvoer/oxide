@@ -89,6 +89,13 @@ pub enum Response {
     Captured { combo: Option<(String, String)> },
 }
 
+/// The open Alt+Tab switcher.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Switcher {
+    pub uids: Vec<u64>,
+    pub index: usize,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct State {
@@ -108,6 +115,9 @@ pub struct State {
     /// The Super key is being held on its own (the shell shows its ambient HUD while it is).
     #[serde(default)]
     pub super_held: bool,
+    /// The Alt+Tab switcher is open: the windows in the order it lists them (uids) and the chosen one.
+    #[serde(default)]
+    pub switcher: Option<Switcher>,
     /// The performance profile in force: "eco", "normal" or "performance".
     #[serde(default)]
     pub profile: String,

@@ -86,11 +86,11 @@ Scope {
         const rp = stageToWorld(body.rx, body.ry), lp = stageToWorld(body.lx, body.ly);
         if (Math.hypot(x - rp[0], y - rp[1]) < 17 * u) return [3, 0, 0];
         if (Math.hypot(x - lp[0], y - lp[1]) < 17 * u) return [2, 0, 0];
-        const tip = stageToWorld(60 + body.bx, 14 - body.by);
-        if (Math.hypot(x - tip[0], y - tip[1]) < 15 * u) return [4, 0, -67 * u];
+        const tip = stageToWorld(72 + body.bx, 46 - body.by);
+        if (Math.hypot(x - tip[0], y - tip[1]) < 15 * u) return [4, 12 * u, -35 * u];
         const dx = x - tx, dy = y - ty;
         const lx = ca * dx + sa * dy, ly = -sa * dx + ca * dy;
-        if (Math.abs(lx) <= 31 * u && Math.abs(ly) <= 45 * u) return [1, lx, ly];
+        if (Math.abs(lx) <= 38 * u && Math.abs(ly) <= 41 * u) return [1, lx, ly];
         return [0, 0, 0];
     }
     function startGrab(h, x, y) {

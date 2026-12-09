@@ -45,8 +45,11 @@ ModClipboard ModClipboard.qml
 Clipboard Clipboard.qml
 NotificationCenter NotificationCenter.qml
 LockScreen LockScreen.qml
-ClockFlight ClockFlight.qml
 Segment Segment.qml
 Elastic Elastic.qml
 Arrive Arrive.qml
 PhysTest PhysTest.qml
+LockBackdrop LockBackdrop.qml
+LockItems LockItems.qml
+LockEditor LockEditor.qml
+Switcher Switcher.qml

@@ -15,7 +15,11 @@ Row {
             const c = lane.children[i];
             if (c.modelData === undefined || !c.visible || c.width < 2) continue;
             const p = c.mapToItem(null, 0, 0);
-            out.push({ id: c.modelData.id, x: Math.round(p.x), y: Math.round(p.y), w: Math.round(c.width), h: Math.round(c.height) });
+            const r = { id: c.modelData.id, x: Math.round(p.x), y: Math.round(p.y), w: Math.round(c.width), h: Math.round(c.height) };
+            // the clock tells where its time is (the lock screen's clock lands there)
+            const m = c.children[0] ? c.children[0].item : null;
+            if (m && m.timeCenter) { const t = m.timeCenter(); r.tx = Math.round(t.x); r.ty = Math.round(t.y); }
+            out.push(r);
         }
         return out;
     }
