@@ -127,6 +127,9 @@ pub struct General {
     pub cursor_size: u32,
     /// Fraction used for the default floating window size.
     pub float_size: f32,
+    /// A normal floating window manager instead of tiling: every window floats and they overlap, you move and resize them with the
+    /// mouse (Super+drag, or the edges), Alt+Tab switches windows like on Windows, and there is no scratchpad.
+    pub floating_mode: bool,
     /// Start XWayland for X11 applications.
     pub xwayland: bool,
     /// Super + mouse wheel switches workspaces.
@@ -335,6 +338,9 @@ pub struct Input {
     pub swipe_invert: bool,
     /// How far the fingers must travel (touchpad units) before the workspace changes.
     pub swipe_distance: f64,
+    /// Pressing and letting go of Alt on its own is not passed on to apps: Electron and Chromium apps show their hidden menu bar
+    /// (File, Edit, View ...) at that. Alt as part of a shortcut or a click works as always.
+    pub alt_tap_quiet: bool,
     pub tap_to_click: bool,
     pub disable_while_typing: bool,
     pub sensitivity: f64,
@@ -384,6 +390,10 @@ pub enum Action {
     /// Show or hide the special (scratchpad) workspace.
     ToggleSpecial,
     MoveToSpecial,
+    /// Alt+Tab: the next (1) or previous (-1) window, most recently used first; the choice sticks when Alt is let go.
+    CycleWindows(i32),
+    /// Tiling <-> a normal floating window manager.
+    ToggleWindowMode,
     FocusMonitor(Dir),
     MoveToMonitor(Dir),
     CycleLayout,
@@ -579,6 +589,7 @@ impl Default for General {
             cursor_theme: "default".into(),
             cursor_size: 24,
             float_size: 0.6,
+            floating_mode: false,
             xwayland: true,
             scroll_workspaces: true,
         }
@@ -674,6 +685,7 @@ impl Default for Input {
             swipe_fingers: 3,
             swipe_invert: false,
             swipe_distance: 60.0,
+            alt_tap_quiet: true,
             tap_to_click: true,
             disable_while_typing: true,
             sensitivity: 0.0,

@@ -47,6 +47,8 @@ const KINDS: &[Kind] = &[
     Kind { label: "Send window to scratchpad", group: "Workspaces", make: || Action::MoveToSpecial },
     Kind { label: "Show / hide a group of apps", group: "Workspaces", make: || Action::ToggleScratchpad(String::new()) },
     Kind { label: "Overview of all workspaces", group: "Workspaces", make: || Action::ToggleOverview },
+    Kind { label: "Next / previous window (Alt+Tab)", group: "Windows", make: || Action::CycleWindows(1) },
+    Kind { label: "Tiling or floating windows", group: "Windows", make: || Action::ToggleWindowMode },
     Kind { label: "Lock the screen", group: "Power", make: || Action::Lock },
     Kind { label: "Switch performance profile", group: "Power", make: || Action::SetProfile("performance".into()) },
     Kind { label: "Focus another screen", group: "Screens", make: || Action::FocusMonitor(Dir::Right) },
@@ -115,6 +117,8 @@ fn action_icon(a: &Action) -> &'static str {
         Action::MoveDir(_) => "arrow-expand-horizontal",
         Action::Workspace(_) | Action::MoveToWorkspace(_) | Action::WorkspaceRel(_) | Action::WorkspaceExisting(_) | Action::MoveToWorkspaceRel(_) => "view-grid-outline",
         Action::ToggleSpecial | Action::MoveToSpecial => "leaf",
+        Action::CycleWindows(_) => "application-outline",
+        Action::ToggleWindowMode => "view-grid-outline",
         Action::ToggleScratchpad(_) => "layers-triple-outline",
         Action::ToggleOverview => "view-grid-outline",
         Action::SetProfile(_) => "speedometer",
@@ -148,6 +152,8 @@ fn describe(a: &Action) -> String {
         Action::MoveToWorkspaceRel(d) => {
             if *d >= 0 { "Send window to next workspace".into() } else { "Send window to previous workspace".into() }
         }
+        Action::CycleWindows(d) => if *d >= 0 { "Next window".into() } else { "Previous window".into() },
+        Action::ToggleWindowMode => "Switch between tiling and floating windows".into(),
         Action::ToggleSpecial => "Show or hide the scratchpad".into(),
         Action::MoveToSpecial => "Send window to the scratchpad".into(),
         Action::ToggleScratchpad(n) if n.is_empty() => "Show or hide a group (not set)".into(),

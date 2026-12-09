@@ -382,6 +382,15 @@ impl SeatHandler for Oxide {
         &mut self.seat_state
     }
 
+    // the lights of the keyboard (Caps Lock, Num Lock, Scroll Lock) follow the state: libinput has to be told
+    fn led_state_changed(&mut self, _seat: &Seat<Self>, led_state: smithay::input::keyboard::LedState) {
+        if let Some(d) = self.drm.as_ref() {
+            for mut dev in d.devices.clone() {
+                dev.led_update(led_state.into());
+            }
+        }
+    }
+
     fn focus_changed(&mut self, seat: &Seat<Self>, focused: Option<&WlSurface>) {
         let dh = &self.display_handle;
         let client = focused.and_then(|s| dh.get_client(s.id()).ok());
@@ -472,9 +481,22 @@ impl XdgActivationHandler for Oxide {
     }
 
     fn request_activation(&mut self, _token: XdgActivationToken, data: XdgActivationTokenData, surface: WlSurface) {
-        // only honour tokens created recently, e.g. by a launcher that just ran the app
-        if data.timestamp.elapsed().as_secs() < 10 {
-            if let Some(w) = self.window_for_surface(&surface) {
+        // An app that wants attention must not take the focus from what you are doing (a messenger that got a message,
+        // on another workspace or next to your editor). Focus goes along when a window of an app you just started shows up
+        // (its token is fresh), or when you asked for it (the token comes from a click or key press you made, e.g. a
+        // click on a notification or the launcher).
+        let Some(w) = self.window_for_surface(&surface) else { return };
+        let Some(i) = self.win_idx(&w) else { return };
+        let fresh = data.timestamp.elapsed().as_secs() < 10;
+        let by_user = data.serial.is_some();
+        let just_opened = self.wins[i].opened.elapsed().as_secs() < 4;
+        if fresh && (by_user || just_opened) {
+            // an app on another workspace that you asked for: go there
+            let ws = self.wins[i].ws;
+            if self.shown_on(ws).is_none() && by_user {
+                self.switch_workspace(ws);
+            }
+            if self.shown_on(self.wins[i].ws).is_some() {
                 self.focus_window(Some(w));
             }
         }

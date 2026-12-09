@@ -52,6 +52,8 @@ render_elements! {
     Clipped = ClippedSurface,
     Rescaled = RelocateRenderElement<RescaleRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>>,
     RescaledClip = RelocateRenderElement<RescaleRenderElement<ClippedSurface>>,
+    Moved = RelocateRenderElement<Surf>,
+    MovedClip = RelocateRenderElement<ClippedSurface>,
     ClippedTex = ClippedTexture,
     Pixel = PixelShaderElement,
 }
@@ -287,19 +289,30 @@ impl Oxide {
         let slide = self.ws_anim.as_ref().filter(|a| a.mon == mi).map(|a| {
             let now: Duration = self.clock.now().into();
             let anims = &self.config.animations;
-            let (p, _) = progress(anims, &anims.workspaces, now.saturating_sub(a.start).as_secs_f64());
-            (a.old_ws, a.dir, p)
+            let (p, _) = progress(anims, &anims.workspaces, now.saturating_sub(a.start).as_secs_f64() / a.slow());
+            (a.dir, p, a.stops.clone())
         });
         let mut list = vec![];
-        if let Some((old_ws, dir, e)) = slide {
-            let off = (-(dir as f64) * width as f64 * e) as i32; // e may overshoot with springs
-            for (i, w) in self.wins.iter().enumerate() {
-                if w.ws == old_ws && !w.visible && w.cur.w > 0.0 {
-                    list.push((i, off));
+        // the workspaces scroll past like the pages of a strip: workspace k of the trip is at (k - position) screens from here
+        // (position runs from 0 to the number of steps; it may overshoot with springs)
+        let mut new_off = 0;
+        if let Some((dir, e, stops)) = &slide {
+            let steps = (stops.len().max(2) - 1) as f64;
+            let pos = e * steps;
+            for (k, ws) in stops.iter().enumerate().take(stops.len() - 1) {
+                let off = (*dir as f64 * (k as f64 - pos) * width as f64) as i32;
+                // far off the screen: not drawn
+                if off.abs() > width + 40 {
+                    continue;
+                }
+                for (i, w) in self.wins.iter().enumerate() {
+                    if w.ws == *ws && !w.visible && w.cur.w > 0.0 {
+                        list.push((i, off));
+                    }
                 }
             }
+            new_off = (*dir as f64 * (steps - pos) * width as f64) as i32;
         }
-        let new_off = slide.map_or(0, |(_, dir, e)| (dir as f64 * width as f64 * (1.0 - e)) as i32);
         if slide.is_none() {
             if let Some(i) = self.fullscreen_on(output) {
                 return vec![(i, 0)];
@@ -458,17 +471,28 @@ impl Oxide {
         let shift: Point<i32, Physical> = (inner_loc - t_inner_loc).to_physical_precise_round(scale);
         let (sx, sy) = (inner_size.w as f64 / t_inner_size.0, inner_size.h as f64 / t_inner_size.1);
         let transformed = shift.x != 0 || shift.y != 0 || (sx - 1.0).abs() > 1e-4 || (sy - 1.0).abs() > 1e-4;
+        // A window that grows (a neighbour closed): its content is at its final size already, so it is revealed (cropped to the
+        // growing frame, the text keeps its size) instead of being shrunk into the frame and zooming out from a corner.
+        let reveal = w.open.is_none() && transformed && sx <= 1.0 + 1e-4 && sy <= 1.0 + 1e-4 && (sx < 1.0 - 1e-4 || sy < 1.0 - 1e-4);
         let els: Vec<Surf> = window.render_elements(renderer, render_loc, scale, alpha);
         let root_id = crate::wm::surface_of(&window).map(|s| Id::from_wayland_resource(&s));
         let wg = window.geometry();
         let geo = (wg.loc.x as f32, wg.loc.y as f32, wg.size.w as f32, wg.size.h as f32);
         let inner_radius = (radius - b).max(0) as f32;
+        let geo_reveal = (wg.loc.x as f32, wg.loc.y as f32, inner_size.w.min(wg.size.w) as f32, inner_size.h.min(wg.size.h) as f32);
         for e in els {
             let clip = match (&self.shaders, root_id.as_ref()) {
                 (Some(sh), Some(rid)) if radius > 0 && e.id() == rid => Some(sh.clip.clone()),
                 _ => None,
             };
             let wrap = |e| RelocateRenderElement::from_element(RescaleRenderElement::from_element(e, origin, Scale::from((sx, sy))), shift, Relocate::Relative);
+            if reveal {
+                match clip {
+                    Some(p) => out.push(RelocateRenderElement::from_element(ClippedSurface::new(e, p, inner_radius, geo_reveal), shift, Relocate::Relative).into()),
+                    None => out.push(RelocateRenderElement::from_element(e, shift, Relocate::Relative).into()),
+                }
+                continue;
+            }
             match (clip, transformed) {
                 (Some(p), false) => out.push(ClippedSurface::new(e, p, inner_radius, geo).into()),
                 (Some(p), true) => out.push(wrap(ClippedSurface::new(e, p, inner_radius, geo)).into()),

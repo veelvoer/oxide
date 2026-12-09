@@ -9,6 +9,9 @@ Rectangle {
     implicitWidth: row.width + 18
     implicitHeight: 28
     radius: Theme.rControl
+    // while the big clock of the lock screen flies in, this one waits and then fades in
+    opacity: shell && shell.clockFlying ? 0 : 1
+    Behavior on opacity { NumberAnimation { duration: shell && shell.clockFlying ? 0 : 260 } }
     color: mouse.containsMouse || (shell && shell.calendarShown) ? Theme.raised : Theme.clear(Theme.raised)
     Behavior on color { ColorAnimation { duration: Theme.fast } }
 

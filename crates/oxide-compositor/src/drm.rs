@@ -148,6 +148,10 @@ pub fn run(config: Config) -> Result<(), Box<dyn std::error::Error>> {
                 d.devices.push(device.clone());
             }
             state.configure_input_device(device);
+            // a keyboard that is plugged in shows the lights as they are now
+            if let Some(kb) = state.seat.get_keyboard() {
+                device.led_update(kb.led_state().into());
+            }
         } else if let InputEvent::DeviceRemoved { device } = &event {
             if let Some(d) = state.drm.as_mut() {
                 d.devices.retain(|x| x != device);
