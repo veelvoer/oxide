@@ -207,6 +207,7 @@ impl Oxide {
             floating,
             fullscreen: false,
             float_geo: popup_geo,
+            restore_geo: None,
             fixed: fixed_size(&window),
             rect: Rectangle::default(),
             base: RectF::default(),
@@ -433,15 +434,21 @@ impl Oxide {
                 let fixed = self.wins[i].fixed;
                 // floating mode, like a desktop: an ordinary window opens as big as the screen allows (like a lone tiled window) and the
                 // windows lie over each other; dialogs and windows of a fixed size keep their own size, in the middle
-                let maxed = self.config.general.floating_mode && !self.wins[i].float_pref && fixed.is_none() && self.wins[i].float_geo.is_none();
+                let fl = &self.config.floating;
+                let maxed = self.config.general.floating_mode && fl.open != "centered" && !self.wins[i].float_pref && fixed.is_none() && self.wins[i].float_geo.is_none();
                 let geo = if maxed {
-                    let r = apply_gaps(&[area], area, g.gaps_in, g.gaps_out);
-                    from_rect(r[0])
+                    if fl.keep_gaps {
+                        let r = apply_gaps(&[area], area, g.gaps_in, g.gaps_out);
+                        from_rect(r[0])
+                    } else {
+                        from_rect(area)
+                    }
                 } else {
                     let geo = self.wins[i].float_geo.unwrap_or_else(|| {
+                        let frac = if self.config.general.floating_mode && !self.wins[i].float_pref { fl.open_size.clamp(0.3, 1.0) } else { g.float_size };
                         let (w, h) = match fixed {
                             Some((fw, fh)) => (fw + 2 * bs, fh + 2 * bs),
-                            None => ((area.w as f32 * g.float_size) as i32, (area.h as f32 * g.float_size) as i32),
+                            None => ((area.w as f32 * frac) as i32, (area.h as f32 * frac) as i32),
                         };
                         let x = (area.x + (area.w - w) / 2).clamp(area.x, (area.x + area.w - w).max(area.x));
                         let y = (area.y + (area.h - h) / 2).clamp(area.y, (area.y + area.h - h).max(area.y));
@@ -942,7 +949,15 @@ impl Oxide {
         let Some((list, idx)) = self.cycle.as_mut() else { return };
         let n = list.len() as i32;
         *idx = (*idx as i32 + d).rem_euclid(n) as usize;
+        let w = list[*idx].clone();
         self.dirty = true;
+        // no switcher picture: switch at once
+        if !self.config.floating.switcher {
+            let cyc = self.cycle.take();
+            self.focus_window(Some(w.clone()));
+            self.space.raise_element(&w, true);
+            self.cycle = cyc;
+        }
     }
 
     /// Alt was let go: the window chosen in the switcher comes forward.
@@ -953,6 +968,82 @@ impl Oxide {
             self.space.raise_element(&w, true);
         }
         self.dirty = true;
+    }
+
+    /// The usable part of an output (the bar's space left out), in layout coordinates.
+    pub fn work_area(&self, output: &smithay::output::Output) -> Option<Rectangle<i32, Logical>> {
+        let og = self.space.output_geometry(output)?;
+        let zone = smithay::desktop::layer_map_for_output(output).non_exclusive_zone();
+        Some(Rectangle::new(og.loc + zone.loc, zone.size))
+    }
+
+    /// Where a snapped window goes: a half, a quarter or the whole of `area`, with the gaps the tiling would leave.
+    pub fn snap_rect(&self, area: Rectangle<i32, Logical>, zone: &str) -> Option<Rectangle<i32, Logical>> {
+        let (go, gi) = if self.config.floating.keep_gaps { (self.config.general.gaps_out, self.config.general.gaps_in) } else { (0, 0) };
+        let (x0, y0, x1, y1) = (area.loc.x, area.loc.y, area.loc.x + area.size.w, area.loc.y + area.size.h);
+        let (cx, cy) = (x0 + area.size.w / 2, y0 + area.size.h / 2);
+        let (l, t, r, b) = match zone {
+            "left" => (x0, y0, cx, y1),
+            "right" => (cx, y0, x1, y1),
+            "max" => (x0, y0, x1, y1),
+            "tl" => (x0, y0, cx, cy),
+            "tr" => (cx, y0, x1, cy),
+            "bl" => (x0, cy, cx, y1),
+            "br" => (cx, cy, x1, y1),
+            _ => return None,
+        };
+        let inset = |edge: i32, screen: i32| if edge == screen { go } else { gi / 2 };
+        let (l2, t2, r2, b2) = (l + inset(l, x0), t + inset(t, y0), r - inset(r, x1), b - inset(b, y1));
+        Some(Rectangle::new((l2, t2).into(), ((r2 - l2).max(80), (b2 - t2).max(80)).into()))
+    }
+
+    /// Which snap zone the pointer is in at the edge of the screen (floating mode), if any.
+    pub fn snap_zone_at(&self, pos: Point<f64, Logical>) -> Option<Rectangle<i32, Logical>> {
+        let fl = &self.config.floating;
+        if !self.config.general.floating_mode || !fl.snap {
+            return None;
+        }
+        let output = self.space.outputs().find(|o| self.space.output_geometry(o).is_some_and(|g| g.to_f64().contains(pos)))?;
+        let area = self.work_area(output)?;
+        let og = self.space.output_geometry(output)?;
+        let d = fl.snap_distance.max(4) as f64;
+        // measured on the whole output: the bar's strip counts as the edge too
+        let (l, r) = (pos.x <= og.loc.x as f64 + d, pos.x >= (og.loc.x + og.size.w) as f64 - d);
+        let (t, b) = (pos.y <= og.loc.y as f64 + d, pos.y >= (og.loc.y + og.size.h) as f64 - d);
+        let zone = match (l, r, t, b) {
+            (true, _, true, _) => "tl",
+            (_, true, true, _) => "tr",
+            (true, _, _, true) => "bl",
+            (_, true, _, true) => "br",
+            (_, _, true, _) => "max",
+            (true, ..) => "left",
+            (_, true, ..) => "right",
+            _ => return None,
+        };
+        self.snap_rect(area, zone)
+    }
+
+    /// Snap the focused window (Super+arrows): "left", "right", "max", "tl", "tr", "bl", "br", or "restore" to put it back.
+    pub fn snap_window(&mut self, zone: &str) {
+        let Some(i) = self.focus.as_ref().and_then(|w| self.win_idx(w)) else { return };
+        if self.wins[i].fullscreen || !self.wins[i].floating {
+            return;
+        }
+        if zone == "restore" {
+            if let Some(r) = self.wins[i].restore_geo.take() {
+                self.wins[i].float_geo = Some(r);
+                self.arrange();
+            }
+            return;
+        }
+        let mi = self.shown_on(self.wins[i].ws).unwrap_or(self.focused_mon);
+        let Some(area) = self.monitors.get(mi).and_then(|m| self.work_area(&m.output)) else { return };
+        let Some(r) = self.snap_rect(area, zone) else { return };
+        if self.wins[i].restore_geo.is_none() {
+            self.wins[i].restore_geo = Some(self.wins[i].float_geo.unwrap_or(self.wins[i].rect));
+        }
+        self.wins[i].float_geo = Some(r);
+        self.arrange();
     }
 
     /// Floating mode was switched on or off: windows keep their places when it starts, and go back to what they were when it ends.
@@ -1294,6 +1385,7 @@ impl Oxide {
             }
             Action::ToggleSpecial => self.toggle_special(),
             Action::CycleWindows(d) => self.cycle_windows(*d),
+            Action::SnapWindow(z) => self.snap_window(z),
             Action::ToggleWindowMode => {
                 let mut c = self.user_config.clone();
                 c.general.floating_mode = !c.general.floating_mode;
@@ -1438,7 +1530,7 @@ impl Oxide {
             config_error: self.config_error.clone(),
             whats_new: self.whats_new.clone(),
             super_held: self.super_held,
-            switcher: self.cycle.as_ref().map(|(list, idx)| oxide_ipc::Switcher {
+            switcher: self.cycle.as_ref().filter(|_| self.config.floating.switcher).map(|(list, idx)| oxide_ipc::Switcher {
                 uids: list.iter().filter_map(|w| self.win_idx(w)).map(|i| self.wins[i].uid).collect(),
                 index: *idx,
             }),
