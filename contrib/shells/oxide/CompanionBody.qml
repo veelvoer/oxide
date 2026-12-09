@@ -130,12 +130,14 @@ Item {
     property real grabY: 0
     onGrabSideChanged: wake()
     // a hard knock (hitting the floor or a wall): a squash, flakes and a startled face
-    function bumped(k) { sqv -= 2 * k; fx("flake", Math.round(2 + 4 * k), 60 + bx, 100); if (k > 0.5) { fx("bang", 1, 60, 10); } }
+    function bumped(k) { if (!rigid) blobKick(0, 520 * k); sqv -= 2 * k; fx("flake", Math.round(2 + 4 * k), 60 + bx, 100); if (k > 0.5) { fx("bang", 1, 60, 10); } }
 
     // where the whole thing was last time (the character is dragged and walked around by the shell)
     property real lastSX: 0
     property real lastSY: 0
     property bool haveLast: false
+    property real lastExv: 0
+    property real lastEyv: 0
     readonly property real cx: 60
     readonly property real cy: 80
 
@@ -153,9 +155,12 @@ Item {
         let ex = 0, ey = 0;
         if (haveLast) { ex = (p.x - lastSX) / root.unit; ey = (p.y - lastSY) / root.unit; }
         lastSX = p.x; lastSY = p.y; haveLast = true;
+        const lastEx = lastExv, lastEy = lastEyv; lastExv = ex; lastEyv = ey;
         if (Math.abs(ex) + Math.abs(ey) > 0.01) {
             busy = true;
             tiltv += ex * 16;
+            // the slime lags behind a push of the whole window (not while Companion.qml feeds it the real motion)
+            if (!rigid) blobKick(-(ex - lastEx) / Math.max(dt, 0.004) * 0.35, -(ey - lastEy) / Math.max(dt, 0.004) * 0.35);
             antv += -ex * 8;
             lx -= ex * 0.5; ly -= ey * 0.5; rx -= ex * 0.5; ry -= ey * 0.5;
             lvx -= ex * 4; rvx -= ex * 4;
@@ -167,6 +172,7 @@ Item {
             if (by <= 0) {
                 if (bvy < -190) {
                     sqv -= Math.min(5, -bvy / 280);          // a short squash when it lands
+                    blobKick(0, -bvy * 0.7);
                     flakes(Math.min(4, Math.round(-bvy / 340)), 0.9);
                     bvy = -bvy * 0.12;
                     by = 0.001;
@@ -244,7 +250,7 @@ Item {
     }
     function hopNow() { jump(420); }
     function shake() { play("no"); }
-    function jump(v) { bvy = v; by = Math.max(by, 0.01); sqv += 3; wake(); }
+    function jump(v) { blobKick(0, v * 0.45); bvy = v; by = Math.max(by, 0.01); sqv += 3; wake(); }
     // one step of a walk: a small hop, the hands swing the other way each time
     property int stride: 0
     function stepOnce(speed) {
@@ -595,8 +601,141 @@ Item {
         }
     }
     onAliveChanged: if (alive) { haveLast = false; wake(); }
-    Component.onCompleted: restPose()
+    Component.onCompleted: { restPose(); blobInit(); }
     function hello() { play("wave"); }
+
+    // ------------------------------------------------------------------ the soft body (slime)
+    // The outline is a ring of points that are really simulated (stage units, the origin is the middle of the blob): each one is
+    // pulled back to its place in the resting shape by a spring and smoothed with its neighbours, and the ring keeps its volume
+    // (an inner pressure), so pushing it flat makes it bulge out to the sides, and a pull makes a stretch that the rest follows.
+    // The window's rigid motion (dragging, falling, bouncing, see Companion.qml) reaches the points as inertia: the body is
+    // stopped, the slime is not, so it splats; or it is dragged and the slime trails behind.
+    readonly property int nPts: 28
+    property real gAccX: 0             // the pull on a free point in the body's frame (gravity minus the body's own acceleration)
+    property real gAccY: 2300
+    property var planes: null          // walls and floor in the body's frame: [[nx, ny, d], ...] (points may not pass n.p = d); null: the floor
+    property bool rigid: false         // Companion.qml moves it (held, thrown, falling) and feeds gAcc and planes itself
+    property bool softGrab: false      // held by the mouse at (sgx, sgy) of the body, the mouse is at (smx, smy), pulling within sgSigma
+    property real sgx: 0
+    property real sgy: 0
+    property real smx: 0
+    property real smy: 0
+    property real sgSigma: 18
+    // tuning: stiffness of the shape, smoothing, damping, pressure, how much of the inertia the slime feels, how hard the grab pulls
+    property real kShape: 120
+    property real kSmooth: 90
+    property real cDamp: 6
+    property real kPress: 14000
+    property real gFeel: 0.2
+    property real kGrab: 190
+    property var sim: null
+    property string blobPathDyn: ""
+    property real faceX: 0
+    property real faceY: 0
+    property real faceSX: 1
+    property real faceSY: 1
+    property real topX: 37
+    property real topY: 0
+    property real topRot: 0
+    property bool softAwake: true
+    property real quiet: 0
+    readonly property real halfBox: 37
+
+    function blobInit() {
+        const n = nPts, a = { x: new Float64Array(n), y: new Float64Array(n), vx: new Float64Array(n), vy: new Float64Array(n), rx: new Float64Array(n), ry: new Float64Array(n), a0: 0 };
+        for (let i = 0; i < n; i++) {
+            const th = -Math.PI / 2 + i * 2 * Math.PI / n;
+            const r = 37.5 * (1 + 0.045 * Math.sin(3 * th + 0.6) + 0.03 * Math.sin(5 * th + 2.0));
+            a.rx[i] = r * Math.cos(th); a.ry[i] = r * Math.sin(th);
+            a.x[i] = a.rx[i]; a.y[i] = a.ry[i];
+        }
+        a.a0 = polyArea(a.rx, a.ry);
+        sim = a;
+        blobPaint();
+    }
+    function polyArea(xs, ys) {
+        let A = 0; const n = xs.length;
+        for (let i = 0; i < n; i++) { const j = (i + 1) % n; A += xs[i] * ys[j] - xs[j] * ys[i]; }
+        return Math.abs(A) / 2;
+    }
+    // a push on the whole slime (a landing, a jump, a shove): (dvx, dvy) is how fast it moves against the body, px/s
+    function blobKick(dvx, dvy) {
+        if (!sim) return;
+        for (let i = 0; i < nPts; i++) { sim.vx[i] += dvx; sim.vy[i] += dvy; }
+        wakeSoft();
+    }
+    function wakeSoft() { quiet = 0; softAwake = true; }
+
+    function blobStep(dt) {
+        const s = sim; if (!s) return;
+        dt = Math.min(dt, 0.033);
+        const n = nPts, sub = dt > 0.02 ? 4 : 3, h = dt / sub;
+        const pl = planes || [[0, 1, halfBox + by]];
+        let maxV = 0;
+        // where on the outline it is held: the grab point pushed out to the rim (held in the middle: it pulls all of it)
+        const gl = Math.hypot(sgx, sgy), gUniform = gl < 12, gpx = gUniform ? 0 : sgx * 35.5 / gl, gpy = gUniform ? 0 : sgy * 35.5 / gl;
+        for (let k = 0; k < sub; k++) {
+            const A = Math.max(1, polyArea(s.x, s.y));
+            const press = Math.max(-1.2, Math.min(2.5, s.a0 / A - 1)) * kPress;
+            for (let i = 0; i < n; i++) {
+                const ip = (i + n - 1) % n, inx = (i + 1) % n;
+                let fx = kShape * (s.rx[i] - s.x[i]) + kSmooth * (s.x[ip] + s.x[inx] - 2 * s.x[i]) - cDamp * s.vx[i] + gAccX * gFeel;
+                let fy = kShape * (s.ry[i] - s.y[i]) + kSmooth * (s.y[ip] + s.y[inx] - 2 * s.y[i]) - cDamp * s.vy[i] + gAccY * gFeel;
+                const tx = s.x[inx] - s.x[ip], ty = s.y[inx] - s.y[ip], tl = Math.hypot(tx, ty) || 1;
+                fx += (ty / tl) * press; fy += (-tx / tl) * press;
+                if (softGrab) {
+                    // the points near where it is held follow the mouse: held at the side, that side stretches out; held in the middle, all of it
+                    const dx = s.rx[i] - gpx, dy = s.ry[i] - gpy;
+                    const w = gUniform ? 0.4 : Math.exp(-(dx * dx + dy * dy) / (2 * sgSigma * sgSigma));
+                    fx += w * kGrab * (s.rx[i] + (smx - sgx) * 1.5 - s.x[i]) - w * 7 * s.vx[i];
+                    fy += w * kGrab * (s.ry[i] + (smy - sgy) * 1.5 - s.y[i]) - w * 7 * s.vy[i];
+                }
+                s.vx[i] += fx * h; s.vy[i] += fy * h;
+            }
+            for (let i = 0; i < n; i++) { s.x[i] += s.vx[i] * h; s.y[i] += s.vy[i] * h; }
+            // walls and floor: a point cannot go through, it stays on it (slime sticks) and the rest bulges
+            for (const q of pl) {
+                for (let i = 0; i < n; i++) {
+                    const pen = q[0] * s.x[i] + q[1] * s.y[i] - q[2];
+                    if (pen > 0) {
+                        s.x[i] -= q[0] * pen; s.y[i] -= q[1] * pen;
+                        const vn = s.vx[i] * q[0] + s.vy[i] * q[1];
+                        if (vn > 0) { s.vx[i] -= vn * q[0]; s.vy[i] -= vn * q[1]; }
+                        s.vx[i] *= 0.9; s.vy[i] *= 0.9;
+                    }
+                }
+            }
+        }
+        for (let i = 0; i < n; i++) maxV = Math.max(maxV, Math.abs(s.vx[i]) + Math.abs(s.vy[i]));
+        blobPaint();
+        if (softGrab || rigid || maxV > 3) quiet = 0; else { quiet += dt; if (quiet > 0.4) softAwake = false; }
+    }
+
+    // the outline as a smooth closed curve through the points (Catmull-Rom as Beziers), the face and the antenna ride on it
+    function blobPaint() {
+        const s = sim, n = nPts, o = halfBox;
+        let d = "M " + (s.x[0] + o).toFixed(2) + " " + (s.y[0] + o).toFixed(2);
+        let sx = 0, sy = 0, minx = 1e9, maxx = -1e9, miny = 1e9, maxy = -1e9;
+        for (let i = 0; i < n; i++) {
+            const p0 = (i + n - 1) % n, p1 = i, p2 = (i + 1) % n, p3 = (i + 2) % n;
+            const c1x = s.x[p1] + (s.x[p2] - s.x[p0]) / 6, c1y = s.y[p1] + (s.y[p2] - s.y[p0]) / 6;
+            const c2x = s.x[p2] - (s.x[p3] - s.x[p1]) / 6, c2y = s.y[p2] - (s.y[p3] - s.y[p1]) / 6;
+            d += " C " + (c1x + o).toFixed(2) + " " + (c1y + o).toFixed(2) + " " + (c2x + o).toFixed(2) + " " + (c2y + o).toFixed(2) + " " + (s.x[p2] + o).toFixed(2) + " " + (s.y[p2] + o).toFixed(2);
+            sx += s.x[i]; sy += s.y[i];
+            if (s.x[i] < minx) minx = s.x[i]; if (s.x[i] > maxx) maxx = s.x[i];
+            if (s.y[i] < miny) miny = s.y[i]; if (s.y[i] > maxy) maxy = s.y[i];
+        }
+        blobPathDyn = d + " Z";
+        // the face sits where the middle of the slime is, and is squeezed and stretched with it
+        faceX = sx / n * 0.9; faceY = sy / n * 0.9;
+        faceSX = Math.max(0.55, Math.min(1.5, (maxx - minx) / 71)); faceSY = Math.max(0.55, Math.min(1.5, (maxy - miny) / 71));
+        topX = s.x[0] + o; topY = s.y[0] + o;
+        topRot = Math.atan2(s.y[1] - s.y[n - 1], s.x[1] - s.x[n - 1]) * 180 / Math.PI;
+    }
+    FrameAnimation {
+        running: root.alive && (root.softAwake || root.softGrab || root.rigid)
+        onTriggered: root.blobStep(frameTime)
+    }
 
     // ------------------------------------------------------------------ drawing
     readonly property color visorColor: "#131712"
@@ -610,6 +749,7 @@ Item {
 
         // the floor shadow (smaller and fainter the higher it hops)
         Rectangle {
+            visible: !root.rigid
             x: 60 + root.bx - width / 2; y: 123
             width: 52 * Math.max(0.35, 1 - root.by / 160); height: 8 * Math.max(0.35, 1 - root.by / 160); radius: height / 2
             color: "#000000"; opacity: 0.25 * Math.max(0.2, 1 - root.by / 140)
@@ -644,8 +784,8 @@ Item {
             // the antenna: a curl of a stalk with a light on the end (it lags and overshoots, see `ant`)
             Item {
                 id: antenna
-                x: 35.2; y: 1; width: 0; height: 0
-                rotation: root.ant
+                x: root.topX; y: root.topY + 1; width: 0; height: 0
+                rotation: root.ant + root.topRot
                 Shape {
                     preferredRendererType: Shape.CurveRenderer
                     ShapePath {
@@ -661,24 +801,20 @@ Item {
                 }
             }
 
-            // the blob (the outline is the SVG of the design, scaled to the body)
-            Item {
-                x: -16; y: -14.4; width: 128; height: 128
-                scale: 0.8
-                transformOrigin: Item.TopLeft
-                Shape {
-                    anchors.fill: parent
-                    preferredRendererType: Shape.CurveRenderer
-                    ShapePath { fillColor: root.blobColor; strokeWidth: -1; PathSvg { path: root.blobPath } }
-                    ShapePath { fillColor: Qt.rgba(root.tint.r, root.tint.g, root.tint.b, root.tintAmount); strokeWidth: -1; PathSvg { path: root.blobPath } }
-                }
+            // the blob: the simulated outline
+            Shape {
+                anchors.fill: parent
+                preferredRendererType: Shape.CurveRenderer
+                ShapePath { fillColor: root.blobColor; strokeWidth: -1; PathSvg { path: root.blobPathDyn } }
+                ShapePath { fillColor: Qt.rgba(root.tint.r, root.tint.g, root.tint.b, root.tintAmount); strokeWidth: -1; PathSvg { path: root.blobPathDyn } }
             }
 
             // ---- the face: a dark screen with light eyes (one tall, one round) and a small smile
             Rectangle {
                 id: visor
-                x: 11.2; y: 19.2; width: 48; height: 35.2; radius: 17.6
+                x: 13 + root.faceX; y: 19.4 + root.faceY; width: 48; height: 35.2; radius: 17.6
                 color: root.visorColor
+                transform: Scale { origin.x: 24; origin.y: 17.6; xScale: root.faceSX; yScale: root.faceSY }
 
                 Repeater {
                     model: 2
