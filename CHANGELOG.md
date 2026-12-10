@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.31.0
+
+* Settings > Assistant > Avatars is a gallery now: a picture of every avatar (and of the original robot, and the photo ones cut to their shape), click one to put it on, and for the chosen one Rename and Delete (a second click to confirm). The page keeps up with what the assistant does.
+* Avatars from a photo: give a photo (the path of a jpg, png or webp file in Settings, or drop the picture on the Settings window, or ask the assistant: its `avatar` tool has `photo`, `rename` and `delete` now) and it becomes the mascot, cut to a circle, rounded square or square. It is animated: it breathes, sways and bobs, hops and squashes like the robot, and with the Alive animation it blinks (skin from just above the eyes closes them, also when it falls asleep) and its mouth stretches while it talks. Where the eyes and mouth are on the photo can be adjusted with sliders (Adjust eyes and mouth).
+
 ## 0.30.0
 
 * Avatars have animations of their own: next to the main picture the assistant draws moving `parts` (the same 128 x 128 canvas, only that piece), each with a `role` that ties it to the mascot's own animation (armL / armR swing, wave, point and clap with the gestures; eyes look around, blink and widen; mouth opens while it talks; head leans and lags; tail, ear and antenna swing with the movement) and/or a `loop` that moves it by itself (a tail that wags, an ear that flicks), with a pivot to turn about. The tool tells the assistant to give every avatar parts that fit what it is.

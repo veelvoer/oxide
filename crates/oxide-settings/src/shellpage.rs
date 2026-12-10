@@ -570,19 +570,11 @@ fn companion_card(ui: &mut Ui) {
         let mut sleep = v["sleepMinutes"].as_f64().unwrap_or(8.0).to_string().replace(".0", "");
         choice_row(ui, "Falls asleep after", "It wakes when you touch it or speak to it.", false, &mut sleep, &[("2".to_string(), "2 min"), ("8".to_string(), "8 min"), ("30".to_string(), "30 min"), ("0".to_string(), "never")]);
         v["sleepMinutes"] = serde_json::json!(sleep.parse::<f64>().unwrap_or(8.0));
-        // the avatars the assistant has drawn for itself (ask it: "draw yourself a new look")
-        let mut names: Vec<String> = std::fs::read_dir(companion_path().with_file_name("avatars")).map(|rd| rd.flatten().filter_map(|e| e.file_name().to_string_lossy().strip_suffix(".json").map(str::to_string)).collect()).unwrap_or_default();
-        names.sort();
-        let mut options = vec![(String::new(), "Original robot".to_string())];
-        options.extend(names.iter().map(|n| (n.clone(), n.clone())));
-        let opts: Vec<(String, &str)> = options.iter().map(|(k, n)| (k.clone(), n.as_str())).collect();
-        let mut avatar = v["avatar"].as_str().unwrap_or("").to_string();
-        choice_row(ui, "Look", "Ask the assistant to draw itself an avatar (it makes them with its own drawing tool); they appear here and replace the robot.", false, &mut avatar, &opts);
-        v["avatar"] = serde_json::json!(avatar);
         let mut size = format!("{}", v["size"].as_f64().unwrap_or(1.0)).replace(".0", "");
         choice_row(ui, "Size", "", true, &mut size, &[("0.8".to_string(), "Small"), ("1".to_string(), "Normal"), ("1.3".to_string(), "Large")]);
         v["size"] = serde_json::json!(size.parse::<f64>().unwrap_or(1.0));
     });
+    avatars_card(ui, &mut v);
     // what voice needs, asked once when the page opens
     let vc: serde_json::Value = ui.data(|d| d.get_temp(id.with("voice"))).unwrap_or_else(|| {
         let out = std::process::Command::new("oxide-ai").arg("--voice-check").output().ok().and_then(|o| serde_json::from_slice(&o.stdout).ok()).unwrap_or_else(|| serde_json::json!({"error": "oxide-ai is not installed"}));
@@ -662,4 +654,222 @@ fn memory_card(ui: &mut Ui) {
         });
     });
     ui.data_mut(|d| d.insert_temp(confirm_id, confirm));
+}
+
+
+// ------------------------------------------------------------------ the avatars of the mascot
+
+#[derive(Clone, Default)]
+struct AvatarUi {
+    renaming: bool,
+    rename: String,
+    confirm_delete: bool,
+    photo: String,
+    shape: String,
+    anim: String,
+    adjust: bool,
+    msg: String,
+}
+
+/// A picture is shown cut square from its middle (like the shell does it): the uv rectangle that does that.
+fn crop_uv(path: &std::path::Path) -> egui::Rect {
+    thread_local! {
+        static DIMS: std::cell::RefCell<std::collections::HashMap<std::path::PathBuf, (u32, u32)>> = Default::default();
+    }
+    let (w, h) = DIMS.with(|d| *d.borrow_mut().entry(path.to_path_buf()).or_insert_with(|| image::image_dimensions(path).unwrap_or((1, 1))));
+    let (w, h) = (w.max(1) as f32, h.max(1) as f32);
+    if w > h {
+        let m = (1.0 - h / w) / 2.0;
+        egui::Rect::from_min_max(egui::pos2(m, 0.0), egui::pos2(1.0 - m, 1.0))
+    } else {
+        let m = (1.0 - w / h) / 2.0;
+        egui::Rect::from_min_max(egui::pos2(0.0, m), egui::pos2(1.0, 1.0 - m))
+    }
+}
+
+/// Paint an avatar (a still of it: the photo cut to its shape, or the drawing with its parts) into `rect`.
+fn paint_avatar(ui: &mut Ui, rect: egui::Rect, m: Option<&serde_json::Value>) {
+    use oxide_config::avatars;
+    let Some(m) = m else {
+        // the original robot
+        crate::icons::paint(ui, "robot-outline", rect.shrink(rect.width() * 0.18), ACCENT());
+        return;
+    };
+    let uri = |f: &str| format!("file://{}", avatars::dir().join(f).display());
+    if m["kind"] == "photo" {
+        let Some(f) = m["photo"].as_str() else { return };
+        let r = match m["shape"].as_str() {
+            Some("square") => radius(4),
+            Some("rounded") => egui::CornerRadius::same((rect.width() * 0.18) as u8),
+            _ => egui::CornerRadius::same((rect.width() / 2.0) as u8),
+        };
+        egui::Image::new(uri(f)).uv(crop_uv(&avatars::dir().join(f))).fit_to_exact_size(rect.size()).corner_radius(r).paint_at(ui, rect);
+        return;
+    }
+    let mut layer = |f: &str| {
+        egui::Image::new(uri(f)).fit_to_exact_size(rect.size()).paint_at(ui, rect);
+    };
+    let parts = m["parts"].as_array().cloned().unwrap_or_default();
+    for p in parts.iter().filter(|p| p["behind"].as_bool() == Some(true)) {
+        if let Some(f) = p["file"].as_str() {
+            layer(f);
+        }
+    }
+    if let Some(f) = m["files"]["default"].as_str() {
+        layer(f);
+    }
+    for p in parts.iter().filter(|p| p["behind"].as_bool() != Some(true)) {
+        if let Some(f) = p["file"].as_str() {
+            layer(f);
+        }
+    }
+}
+
+/// The gallery: a picture of every avatar (and of the original robot) to choose from, rename or delete, and a way to make one
+/// from a photo (a path, or drop a picture on this window).
+fn avatars_card(ui: &mut Ui, v: &mut serde_json::Value) {
+    use oxide_config::avatars;
+    let st_id = egui::Id::new("avatar-ui");
+    let mut st: AvatarUi = ui.data(|d| d.get_temp(st_id)).unwrap_or_else(|| AvatarUi { shape: "circle".into(), anim: "alive".into(), ..Default::default() });
+    let names = avatars::names();
+    let mut cur = v["avatar"].as_str().unwrap_or("").to_string();
+    if !cur.is_empty() && !names.contains(&cur) {
+        cur.clear();
+    }
+    // a picture dropped on the window becomes an avatar
+    let dropped = ui.ctx().input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).find(|p| !p.as_os_str().is_empty()));
+    if let Some(p) = dropped {
+        st.photo = p.display().to_string();
+        let name = p.file_stem().and_then(|s| s.to_str()).unwrap_or("photo").to_string();
+        match avatars::from_photo(&name, &st.photo, &st.shape, &st.anim, None, None) {
+            Ok(n) => {
+                cur = n.clone();
+                st.msg = format!("Made \"{n}\" from the photo.");
+            }
+            Err(e) => st.msg = e,
+        }
+    }
+    card(ui, "Avatars", |ui| {
+        ui.add_space(4.0);
+        crate::pages::note(ui, "Ask the assistant to draw itself a new look, or make one from your own photo below. Every avatar moves: it breathes, hops, blinks and reacts like the robot does.");
+        ui.add_space(6.0);
+        let cols = 4usize;
+        let gap = 10.0;
+        let w = ((ui.available_width() - 28.0 - gap * (cols as f32 - 1.0)) / cols as f32).floor().max(80.0);
+        let h = w + 30.0;
+        let entries: Vec<(String, String)> = std::iter::once((String::new(), "Original robot".to_string())).chain(names.iter().map(|n| (n.clone(), n.clone()))).collect();
+        ui.horizontal(|ui| {
+            ui.add_space(14.0);
+            ui.vertical(|ui| {
+                for row in entries.chunks(cols) {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = gap;
+                        for (key, label) in row {
+                            let (rect, resp) = ui.allocate_exact_size(vec2(w, h), Sense::click());
+                            if resp.clicked() {
+                                cur = key.clone();
+                                st.renaming = false;
+                                st.confirm_delete = false;
+                            }
+                            let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+                            let selected = *key == cur;
+                            let sel = tween(ui.ctx(), resp.id.with("sel"), selected as u8 as f32, 0.16);
+                            let hov = tween(ui.ctx(), resp.id.with("hov"), resp.hovered() as u8 as f32, 0.12);
+                            let r = if expressive() { egui::CornerRadius::same(18) } else { radius(8) };
+                            let p = ui.painter();
+                            p.rect_filled(rect, r, lerp_color(lerp_color(CARD(), CARD_HOVER(), hov), lerp_color(CARD(), ACCENT(), 0.10), sel));
+                            p.rect_stroke(rect, r, Stroke::new(1.0 + sel, lerp_color(BORDER(), ACCENT(), sel)), egui::StrokeKind::Inside);
+                            let pic = egui::Rect::from_min_size(rect.min + vec2(8.0, 8.0), vec2(w - 16.0, w - 16.0));
+                            ui.painter().rect_filled(pic, radius(8), DEEP());
+                            let m = if key.is_empty() { None } else { avatars::read(key) };
+                            paint_avatar(ui, pic.shrink(4.0), m.as_ref());
+                            ui.painter().text(egui::pos2(rect.center().x, rect.bottom() - 14.0), egui::Align2::CENTER_CENTER, label, egui::FontId::proportional(12.5), if selected { TEXT() } else { MUTED() });
+                        }
+                    });
+                    ui.add_space(gap);
+                }
+            });
+        });
+        // what can be done with the chosen one
+        if !cur.is_empty() {
+            let m = avatars::read(&cur);
+            let photo = m.as_ref().is_some_and(|m| m["kind"] == "photo");
+            row(ui, &format!("{cur}"), if photo { "Made from a photo." } else { "Drawn by the assistant." }, !photo, |ui| {
+                if st.renaming {
+                    ui.add(egui::TextEdit::singleline(&mut st.rename).desired_width(130.0));
+                    if primary_button(ui, "Rename").clicked() {
+                        match avatars::rename(&cur, &st.rename) {
+                            Ok(n) => {
+                                cur = n;
+                                st.renaming = false;
+                                st.msg.clear();
+                            }
+                            Err(e) => st.msg = e,
+                        }
+                    }
+                    if ghost_button(ui, "Cancel").clicked() {
+                        st.renaming = false;
+                    }
+                } else if st.confirm_delete {
+                    if primary_button(ui, "Really delete").clicked() {
+                        let _ = avatars::delete(&cur);
+                        cur.clear();
+                        st.confirm_delete = false;
+                    } else if ghost_button(ui, "Keep it").clicked() {
+                        st.confirm_delete = false;
+                    }
+                } else {
+                    if ghost_button(ui, "Delete").clicked() {
+                        st.confirm_delete = true;
+                    }
+                    if ghost_button(ui, "Rename").clicked() {
+                        st.renaming = true;
+                        st.rename = cur.clone();
+                    }
+                }
+            });
+            // a photo: its shape and animation, and where its eyes and mouth are
+            if let (true, Some(mut m)) = (photo, m) {
+                let before = m.clone();
+                let mut shape = m["shape"].as_str().unwrap_or("circle").to_string();
+                choice_row(ui, "Shape", "", false, &mut shape, &[("circle".to_string(), "Circle"), ("rounded".to_string(), "Rounded"), ("square".to_string(), "Square")]);
+                m["shape"] = serde_json::json!(shape);
+                let mut anim = m["anim"].as_str().unwrap_or("alive").to_string();
+                choice_row(ui, "Animation", "Gentle: breathing and swaying. Alive: also blinking and a mouth that moves while it talks.", false, &mut anim, &[("none".to_string(), "None"), ("gentle".to_string(), "Gentle"), ("alive".to_string(), "Alive")]);
+                m["anim"] = serde_json::json!(anim);
+                toggle_row(ui, "Adjust eyes and mouth", "Where the blinking and the talking happen on the photo.", !st.adjust, &mut st.adjust);
+                if st.adjust {
+                    for (key, title) in [("eyes", "Eyes"), ("mouth", "Mouth")] {
+                        let mut r: [f32; 4] = [0, 1, 2, 3].map(|i| m[key][i].as_f64().unwrap_or(0.2) as f32);
+                        slider_row(ui, &format!("{title}: left"), "", false, &mut r[0], 0.0..=0.9, "");
+                        slider_row(ui, &format!("{title}: top"), "", false, &mut r[1], 0.0..=0.9, "");
+                        slider_row(ui, &format!("{title}: width"), "", false, &mut r[2], 0.05..=1.0, "");
+                        slider_row(ui, &format!("{title}: height"), "", key == "mouth", &mut r[3], 0.03..=0.5, "");
+                        m[key] = serde_json::json!(r.map(|x| (x * 1000.0).round() / 1000.0));
+                    }
+                }
+                if m != before {
+                    let _ = avatars::write(&cur, &m);
+                }
+            }
+        }
+        // a photo of yours
+        ui.add_space(6.0);
+        text_row(ui, "Make one from a photo", "The path of a jpg, png or webp file; or drop the picture on this window.", false, &mut st.photo, "~/Pictures/me.jpg");
+        choice_row(ui, "Shape", "", false, &mut st.shape, &[("circle".to_string(), "Circle"), ("rounded".to_string(), "Rounded"), ("square".to_string(), "Square")]);
+        row(ui, "", &st.msg.clone(), true, |ui| {
+            if primary_button(ui, "Make the avatar").clicked() {
+                let name = std::path::Path::new(&st.photo).file_stem().and_then(|s| s.to_str()).unwrap_or("photo").to_string();
+                match avatars::from_photo(&name, &st.photo, &st.shape, "alive", None, None) {
+                    Ok(n) => {
+                        cur = n.clone();
+                        st.msg = format!("Made \"{n}\" from the photo and put it on.");
+                    }
+                    Err(e) => st.msg = e,
+                }
+            }
+        });
+    });
+    v["avatar"] = serde_json::json!(cur);
+    ui.data_mut(|d| d.insert_temp(st_id, st));
 }

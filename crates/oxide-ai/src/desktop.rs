@@ -252,11 +252,7 @@ fn clean_name(n: &str) -> Option<String> {
 
 /// Make `name` the avatar in use ("" = the original look): the shell reads it from companion.json at once.
 pub fn set_avatar(name: &str) -> Result<(), String> {
-    let path = config_dir().join("companion.json");
-    let mut cur: Value = std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_else(|| json!({}));
-    cur["avatar"] = json!(name);
-    std::fs::create_dir_all(config_dir()).map_err(|e| e.to_string())?;
-    std::fs::write(&path, serde_json::to_string_pretty(&cur).unwrap_or_default()).map_err(|e| e.to_string())
+    oxide_config::avatars::set_current(name)
 }
 
 /// `avatar`: faces and bodies the mascot draws for itself (SVG) to replace its normal look.
@@ -293,23 +289,28 @@ pub fn avatar(input: &Value) -> ToolOutput {
                 Err(e) => err(e),
             }
         }
-        Some("delete") => {
-            let Some(name) = input["name"].as_str().and_then(clean_name) else { return err("name: which avatar") };
-            let manifest = dir.join(format!("{name}.json"));
-            let files: Vec<String> = std::fs::read_to_string(&manifest)
-                .ok()
-                .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-                .and_then(|v| v["files"].as_object().map(|o| o.values().filter_map(|f| f.as_str().map(str::to_string)).collect()))
-                .unwrap_or_default();
-            for f in files {
-                let _ = std::fs::remove_file(dir.join(f));
+        Some("delete") => match oxide_config::avatars::delete(input["name"].as_str().unwrap_or("")) {
+            Ok(()) => ok("deleted"),
+            Err(e) => err(e),
+        },
+        Some("rename") => match oxide_config::avatars::rename(input["name"].as_str().unwrap_or(""), input["new_name"].as_str().unwrap_or("")) {
+            Ok(n) => ok(format!("now called {n}")),
+            Err(e) => err(e),
+        },
+        // an avatar from a photo of the user's: it breathes, sways, blinks and moves its mouth when it talks
+        Some("photo") => {
+            let region = |k: &str| input[k].as_array().filter(|a| a.len() == 4).map(|a| [a[0].as_f64().unwrap_or(0.0), a[1].as_f64().unwrap_or(0.0), a[2].as_f64().unwrap_or(0.1), a[3].as_f64().unwrap_or(0.1)].map(|v| v.clamp(0.0, 1.0)));
+            match oxide_config::avatars::from_photo(input["name"].as_str().unwrap_or(""), input["path"].as_str().unwrap_or(""), input["shape"].as_str().unwrap_or("circle"), input["anim"].as_str().unwrap_or("alive"), region("eyes"), region("mouth")) {
+                Ok(n) => {
+                    if input["use"].as_bool() != Some(false) {
+                        if let Err(e) = oxide_config::avatars::set_current(&n) {
+                            return err(e);
+                        }
+                    }
+                    ok(format!("{n} is made from the photo and worn now. Look at it with a screenshot: if the blinking or the mouth are in the wrong place, make it again from the same photo with `eyes` and `mouth` as [x, y, w, h] fractions of the picture."))
+                }
+                Err(e) => err(e),
             }
-            let _ = std::fs::remove_file(&manifest);
-            let wearing = std::fs::read_to_string(config_dir().join("companion.json")).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).and_then(|v| v["avatar"].as_str().map(str::to_string));
-            if wearing.as_deref() == Some(name.as_str()) {
-                let _ = set_avatar("");
-            }
-            ok(format!("{name} deleted"))
         }
         Some("create") => {
             let Some(name) = input["name"].as_str().and_then(clean_name) else { return err("name: letters, digits, - and _ (32 at most)") };
@@ -415,7 +416,7 @@ pub fn avatar(input: &Value) -> ToolOutput {
             }
             ok(format!("{name} is made (not worn: use it with op=use)"))
         }
-        _ => err("op must be create, use, list or delete"),
+        _ => err("op must be create, use, list, rename, delete or photo"),
     }
 }
 
