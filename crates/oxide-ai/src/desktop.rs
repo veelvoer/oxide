@@ -213,6 +213,181 @@ pub fn companion(input: &Value) -> ToolOutput {
     ok("done")
 }
 
+/// What an avatar's SVG may contain: shapes and gradients, nothing that runs or reaches outside the file.
+fn check_svg(svg: &str) -> Result<(), String> {
+    if svg.len() > 150_000 {
+        return Err("the svg is too big (150 KB at most): simplify it".into());
+    }
+    let low = svg.to_lowercase();
+    if !low.contains("<svg") {
+        return Err("that is not an svg (it must contain an <svg> element)".into());
+    }
+    for bad in ["<script", "<foreignobject", "<!entity", "<!doctype", "javascript:", "onload=", "onclick=", "onerror=", "<iframe", "<audio", "<video"] {
+        if low.contains(bad) {
+            return Err(format!("the svg may not contain {bad}"));
+        }
+    }
+    // an image or a use may only point inside the file (#id) or carry its data
+    for key in ["href=\"", "href='"] {
+        let mut rest = low.as_str();
+        while let Some(i) = rest.find(key) {
+            rest = &rest[i + key.len()..];
+            if !(rest.starts_with('#') || rest.starts_with("data:")) {
+                return Err("the svg may not link to anything outside itself (href must be #id or data:)".into());
+            }
+        }
+    }
+    Ok(())
+}
+
+fn avatars_dir() -> PathBuf {
+    config_dir().join("avatars")
+}
+
+fn clean_name(n: &str) -> Option<String> {
+    let n: String = n.trim().to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' }).collect();
+    let n = n.trim_matches('-').to_string();
+    (!n.is_empty() && n.len() <= 32).then_some(n)
+}
+
+/// Make `name` the avatar in use ("" = the original look): the shell reads it from companion.json at once.
+pub fn set_avatar(name: &str) -> Result<(), String> {
+    let path = config_dir().join("companion.json");
+    let mut cur: Value = std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_else(|| json!({}));
+    cur["avatar"] = json!(name);
+    std::fs::create_dir_all(config_dir()).map_err(|e| e.to_string())?;
+    std::fs::write(&path, serde_json::to_string_pretty(&cur).unwrap_or_default()).map_err(|e| e.to_string())
+}
+
+/// `avatar`: faces and bodies the mascot draws for itself (SVG) to replace its normal look.
+pub fn avatar(input: &Value) -> ToolOutput {
+    let dir = avatars_dir();
+    match input["op"].as_str() {
+        Some("list") => {
+            let mut names = vec![];
+            if let Ok(rd) = std::fs::read_dir(&dir) {
+                for e in rd.flatten() {
+                    if let Some(n) = e.file_name().to_string_lossy().strip_suffix(".json") {
+                        names.push(n.to_string());
+                    }
+                }
+            }
+            names.sort();
+            let cur = std::fs::read_to_string(config_dir().join("companion.json")).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).and_then(|v| v["avatar"].as_str().map(str::to_string)).unwrap_or_default();
+            ok(format!("avatars: {}; in use: {}", if names.is_empty() { "none yet".into() } else { names.join(", ") }, if cur.is_empty() { "the original look".into() } else { cur }))
+        }
+        Some("use") => {
+            let name = input["name"].as_str().unwrap_or("");
+            if name.is_empty() || name == "default" || name == "original" {
+                return match set_avatar("") {
+                    Ok(()) => ok("back to the original look"),
+                    Err(e) => err(e),
+                };
+            }
+            let Some(name) = clean_name(name) else { return err("name: letters, digits, - and _ (32 at most)") };
+            if !dir.join(format!("{name}.json")).exists() {
+                return err(format!("no avatar called {name}; create it first"));
+            }
+            match set_avatar(&name) {
+                Ok(()) => ok(format!("now wearing {name}")),
+                Err(e) => err(e),
+            }
+        }
+        Some("delete") => {
+            let Some(name) = input["name"].as_str().and_then(clean_name) else { return err("name: which avatar") };
+            let manifest = dir.join(format!("{name}.json"));
+            let files: Vec<String> = std::fs::read_to_string(&manifest)
+                .ok()
+                .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+                .and_then(|v| v["files"].as_object().map(|o| o.values().filter_map(|f| f.as_str().map(str::to_string)).collect()))
+                .unwrap_or_default();
+            for f in files {
+                let _ = std::fs::remove_file(dir.join(f));
+            }
+            let _ = std::fs::remove_file(&manifest);
+            let wearing = std::fs::read_to_string(config_dir().join("companion.json")).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).and_then(|v| v["avatar"].as_str().map(str::to_string));
+            if wearing.as_deref() == Some(name.as_str()) {
+                let _ = set_avatar("");
+            }
+            ok(format!("{name} deleted"))
+        }
+        Some("create") => {
+            let Some(name) = input["name"].as_str().and_then(clean_name) else { return err("name: letters, digits, - and _ (32 at most)") };
+            let Some(svg) = input["svg"].as_str() else { return err("svg: the drawing, as the text of an svg file") };
+            if let Err(e) = check_svg(svg) {
+                return err(e);
+            }
+            let mut variants: Vec<(String, String)> = vec![];
+            if let Some(o) = input["variants"].as_object() {
+                for (mood, v) in o {
+                    if !["thinking", "listening", "working", "happy", "confused", "sleeping"].contains(&mood.as_str()) {
+                        return err(format!("variants: the moods are thinking, listening, working, happy, confused, sleeping (not {mood})"));
+                    }
+                    let Some(v) = v.as_str() else { return err("variants: each is the text of an svg") };
+                    if let Err(e) = check_svg(v) {
+                        return err(format!("variant {mood}: {e}"));
+                    }
+                    variants.push((mood.clone(), v.to_string()));
+                }
+            }
+            if std::fs::create_dir_all(&dir).is_err() {
+                return err("cannot make the avatars folder");
+            }
+            // the files carry a stamp, so a changed avatar is a new file and the shell never shows a cached old one
+            let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
+            let mut files = serde_json::Map::new();
+            let base = format!("{name}-{stamp}.svg");
+            if std::fs::write(dir.join(&base), svg).is_err() {
+                return err("cannot write the avatar");
+            }
+            files.insert("default".into(), json!(base));
+            for (mood, v) in &variants {
+                let f = format!("{name}-{stamp}.{mood}.svg");
+                if std::fs::write(dir.join(&f), v).is_err() {
+                    return err("cannot write the avatar");
+                }
+                files.insert(mood.clone(), json!(f));
+            }
+            // the old files of the same name go
+            let manifest = dir.join(format!("{name}.json"));
+            if let Some(old) = std::fs::read_to_string(&manifest).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).and_then(|v| v["files"].as_object().cloned()) {
+                for f in old.values().filter_map(Value::as_str) {
+                    let _ = std::fs::remove_file(dir.join(f));
+                }
+            }
+            let hands = input["hands"].as_bool().unwrap_or(false);
+            let scale = input["scale"].as_f64().unwrap_or(1.0).clamp(0.5, 1.8);
+            let m = json!({"name": name, "files": files, "hands": hands, "scale": scale});
+            if std::fs::write(&manifest, serde_json::to_string_pretty(&m).unwrap_or_default()).is_err() {
+                return err("cannot write the avatar");
+            }
+            if input["use"].as_bool() != Some(false) {
+                if let Err(e) = set_avatar(&name) {
+                    return err(e);
+                }
+                return ok(format!("{name} is made and worn now (mood variants: {}). Look at it with a screenshot and improve it (create again with the same name) if it is not right; `use` with name \"default\" goes back to the original look.", if variants.is_empty() { "none".into() } else { variants.iter().map(|v| v.0.clone()).collect::<Vec<_>>().join(", ") }));
+            }
+            ok(format!("{name} is made (not worn: use it with op=use)"))
+        }
+        _ => err("op must be create, use, list or delete"),
+    }
+}
+
+#[cfg(test)]
+mod avatar_tests {
+    use super::*;
+
+    #[test]
+    fn avatars_may_not_run_or_reach_out() {
+        assert!(check_svg("<svg viewBox='0 0 8 8'><circle r='3'/></svg>").is_ok());
+        assert!(check_svg("<svg><script>x</script></svg>").is_err());
+        assert!(check_svg("<svg><image href=\"http://x/y.png\"/></svg>").is_err());
+        assert!(check_svg("<svg><use href=\"#a\"/></svg>").is_ok());
+        assert!(check_svg("<html></html>").is_err());
+        assert_eq!(clean_name("My Cat!").as_deref(), Some("my-cat"));
+    }
+}
+
 fn config_dir() -> PathBuf {
     oxide_config::Config::path().with_file_name("")
 }

@@ -201,6 +201,11 @@ pub fn layout(app: &mut App, ui: &mut Ui) {
     let g = &mut app.cfg.general;
     section_label(ui, "Tiling style");
     layout_cards(ui, &mut g.layout);
+    if g.layout == LayoutKind::Scrolling {
+        card(ui, "", |ui| {
+            slider_row(ui, "Column width", "How much of the screen one window takes; the next ones wait beside it and slide in when you move the focus.", true, &mut app.cfg.layout.scroll_width, 0.25..=1.0, "");
+        });
+    }
     let l = &mut app.cfg.layout;
     card(ui, "", |ui| {
         row_sub(ui, "arrow-expand-horizontal", "Make room for what matters", "A window with a compiler error or a video call grows on its own.", !adv || !l.context_aware, |ui| { switch(ui, &mut l.context_aware); });
@@ -852,13 +857,14 @@ pub fn config(app: &mut App, ui: &mut Ui) {
 /// The two tiling styles as picture cards: a small drawing of the layout, its name and one line about it.
 fn layout_cards(ui: &mut Ui, value: &mut LayoutKind) {
     let gap = 12.0;
-    let w = ((ui.available_width() - gap) / 2.0).floor();
+    let w = ((ui.available_width() - 2.0 * gap) / 3.0).floor();
     let h = 172.0;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = gap;
         for (kind, name, help) in [
             (LayoutKind::Dwindle, "Dwindle", "Each new window splits the last one in half."),
-            (LayoutKind::Master, "Master", "One main window with the rest stacked beside it."),
+            (LayoutKind::Master, "Master", "One main window, the rest stacked beside it."),
+            (LayoutKind::Scrolling, "Scrolling", "Columns on a strip that slides to the focused one."),
         ] {
             let (rect, resp) = ui.allocate_exact_size(vec2(w, h), Sense::click());
             if resp.clicked() {
@@ -884,6 +890,15 @@ fn layout_cards(ui: &mut Ui, value: &mut LayoutKind) {
                 p.rect_filled(t, radius(3), lerp_color(FIELD(), lerp_color(FIELD(), ACCENT(), 0.25), sel));
                 p.rect_stroke(t, radius(3), Stroke::new(1.0, lerp_color(BORDER(), ACCENT(), sel * 0.6)), egui::StrokeKind::Inside);
             };
+            if kind == LayoutKind::Scrolling {
+                // a strip of columns, the middle one in view
+                tile(-0.15, 0.0, 0.2, 1.0);
+                tile(0.2, 0.0, 0.8, 1.0);
+                tile(0.8, 0.0, 1.15, 1.0);
+                p.text(egui::pos2(rect.left() + 16.0, rect.top() + 122.0), egui::Align2::LEFT_TOP, name, egui::FontId::new(14.0, crate::theme::medium()), TEXT());
+                p.text(egui::pos2(rect.left() + 16.0, rect.top() + 144.0), egui::Align2::LEFT_TOP, help, egui::FontId::proportional(12.5), MUTED());
+                continue;
+            }
             tile(0.0, 0.0, 0.5, 1.0);
             if kind == LayoutKind::Dwindle {
                 tile(0.5, 0.0, 1.0, 0.5);

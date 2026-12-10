@@ -48,6 +48,11 @@ fn main() {
     }
     std::panic::set_hook(Box::new(|info| tracing::error!("panic: {info}")));
 
+    // `oxide --safe-mode` (oxide-session starts it after repeated crashes): the default settings, no autostart, nothing saved
+    if std::env::args().any(|a| a == "--safe-mode") {
+        std::env::set_var("OXIDE_SAFE", "1");
+        warn!("safe mode: default settings, nothing is saved");
+    }
     let config = oxide_config::Config::load().unwrap_or_else(|e| {
         warn!("cannot load config ({e}); using defaults");
         oxide_config::Config::default()

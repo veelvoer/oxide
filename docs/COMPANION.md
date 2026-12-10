@@ -59,3 +59,19 @@ Off by a switch, never in full screen, at most one note every three minutes, eac
 `~/.config/oxide/companion.json` (Settings writes it; part of presets): `autostart`, `proactiveEnabled`, `proactive {crashes, resources, battery, layout}`, `voiceReplies`, `voiceAlways`, `sleepMinutes`, `size`, `stt_command`, `tts_command`, `piper_model`, `voice_lang`, `homeX`/`homeY`. The to-do list is `ai-tasks.json` next to it.
 
 `oxide-ctl ipc companion toggle|summon|hide|say <text>|ask <text>|listen|mood <name>` drives it from scripts; `oxide-ai --tool <name> '<json>'` runs any tool by hand; `oxide-ai --metrics [seconds]` prints the numbers the dashboard shows; `oxide-ai --voice-check` says what voice has.
+
+## Avatars
+
+The assistant can draw itself a new look and wear it instead of the robot: ask it ("draw yourself as a cat"). It uses its
+`avatar` tool: `create` (a name and the text of an SVG, optionally a different drawing for the moods thinking, listening,
+working, happy, confused and sleeping), `use`, `list` and `delete`. The drawings are kept in `~/.config/oxide/avatars/`, the one
+in use is `avatar` in `companion.json`, and Settings > Assistant > Companion > Look switches between them and the original robot.
+An avatar is one still picture that gets all the movement (hops, squash and stretch, tilt, breathing, being dragged and
+thrown). The SVG may hold shapes and gradients only: scripts and links to anything outside the file are refused.
+
+## How the tricks move
+
+A gesture is a list of timed poses; the springs of the body do the moving. On top of that every performance varies a little in
+pace and size, hands swing in arcs and overshoot, the eyes look where the body is going before it goes there, the face lags a
+little behind the shell, the body stretches while it rises and squashes when it lands (with a puff of dust after a hard
+landing), and a big move is often accompanied by a blink. Flips and spins last as long as the jump they are part of.

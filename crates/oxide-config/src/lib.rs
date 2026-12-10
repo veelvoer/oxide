@@ -18,9 +18,15 @@ pub const SPECIAL_WS: u32 = 100;
 /// Workspaces of macro scratchpads: GROUP_WS + the scratchpad's index (never listed as normal workspaces).
 pub const GROUP_WS: u32 = 200;
 
+/// The layout version of the config file written by this build.
+pub const CONFIG_VERSION: u32 = 1;
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Config {
+    /// The version of this file's layout. A file from before versions (or from an older one) is copied to `oxide.toml.bak-vN`
+    /// before it is first rewritten, so an update can never cost you your settings.
+    pub config_version: u32,
     pub general: General,
     pub decoration: Decoration,
     pub animations: Animations,
@@ -144,6 +150,8 @@ pub enum LayoutKind {
     #[default]
     Dwindle,
     Master,
+    /// Columns side by side on an endless strip that slides to the focused window.
+    Scrolling,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -157,6 +165,8 @@ pub struct LayoutCfg {
     pub context_aware: bool,
     /// How much of its share such a window takes (0.5..0.85).
     pub focus_weight: f32,
+    /// Scrolling layout: the width of a column as a fraction of the screen (0.25..1).
+    pub scroll_width: f32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -534,11 +544,15 @@ pub struct UpdateCfg {
     pub auto: bool,
     pub repo: String,
     pub branch: String,
+    /// Install only commits that carry a release tag (`v1.2.3`): the newest tagged one, not whatever the branch holds now.
+    pub tagged_only: bool,
+    /// Also require the release tag to carry a valid signature (`git verify-tag`; the signer's key must be in your keyring).
+    pub verify_signatures: bool,
 }
 
 impl Default for UpdateCfg {
     fn default() -> Self {
-        Self { auto: false, repo: "https://github.com/veelvoer/oxide".into(), branch: "main".into() }
+        Self { auto: false, repo: "https://github.com/veelvoer/oxide".into(), branch: "main".into(), tagged_only: true, verify_signatures: false }
     }
 }
 
@@ -645,7 +659,7 @@ fn one_or_many<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<String>, D:
 
 impl Default for LayoutCfg {
     fn default() -> Self {
-        Self { master_factor: 0.55, split_ratio: 0.5, context_aware: true, focus_weight: 0.62 }
+        Self { master_factor: 0.55, split_ratio: 0.5, context_aware: true, focus_weight: 0.62, scroll_width: 0.6 }
     }
 }
 impl Default for Decoration {
@@ -817,6 +831,7 @@ impl Default for Config {
             binds.push(b("SUPER+SHIFT", &n.to_string(), MoveToWorkspace(n)));
         }
         Self {
+            config_version: CONFIG_VERSION,
             general: General::default(),
             decoration: Decoration::default(),
             animations: Animations::default(),
@@ -908,8 +923,21 @@ impl Config {
 
     /// Load from disk; a missing file yields defaults.
     pub fn load() -> Result<Self, Error> {
+        // safe mode (the session restarted after crashes): the defaults, whatever the file says; nothing is written either
+        if std::env::var_os("OXIDE_SAFE").is_some() {
+            return Ok(Self::default());
+        }
         match std::fs::read_to_string(Self::path()) {
             Ok(s) => Self::from_toml(&s).map(|mut c| {
+                // a file of an older layout: keep a copy of it before it is rewritten
+                if !s.contains("config_version") || c.config_version < CONFIG_VERSION {
+                    let old = if s.contains("config_version") { c.config_version } else { 0 };
+                    let bak = Self::path().with_extension(format!("toml.bak-v{old}"));
+                    if !bak.exists() {
+                        let _ = std::fs::write(&bak, &s);
+                    }
+                    c.config_version = CONFIG_VERSION;
+                }
                 // the first bar lived in ~/.config/oxide/bar and was started from exec_once: the shell replaced it
                 c.exec_once.retain(|cmd| !cmd.contains(".config/oxide/bar"));
                 c.add_missing_shell_binds();
@@ -959,6 +987,9 @@ impl Config {
     }
 
     pub fn save(&self) -> Result<(), Error> {
+        if std::env::var_os("OXIDE_SAFE").is_some() {
+            return Ok(());
+        }
         let p = Self::path();
         if let Some(d) = p.parent() {
             std::fs::create_dir_all(d).map_err(Error::Io)?;

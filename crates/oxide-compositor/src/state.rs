@@ -224,6 +224,8 @@ pub struct Oxide {
     pub cycle_commit: bool,
     /// where the window being dragged would land if let go now (floating mode: snapped to an edge, half or quarter)
     pub snap_preview: Option<Rectangle<i32, Logical>>,
+    /// the focus changed: the scrolling layout has to slide
+    pub scroll_dirty: bool,
     pub snap_target: Option<String>,
     /// floating mode as last applied (to see when it is switched)
     pub floating_applied: bool,
@@ -415,6 +417,7 @@ impl Oxide {
             cycle: None,
             cycle_commit: false,
             snap_preview: None,
+            scroll_dirty: false,
             snap_target: None,
             floating_applied: false,
             edge_cursor: None,
@@ -907,6 +910,9 @@ impl Oxide {
     /// Work done after every event-loop dispatch: housekeeping, ipc push, flush.
     pub fn after_dispatch(&mut self) {
         self.popups.cleanup();
+        if std::mem::take(&mut self.scroll_dirty) && self.monitors.iter().any(|m| self.layout_of(m.ws) == LayoutKind::Scrolling) {
+            self.arrange();
+        }
         self.space.refresh();
         self.broadcast_state();
         let _ = self.display_handle.flush_clients();

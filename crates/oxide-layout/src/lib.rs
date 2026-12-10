@@ -70,6 +70,25 @@ pub fn master(area: Rect, n: usize, factor: f32) -> Vec<Rect> {
     }
 }
 
+/// Scrolling: every window is a column of `frac` of the area's width (and its whole height) side by side on an endless strip.
+/// While the columns fit, they sit in a row from the left edge; when there are more, the strip slides so the column of
+/// `focus` is in the middle (the strip never leaves empty room at its ends). Columns off the area are placed off the area.
+pub fn scrolling(area: Rect, n: usize, frac: f32, focus: usize) -> Vec<Rect> {
+    if n == 0 {
+        return vec![];
+    }
+    let colw = ((area.w as f32 * frac.clamp(0.25, 1.0)) as i32).max(1);
+    let total = colw * n as i32;
+    let offset = if total <= area.w {
+        0
+    } else {
+        // the focused column in the middle, but the strip's ends stay at the edges of the area
+        let want = focus.min(n - 1) as i32 * colw - (area.w - colw) / 2;
+        want.clamp(0, total - area.w)
+    };
+    (0..n).map(|i| Rect::new(area.x + i as i32 * colw - offset, area.y, colw, area.h)).collect()
+}
+
 pub fn compute(kind: LayoutKind, area: Rect, n: usize, split_ratio: f32, master_factor: f32) -> Vec<Rect> {
     if n == 0 {
         return vec![];
@@ -77,6 +96,8 @@ pub fn compute(kind: LayoutKind, area: Rect, n: usize, split_ratio: f32, master_
     match kind {
         LayoutKind::Dwindle => dwindle(area, n, split_ratio),
         LayoutKind::Master => master(area, n, master_factor),
+        // (the focused window decides where the strip sits: see `scrolling`, which the compositor calls itself)
+        LayoutKind::Scrolling => scrolling(area, n, master_factor, 0),
     }
 }
 
@@ -87,6 +108,7 @@ pub fn compute_weighted(kind: LayoutKind, area: Rect, n: usize, split_ratio: f32
     let Some(h) = hot.filter(|&h| h < n && n > 1) else { return compute(kind, area, n, split_ratio, master_factor) };
     let weight = weight.clamp(0.5, 0.85);
     match kind {
+        LayoutKind::Scrolling => compute(kind, area, n, split_ratio, master_factor),
         LayoutKind::Dwindle => {
             let mut out = Vec::with_capacity(n);
             let mut rest = area;
@@ -217,5 +239,25 @@ mod tests {
         assert_eq!(neighbor(&r, 1, Dir::Down), Some(2));
         assert_eq!(neighbor(&r, 2, Dir::Left), Some(0));
         assert_eq!(neighbor(&r, 0, Dir::Left), None);
+    }
+}
+
+#[cfg(test)]
+mod scrolling_tests {
+    use super::*;
+
+    #[test]
+    fn few_columns_sit_in_a_row_many_slide_with_the_focus() {
+        let area = Rect::new(0, 0, 1000, 500);
+        let r = scrolling(area, 2, 0.5, 0);
+        assert_eq!((r[0].x, r[1].x, r[0].w), (0, 500, 500));
+        let r = scrolling(area, 5, 0.5, 2);
+        // the third column is in the middle of the area
+        assert_eq!(r[2].x, 250);
+        // the strip never leaves a gap at its ends
+        let first = scrolling(area, 5, 0.5, 0);
+        assert_eq!(first[0].x, 0);
+        let last = scrolling(area, 5, 0.5, 4);
+        assert_eq!(last[4].x + last[4].w, 1000);
     }
 }

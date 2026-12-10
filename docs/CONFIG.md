@@ -22,6 +22,10 @@ and are saved). The settings app and the file are two views of the same data.
 | `xwayland` | true | start XWayland for X11 apps |
 | `scroll_workspaces` | true | `Super+scroll` switches workspaces |
 
+## `[layout]` (scrolling)
+
+`general.layout = "scrolling"` (or the layout cards in Settings > Layout): every window is a column of `layout.scroll_width` (default `0.6`) of the screen's width on an endless strip; the strip slides so the focused window is in the middle (Super+Left/Right move the focus; the cycle-layout key goes dwindle, master, scrolling).
+
 ## `[floating]`
 
 The floating window manager (used when `general.floating_mode = true`; chosen in Settings > Window manager).

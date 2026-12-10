@@ -561,6 +561,15 @@ fn companion_card(ui: &mut Ui) {
         let mut sleep = v["sleepMinutes"].as_f64().unwrap_or(8.0).to_string().replace(".0", "");
         choice_row(ui, "Falls asleep after", "It wakes when you touch it or speak to it.", false, &mut sleep, &[("2".to_string(), "2 min"), ("8".to_string(), "8 min"), ("30".to_string(), "30 min"), ("0".to_string(), "never")]);
         v["sleepMinutes"] = serde_json::json!(sleep.parse::<f64>().unwrap_or(8.0));
+        // the avatars the assistant has drawn for itself (ask it: "draw yourself a new look")
+        let mut names: Vec<String> = std::fs::read_dir(companion_path().with_file_name("avatars")).map(|rd| rd.flatten().filter_map(|e| e.file_name().to_string_lossy().strip_suffix(".json").map(str::to_string)).collect()).unwrap_or_default();
+        names.sort();
+        let mut options = vec![(String::new(), "Original robot".to_string())];
+        options.extend(names.iter().map(|n| (n.clone(), n.clone())));
+        let opts: Vec<(String, &str)> = options.iter().map(|(k, n)| (k.clone(), n.as_str())).collect();
+        let mut avatar = v["avatar"].as_str().unwrap_or("").to_string();
+        choice_row(ui, "Look", "Ask the assistant to draw itself an avatar (it makes them with its own drawing tool); they appear here and replace the robot.", false, &mut avatar, &opts);
+        v["avatar"] = serde_json::json!(avatar);
         let mut size = format!("{}", v["size"].as_f64().unwrap_or(1.0)).replace(".0", "");
         choice_row(ui, "Size", "", true, &mut size, &[("0.8".to_string(), "Small"), ("1".to_string(), "Normal"), ("1.3".to_string(), "Large")]);
         v["size"] = serde_json::json!(size.parse::<f64>().unwrap_or(1.0));

@@ -48,7 +48,7 @@ pub fn needs_confirmation(mode: &str, name: &str, input: &Value) -> (bool, &'sta
         "full" => (false, risk),
         "ask" => {
             // looking is free; everything else is asked
-            let harmless = matches!(name, "oxide_state" | "screenshot" | "system_info" | "wait" | "remember" | "forget" | "wait_window" | "companion" | "show" | "tasks");
+            let harmless = matches!(name, "oxide_state" | "screenshot" | "system_info" | "wait" | "remember" | "forget" | "wait_window" | "companion" | "avatar" | "show" | "tasks");
             // (a mod is code the shell runs: changing one is not harmless, listing and reading are)
             (!harmless, risk)
         }
@@ -56,7 +56,7 @@ pub fn needs_confirmation(mode: &str, name: &str, input: &Value) -> (bool, &'sta
             let ask = match name {
                 "oxide_state" | "screenshot" | "system_info" | "wait" | "remember" | "forget" | "volume" | "brightness" | "media" | "clipboard" | "reminder" | "open_app" | "fetch_url" => false,
                 // the companion's own senses and the desktop's reversible actions: no question each time
-                "wait_window" | "companion" | "show" | "tasks" | "arrange" | "notify" | "desktop_file" => false,
+                "wait_window" | "companion" | "avatar" | "show" | "tasks" | "arrange" | "notify" | "desktop_file" => false,
                 // closing a window may lose work: asked; everything else about a window is undone with one more move
                 "window" => input["op"].as_str() == Some("close"),
                 // deleting for good is asked; overwriting a file that exists is asked; the rest can be undone

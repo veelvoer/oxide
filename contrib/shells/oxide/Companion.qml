@@ -30,6 +30,17 @@ Scope {
         onFileChanged: reload()
         onLoaded: { try { root.cfg = JSON.parse(text()); } catch (e) { root.cfg = ({}); } }
     }
+    // the avatar the assistant drew for itself (companion.json "avatar" names it; its manifest is in the avatars folder)
+    readonly property string avatarName: cfg.avatar || ""
+    property var avatarInfo: ({})
+    FileView {
+        path: root.avatarName !== "" ? Theme.configDir + "/avatars/" + root.avatarName + ".json" : ""
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: { try { root.avatarInfo = JSON.parse(text()); } catch (e) { root.avatarInfo = ({}); } }
+    }
+    onAvatarNameChanged: if (avatarName === "") avatarInfo = ({})
     function saveCfg(patch) {
         const next = Object.assign({}, root.cfg, patch);
         root.cfg = next;
@@ -90,7 +101,7 @@ Scope {
         if (Math.hypot(x - tip[0], y - tip[1]) < 15 * u) return [4, 0, -67 * u];
         const dx = x - tx, dy = y - ty;
         const lx = ca * dx + sa * dy, ly = -sa * dx + ca * dy;
-        if (Math.abs(lx) <= 31 * u && Math.abs(ly) <= 45 * u) return [1, lx, ly];
+        const as = body.avatarScale; if (Math.abs(lx) <= 31 * u * Math.max(1, as) && ly >= -45 * u * Math.max(1, as) && ly <= 45 * u) return [1, lx, ly];
         return [0, 0, 0];
     }
     function startGrab(h, x, y) {
@@ -464,6 +475,8 @@ Scope {
                 unit: root.unit
                 active: root.shown
                 mood: root.mood
+                avatar: root.avatarName
+                avatarInfo: root.avatarInfo
                 music: !!Sys.player && !!Sys.player.isPlaying
                 speaking: root.speaking
                 lean: root.leanV

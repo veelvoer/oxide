@@ -350,6 +350,8 @@ impl Oxide {
             if let Some(i) = self.win_idx(w) {
                 let ws = self.wins[i].ws;
                 self.last_focus.insert(ws, w.clone());
+                // the scrolling layout slides to the window that has the focus now (done after the event, see after_dispatch)
+                self.scroll_dirty = true;
                 if let Some(mi) = self.shown_on(ws) {
                     self.focused_mon = mi;
                 }
@@ -432,16 +434,29 @@ impl Oxide {
             let full = pick(&|_, fs| fs);
             // a window that needs you (failed build, call) gets the bigger share
             let hot = self.hot_window(&tiled);
-            let rects = oxide_layout::compute_weighted(
-                self.layout_of(ws),
-                area,
-                tiled.len(),
-                self.config.layout.split_ratio,
-                self.config.layout.master_factor,
-                hot,
-                self.config.layout.focus_weight,
-            );
-            let rects = apply_gaps(&rects, area, g.gaps_in, g.gaps_out);
+            let rects = if self.layout_of(ws) == LayoutKind::Scrolling {
+                // columns on a strip that slides to the focused window (the gaps: between columns, and at the ends of the strip)
+                let f = tiled.iter().position(|&i| self.focus.as_ref() == Some(&self.wins[i].window)).or_else(|| tiled.iter().position(|&i| self.last_focus.get(&ws) == Some(&self.wins[i].window))).unwrap_or(0);
+                oxide_layout::scrolling(area, tiled.len(), self.config.layout.scroll_width, f)
+                    .into_iter()
+                    .map(|r| {
+                        let l = r.x + if r.x <= area.x { g.gaps_out } else { g.gaps_in / 2 };
+                        let rr = r.x + r.w - if r.x + r.w >= area.right() { g.gaps_out } else { g.gaps_in / 2 };
+                        oxide_layout::Rect::new(l, r.y + g.gaps_out, (rr - l).max(1), (r.h - 2 * g.gaps_out).max(1))
+                    })
+                    .collect()
+            } else {
+                let rects = oxide_layout::compute_weighted(
+                    self.layout_of(ws),
+                    area,
+                    tiled.len(),
+                    self.config.layout.split_ratio,
+                    self.config.layout.master_factor,
+                    hot,
+                    self.config.layout.focus_weight,
+                );
+                apply_gaps(&rects, area, g.gaps_in, g.gaps_out)
+            };
             for (&i, r) in tiled.iter().zip(rects) {
                 visible[i] = true;
                 self.wins[i].visible = true;
@@ -1470,7 +1485,8 @@ impl Oxide {
                 let ws = self.cur_ws();
                 let next = match self.layout_of(ws) {
                     LayoutKind::Dwindle => LayoutKind::Master,
-                    LayoutKind::Master => LayoutKind::Dwindle,
+                    LayoutKind::Master => LayoutKind::Scrolling,
+                    LayoutKind::Scrolling => LayoutKind::Dwindle,
                 };
                 self.ws_layout.insert(ws, next);
                 self.arrange();
@@ -1478,6 +1494,7 @@ impl Oxide {
             Action::GrowMaster | Action::ShrinkMaster => {
                 let d = if matches!(action, Action::GrowMaster) { 0.05 } else { -0.05 };
                 let l = &mut self.config.layout;
+                l.scroll_width = (l.scroll_width + d).clamp(0.25, 1.0);
                 l.master_factor = (l.master_factor + d).clamp(0.1, 0.9);
                 l.split_ratio = (l.split_ratio + d).clamp(0.1, 0.9);
                 self.arrange();
@@ -1532,6 +1549,7 @@ impl Oxide {
             layout: match self.layout_of(self.cur_ws()) {
                 LayoutKind::Dwindle => "dwindle".into(),
                 LayoutKind::Master => "master".into(),
+                LayoutKind::Scrolling => "scrolling".into(),
             },
             focused: focus.map(|_| FocusedWindow { app_id, title }),
             windows: self

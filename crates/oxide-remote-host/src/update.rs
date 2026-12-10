@@ -89,6 +89,14 @@ pub fn apply(state: Arc<Mutex<Update>>, v: String) {
             say("The download failed.");
             return;
         }
+        // only a file that matches the checksum published next to it is run
+        say("Checking the download…");
+        let sum = curl().args(["-sfL", "--max-time", "30", &format!("{url}.sha256")]).output().ok().filter(|o| o.status.success()).and_then(|o| crate::verify::first_hash(&String::from_utf8_lossy(&o.stdout)));
+        if sum.is_none() || sum != crate::verify::sha256_file(&new) {
+            let _ = std::fs::remove_file(&new);
+            say("The download does not match its checksum (or none is published), so it was not installed.");
+            return;
+        }
         match swap(&exe, &new) {
             Ok(()) => {
                 say("Restarting…");

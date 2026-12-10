@@ -1,7 +1,7 @@
 #!/bin/sh
 # Session wrapper: starts Oxide on the current VT (DRM backend).
 # If the compositor dies with an error it is started again (up to three times in a row within half a minute each), so a crash
-# does not throw you back to the login screen; the reason is in ~/.cache/oxide/oxide.log.
+# does not throw you back to the login screen (the third start is in safe mode: default settings, nothing saved); the reason is in ~/.cache/oxide/oxide.log.
 export PATH="$HOME/.local/bin:$PATH"
 export XDG_SESSION_TYPE=wayland
 export XDG_CURRENT_DESKTOP=oxide
@@ -19,7 +19,8 @@ fi
 crashes=0
 while :; do
     started=$(date +%s)
-    oxide "$@"
+    # after two crashes in a row it comes up in safe mode (default settings, nothing saved) so you can get to Settings
+    if [ "$crashes" -ge 2 ]; then oxide --safe-mode "$@"; else oxide "$@"; fi
     rc=$?
     [ "$rc" -eq 0 ] && exit 0
     echo "$(date '+%F %T') oxide exited with status $rc" >> "${XDG_CACHE_HOME:-$HOME/.cache}/oxide/crashes.log"

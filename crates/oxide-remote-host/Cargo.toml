@@ -10,6 +10,7 @@ name = "oxide-remote-host"
 path = "src/main.rs"
 
 [dependencies]
+sha2 = "0.10"
 oxide-remote-proto = { path = "../oxide-remote-proto" }
 serde = { workspace = true }
 serde_json = { workspace = true }
