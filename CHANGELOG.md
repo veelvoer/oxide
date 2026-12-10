@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.30.0
+
+* Avatars have animations of their own: next to the main picture the assistant draws moving `parts` (the same 128 x 128 canvas, only that piece), each with a `role` that ties it to the mascot's own animation (armL / armR swing, wave, point and clap with the gestures; eyes look around, blink and widen; mouth opens while it talks; head leans and lags; tail, ear and antenna swing with the movement) and/or a `loop` that moves it by itself (a tail that wags, an ear that flicks), with a pivot to turn about. The tool tells the assistant to give every avatar parts that fit what it is.
+* Settings > Assistant > Companion > Look follows what the assistant does: when it changes its avatar or color, the page shows it within a second, and a new avatar shows up in the list.
+* The mascot's color is `color` in companion.json (ask the assistant to change it): only the body, hands and flakes change.
+
 ## 0.29.0
 
 From the Oxide notes in your Brain (improvement plan and market research):

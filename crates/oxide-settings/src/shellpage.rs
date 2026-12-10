@@ -521,7 +521,16 @@ fn companion_path() -> std::path::PathBuf {
 /// The companion (Super+Shift+A): its settings live in companion.json, which the shell watches, so changes show at once.
 fn companion_card(ui: &mut Ui) {
     let id = egui::Id::new("companion-json");
-    let mut v: serde_json::Value = ui.data(|d| d.get_temp(id)).unwrap_or_else(|| std::fs::read_to_string(companion_path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_else(|| serde_json::json!({})));
+    let stamp_id = id.with("stamp");
+    let disk_stamp = std::fs::metadata(companion_path()).and_then(|m| m.modified()).ok();
+    let known: Option<Option<std::time::SystemTime>> = ui.data(|d| d.get_temp(stamp_id));
+    // the file changed behind our back (the assistant changed its avatar or color): read it again
+    let mut v: serde_json::Value = ui
+        .data(|d| d.get_temp(id))
+        .filter(|_| known == Some(disk_stamp))
+        .unwrap_or_else(|| std::fs::read_to_string(companion_path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_else(|| serde_json::json!({})));
+    // and look again in a second (the avatars list and the current look follow what the assistant does)
+    ui.ctx().request_repaint_after(std::time::Duration::from_secs(1));
     let before = v.clone();
     let flag = |v: &serde_json::Value, k: &str, d: bool| v[k].as_bool().unwrap_or(d);
     card(ui, "Companion", |ui| {
@@ -593,7 +602,11 @@ fn companion_card(ui: &mut Ui) {
     if v != before {
         let _ = std::fs::write(companion_path(), serde_json::to_string_pretty(&v).unwrap_or_default());
     }
-    ui.data_mut(|d| d.insert_temp(id, v));
+    let new_stamp = std::fs::metadata(companion_path()).and_then(|m| m.modified()).ok();
+    ui.data_mut(|d| {
+        d.insert_temp(stamp_id, new_stamp);
+        d.insert_temp(id, v);
+    });
 }
 
 

@@ -47,6 +47,13 @@ Scope {
         cfgFile.setText(JSON.stringify(next, null, 2));
     }
 
+    // the body's color: companion.json "color" ("#rrggbb" or a color name; empty = the theme's accent). Changing it changes nothing else.
+    readonly property color bodyColor: {
+        const c = cfg.color ? Qt.color(String(cfg.color)) : null;
+        return c && c.valid ? c : Theme.accent;
+    }
+    readonly property color bodySoft: cfg.color && bodyColor !== Theme.accent ? Qt.lighter(bodyColor, 1.3) : Theme.accentSoft
+
     // ------------------------------------------------------------------ what it is doing
     property string cue: ""              // a mood from the assistant (companion tool) or an event, for a moment
     property bool listening: false
@@ -475,6 +482,8 @@ Scope {
                 unit: root.unit
                 active: root.shown
                 mood: root.mood
+                bodyColor: root.bodyColor
+                bodySoft: root.bodySoft
                 avatar: root.avatarName
                 avatarInfo: root.avatarInfo
                 music: !!Sys.player && !!Sys.player.isPlaying

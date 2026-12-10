@@ -49,11 +49,24 @@ Item {
     property real tintAmount: 0
     // what the hands hold: "" | "cup" | "lens" | "book" | "mic"
     property string prop: ""
+    // the color of the body (companion.json "color": ask the assistant to change it); the animations are not touched by it
+    property color bodyColor: Theme.accent
+    property color bodySoft: Theme.accentSoft
+    Behavior on bodyColor { ColorAnimation { duration: 450 } }
+    Behavior on bodySoft { ColorAnimation { duration: 450 } }
     // an avatar the assistant drew for itself (see the `avatar` tool) replaces the robot: avatarInfo is its manifest
     // ({files: {default, mood...}, hands, scale}), the pictures are in ~/.config/oxide/avatars
     property string avatar: ""
     property var avatarInfo: ({})
     readonly property bool wearing: avatar !== "" && !!avatarInfo && !!avatarInfo.files
+    readonly property var avatarParts: wearing && avatarInfo.parts ? avatarInfo.parts : []
+    // the mouth of an avatar opens and closes unevenly while it talks
+    property real avTalk: 0
+    SequentialAnimation on avTalk {
+        running: root.speaking && root.wearing; loops: Animation.Infinite
+        NumberAnimation { to: 1; duration: 140 } NumberAnimation { to: 0.25; duration: 120 } NumberAnimation { to: 0.8; duration: 100 } NumberAnimation { to: 0.05; duration: 150 }
+    }
+    onSpeakingChanged: if (!speaking) avTalk = 0
     readonly property real avatarScale: wearing && avatarInfo.scale ? avatarInfo.scale : 1
     readonly property string avatarFile: {
         if (!wearing) return "";
@@ -766,6 +779,44 @@ Item {
     Component.onCompleted: restPose()
     function hello() { play("wave"); }
 
+    // one moving part of an avatar
+    Component {
+        id: partDelegate
+        Image {
+            id: pi
+            required property var modelData
+            readonly property string role: modelData.role || ""
+            readonly property var lp: modelData.loop
+            readonly property real k: avatarBox.k
+            readonly property real pvx: (modelData.pivot ? modelData.pivot[0] : 64) * k
+            readonly property real pvy: (modelData.pivot ? modelData.pivot[1] : 64) * k
+            property real loopV: 0
+            SequentialAnimation on loopV {
+                running: !!pi.lp && root.alive && !root.asleep
+                loops: Animation.Infinite
+                NumberAnimation { to: pi.lp ? pi.lp.to : 0; duration: pi.lp ? pi.lp.ms : 700; easing.type: Easing.InOutSine }
+                NumberAnimation { to: pi.lp ? pi.lp.from : 0; duration: pi.lp ? pi.lp.ms : 700; easing.type: Easing.InOutSine }
+            }
+            readonly property string lprop: lp ? lp.prop : ""
+            // what the role asks of it (read from the body's own state, so every gesture moves it)
+            readonly property real rRot: role === "armL" ? root.lr * 0.7 : role === "armR" ? root.rr * 0.7 : role === "head" ? root.tilt * 0.5 : (role === "tail" || role === "ear" || role === "antenna") ? root.ant * 1.4 : 0
+            readonly property real rX: role === "armL" ? (root.lx - 14) * 0.8 : role === "armR" ? (root.rx - 106) * 0.8 : role === "eyes" ? root.eyeX * 3 : role === "head" ? root.faceDX * 1.2 : 0
+            readonly property real rY: role === "armL" ? (root.ly - 92) * 0.8 : role === "armR" ? (root.ry - 92) * 0.8 : role === "eyes" ? root.eyeY * 2 : role === "head" ? root.faceDY * 1.2 : 0
+            readonly property real rSX: role === "armL" ? root.ls : role === "armR" ? root.rs : 1
+            readonly property real rSY: role === "eyes" ? Math.max(0.06, (1 - root.blink) * Math.min(1.2, root.eyeOpen) * (1 - 0.25 * (root.lidL + root.lidR))) : role === "mouth" ? 1 + 0.35 * root.avTalk + 0.5 * root.mouthOpen : role === "armL" ? root.ls : role === "armR" ? root.rs : 1
+            width: avatarBox.width; height: avatarBox.height
+            source: "file://" + Theme.configDir + "/avatars/" + modelData.file
+            sourceSize: Qt.size(Math.round(width * 2), Math.round(height * 2))
+            fillMode: Image.PreserveAspectFit
+            smooth: true; mipmap: true; cache: false; asynchronous: true
+            transform: [
+                Scale { origin.x: pi.pvx; origin.y: pi.pvy; xScale: pi.rSX * (pi.lprop === "scale" ? 1 + pi.loopV / 100 : 1); yScale: pi.rSY * (pi.lprop === "scale" ? 1 + pi.loopV / 100 : 1) },
+                Rotation { origin.x: pi.pvx; origin.y: pi.pvy; angle: pi.rRot + (pi.lprop === "rotation" ? pi.loopV : 0) },
+                Translate { x: (pi.rX + (pi.lprop === "x" ? pi.loopV : 0)) * pi.k / 1; y: (pi.rY + (pi.lprop === "y" ? pi.loopV : 0)) * pi.k / 1 }
+            ]
+        }
+    }
+
     // ------------------------------------------------------------------ drawing
     readonly property color visorColor: Qt.darker(Theme.bg, 1.35)
     Item {
@@ -788,9 +839,9 @@ Item {
             x: root.lx - 13; y: root.ly - 13; width: 26; height: 26
             rotation: root.lr
             scale: root.ls
-            Rectangle { anchors.fill: parent; radius: 5; color: Theme.accentSoft; opacity: 0.7; border.width: 1; border.color: Qt.darker(Theme.accentSoft, 1.6) }
+            Rectangle { anchors.fill: parent; radius: 5; color: root.bodySoft; opacity: 0.7; border.width: 1; border.color: Qt.darker(root.bodySoft, 1.6) }
             Rectangle { x: 3; y: 3; width: parent.width - 10; height: 3; radius: 1.5; color: "#ffffff"; opacity: 0.2 }
-            Rectangle { x: parent.width - 3; y: parent.height / 2 - 3; width: 14 * root.lf; height: 6; radius: 3; color: Theme.accentSoft; opacity: 0.7 * root.lf }
+            Rectangle { x: parent.width - 3; y: parent.height / 2 - 3; width: 14 * root.lf; height: 6; radius: 3; color: root.bodySoft; opacity: 0.7 * root.lf }
             // a book
             Rectangle { visible: root.prop === "book"; x: -4; y: -14; width: 30; height: 22; radius: 2; color: Qt.darker(Theme.blue, 1.6); border.width: 1; border.color: Qt.lighter(Theme.blue, 1.2)
                 Rectangle { x: 14; y: 2; width: 1.5; height: 18; color: Qt.lighter(Theme.blue, 1.3); opacity: 0.6 } }
@@ -823,17 +874,27 @@ Item {
                 }
             }
 
-            // the avatar: one picture that gets all the body's movement (it stands on the floor, its middle at the body's middle)
-            Image {
-                visible: root.wearing && source != ""
-                width: 120 * root.avatarScale; height: 120 * root.avatarScale
+            // the avatar: a picture that gets all the body's movement (it stands on the floor, its middle at the body's middle), made of
+            // a main picture and moving parts (drawn on their own): a part with a role follows the body's own animation (the hands swing
+            // and wave, the eyes look and blink, the mouth opens while it talks ...) and a part with a loop moves by itself (a tail)
+            Item {
+                id: avatarBox
+                visible: root.wearing
+                width: 120 * root.avatarScale; height: width
                 x: 29 - width / 2; y: 86 - height
-                source: root.avatarFile
-                sourceSize: Qt.size(Math.round(width * 2), Math.round(height * 2))
-                fillMode: Image.PreserveAspectFit
-                smooth: true; mipmap: true; cache: false; asynchronous: true
                 transformOrigin: Item.Bottom
                 scale: 1 + 0.01 * root.breath
+                readonly property real k: width / 128
+                Repeater { model: root.avatarParts.filter(p => p.behind); delegate: partDelegate }
+                Image {
+                    anchors.fill: parent
+                    visible: source != ""
+                    source: root.avatarFile
+                    sourceSize: Qt.size(Math.round(width * 2), Math.round(height * 2))
+                    fillMode: Image.PreserveAspectFit
+                    smooth: true; mipmap: true; cache: false; asynchronous: true
+                }
+                Repeater { model: root.avatarParts.filter(p => !p.behind); delegate: partDelegate }
             }
 
             // the shell: brushed rust, lighter at the top where the light is, a seam, rivets, patina
@@ -843,28 +904,28 @@ Item {
                 anchors.fill: parent
                 radius: 9
                 gradient: Gradient {
-                    GradientStop { position: 0; color: Qt.lighter(Theme.accent, 1.12) }
-                    GradientStop { position: 0.5; color: Theme.accent }
-                    GradientStop { position: 1; color: Qt.darker(Theme.accent, 1.5) }
+                    GradientStop { position: 0; color: Qt.lighter(root.bodyColor, 1.12) }
+                    GradientStop { position: 0.5; color: root.bodyColor }
+                    GradientStop { position: 1; color: Qt.darker(root.bodyColor, 1.5) }
                 }
                 border.width: 1.2
-                border.color: Qt.darker(Theme.accent, 1.7)
+                border.color: Qt.darker(root.bodyColor, 1.7)
                 Repeater {
                     model: [[7, 50, 5, 0], [44, 56, 4, 1], [10, 76, 3, 0], [46, 8, 3, 1], [40, 76, 4, 0], [6, 62, 3, 1]]
                     Rectangle {
                         required property var modelData
                         x: modelData[0]; y: modelData[1]; width: modelData[2]; height: modelData[2] * 0.8; radius: width / 2
-                        color: modelData[3] === 1 ? Qt.rgba(0.42, 0.75, 0.62, 1) : Qt.darker(Theme.accent, 1.7)
+                        color: modelData[3] === 1 ? Qt.rgba(0.42, 0.75, 0.62, 1) : Qt.darker(root.bodyColor, 1.7)
                         opacity: modelData[3] === 1 ? 0.28 : 0.3
                     }
                 }
                 // rivets
                 Repeater {
                     model: [[5, 5], [50, 5], [5, 78], [50, 78]]
-                    Rectangle { required property var modelData; x: modelData[0]; y: modelData[1]; width: 3; height: 3; radius: 1.5; color: Qt.darker(Theme.accent, 1.9); opacity: 0.8 }
+                    Rectangle { required property var modelData; x: modelData[0]; y: modelData[1]; width: 3; height: 3; radius: 1.5; color: Qt.darker(root.bodyColor, 1.9); opacity: 0.8 }
                 }
                 // the seam under the visor
-                Rectangle { x: 5; y: 49; width: parent.width - 10; height: 1; color: Qt.darker(Theme.accent, 1.8); opacity: 0.55 }
+                Rectangle { x: 5; y: 49; width: parent.width - 10; height: 1; color: Qt.darker(root.bodyColor, 1.8); opacity: 0.55 }
                 Rectangle { x: 8; y: 3; width: parent.width - 20; height: 3; radius: 1.5; color: "#ffffff"; opacity: 0.18 }
                 Rectangle { anchors.fill: parent; radius: parent.radius; color: root.tint; opacity: root.tintAmount }
             }
@@ -875,7 +936,7 @@ Item {
                 visible: !root.wearing
                 x: 6 + root.faceDX; y: 11 + root.faceDY; width: 46; height: 36; radius: 7
                 color: root.visorColor
-                border.width: 1; border.color: Qt.darker(Theme.accent, 2.2)
+                border.width: 1; border.color: Qt.darker(root.bodyColor, 2.2)
                 Rectangle { x: 3; y: 2; width: parent.width - 6; height: 6; radius: 3; color: "#ffffff"; opacity: 0.05 }
 
                 // the eyes: lit blocks that move inside the visor; lids slide over them
@@ -970,10 +1031,10 @@ Item {
             x: root.rx - 13; y: root.ry - 13; width: 26; height: 26
             rotation: root.rr
             scale: root.rs
-            Rectangle { anchors.fill: parent; radius: 5; color: Theme.accent; border.width: 1; border.color: Qt.darker(Theme.accent, 1.6) }
+            Rectangle { anchors.fill: parent; radius: 5; color: root.bodyColor; border.width: 1; border.color: Qt.darker(root.bodyColor, 1.6) }
             Rectangle { x: 3; y: 3; width: parent.width - 10; height: 3; radius: 1.5; color: "#ffffff"; opacity: 0.28 }
             // the pointing finger (it lights at the tip)
-            Rectangle { x: parent.width - 4; y: parent.height / 2 - 3.5; width: 16 * root.rf; height: 7; radius: 3.5; color: Theme.accent; border.width: 1; border.color: Qt.darker(Theme.accent, 1.6); opacity: root.rf }
+            Rectangle { x: parent.width - 4; y: parent.height / 2 - 3.5; width: 16 * root.rf; height: 7; radius: 3.5; color: root.bodyColor; border.width: 1; border.color: Qt.darker(root.bodyColor, 1.6); opacity: root.rf }
             Rectangle { x: parent.width + 11 * root.rf; y: parent.height / 2 - 3; width: 6; height: 6; radius: 3; color: "#fff6e8"; opacity: 0.9 * root.rf }
             // a cup
             Item { visible: root.prop === "cup"; x: 8; y: -12
@@ -1006,7 +1067,7 @@ Item {
                 visible: life > 0
                 opacity: Math.min(1, life * 2.2)
                 rotation: spin
-                Rectangle { visible: q.kind === "flake"; x: -2; y: -1.5; width: 4; height: 3; radius: 1; color: Qt.darker(Theme.accent, 1.3) }
+                Rectangle { visible: q.kind === "flake"; x: -2; y: -1.5; width: 4; height: 3; radius: 1; color: Qt.darker(root.bodyColor, 1.3) }
                 Rectangle { visible: q.kind === "spark"; x: -2.5; y: -2.5; width: 5; height: 5; rotation: 45; radius: 1; color: Theme.warn }
                 Text { visible: q.kind === "heart"; anchors.centerIn: parent; text: "♥"; color: "#ff6f91"; font.pixelSize: 14 }
                 Text { visible: q.kind === "z"; anchors.centerIn: parent; text: "z"; color: Theme.muted; font { pixelSize: 12; bold: true } }
