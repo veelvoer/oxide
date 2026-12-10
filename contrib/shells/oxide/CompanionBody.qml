@@ -11,6 +11,7 @@
 // Gestures: play("shrug") ... see `gestureNames`; pointAt(x, y) in stage coordinates (120 x 132 units); step(speed) while walking.
 import QtQuick
 import QtQuick.Shapes
+import QtQuick.Effects
 
 Item {
     id: root
@@ -59,6 +60,7 @@ Item {
     property string avatar: ""
     property var avatarInfo: ({})
     readonly property bool wearing: avatar !== "" && !!avatarInfo && !!avatarInfo.files
+    readonly property bool isPhoto: wearing && avatarInfo.kind === "photo"
     readonly property var avatarParts: wearing && avatarInfo.parts ? avatarInfo.parts : []
     // the mouth of an avatar opens and closes unevenly while it talks
     property real avTalk: 0
@@ -886,9 +888,76 @@ Item {
                 scale: 1 + 0.01 * root.breath
                 readonly property real k: width / 128
                 Repeater { model: root.avatarParts.filter(p => p.behind); delegate: partDelegate }
+                // an avatar made from a photo: masked to its shape, breathing and swaying, blinking and talking with the body's own state
+                Item {
+                    id: photoBox
+                    visible: root.isPhoto
+                    anchors.fill: parent
+                    readonly property string shape: (root.avatarInfo && root.avatarInfo.shape) || "circle"
+                    readonly property string anim: (root.avatarInfo && root.avatarInfo.anim) || "alive"
+                    readonly property bool moves: anim !== "none"
+                    readonly property bool lively: anim === "alive"
+                    readonly property var er: (root.avatarInfo && root.avatarInfo.eyes) || [0.2, 0.32, 0.6, 0.12]
+                    readonly property var mr: (root.avatarInfo && root.avatarInfo.mouth) || [0.33, 0.6, 0.34, 0.13]
+                    property real sway: 0
+                    property real bob: 0
+                    SequentialAnimation on sway {
+                        running: photoBox.visible && photoBox.moves && root.alive && !root.asleep; loops: Animation.Infinite
+                        NumberAnimation { to: 1.6; duration: 3200; easing.type: Easing.InOutSine }
+                        NumberAnimation { to: -1.6; duration: 3200; easing.type: Easing.InOutSine }
+                    }
+                    SequentialAnimation on bob {
+                        running: photoBox.visible && photoBox.moves && root.alive && !root.asleep; loops: Animation.Infinite
+                        NumberAnimation { to: 1.6; duration: 2300; easing.type: Easing.InOutSine }
+                        NumberAnimation { to: -0.8; duration: 2500; easing.type: Easing.InOutSine }
+                    }
+                    Item {
+                        id: pic
+                        width: parent.width; height: parent.height
+                        transformOrigin: Item.Bottom
+                        rotation: photoBox.sway
+                        y: photoBox.bob
+                        layer.enabled: true
+                        layer.effect: MultiEffect { maskEnabled: photoBox.shape !== "square"; maskSource: maskItem; maskThresholdMin: 0.5; maskSpreadAtMin: 1.0 }
+                        Image {
+                            id: photo
+                            anchors.fill: parent
+                            fillMode: Image.PreserveAspectCrop
+                            source: root.isPhoto ? root.avatarFile : ""
+                            sourceSize: Qt.size(640, 640)
+                            smooth: true; mipmap: true; cache: false; asynchronous: true
+                        }
+                        // the eyes close (a blink, or asleep): skin from just above them is drawn over them
+                        ShaderEffectSource {
+                            sourceItem: photo
+                            sourceRect: Qt.rect(photoBox.er[0] * photo.width, Math.max(0, (photoBox.er[1] - photoBox.er[3] * 1.15) * photo.height), photoBox.er[2] * photo.width, photoBox.er[3] * photo.height)
+                            x: photoBox.er[0] * photo.width; y: photoBox.er[1] * photo.height; width: photoBox.er[2] * photo.width; height: photoBox.er[3] * photo.height
+                            opacity: photoBox.lively ? Math.max(root.blink, (root.lidL + root.lidR) / 2 > 0.7 ? 1 : 0) : 0
+                            visible: opacity > 0.01
+                            live: true
+                        }
+                        // the mouth: its strip stretches down while it talks
+                        ShaderEffectSource {
+                            sourceItem: photo
+                            sourceRect: Qt.rect(photoBox.mr[0] * photo.width, photoBox.mr[1] * photo.height, photoBox.mr[2] * photo.width, photoBox.mr[3] * photo.height)
+                            x: photoBox.mr[0] * photo.width; y: photoBox.mr[1] * photo.height; width: photoBox.mr[2] * photo.width
+                            height: photoBox.mr[3] * photo.height * (1 + 0.55 * (root.avTalk + root.mouthOpen * 0.5))
+                            opacity: photoBox.lively && (root.speaking || root.mouthOpen > 0.05) ? 1 : 0
+                            visible: opacity > 0.01
+                            live: true
+                        }
+                    }
+                    Rectangle {
+                        id: maskItem
+                        anchors.fill: parent
+                        visible: false
+                        layer.enabled: true
+                        radius: photoBox.shape === "circle" ? width / 2 : photoBox.shape === "rounded" ? width * 0.18 : 0
+                    }
+                }
                 Image {
                     anchors.fill: parent
-                    visible: source != ""
+                    visible: source != "" && !root.isPhoto
                     source: root.avatarFile
                     sourceSize: Qt.size(Math.round(width * 2), Math.round(height * 2))
                     fillMode: Image.PreserveAspectFit

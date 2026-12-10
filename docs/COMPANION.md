@@ -79,3 +79,7 @@ landing), and a big move is often accompanied by a blink. Flips and spins last a
 ### Avatars with parts
 
 `create` also takes `parts`: `{name: {svg, role, pivot: [x, y], loop: {prop, from, to, ms}, behind}}`. Each part's svg is the same 128 x 128 canvas with only that piece drawn (the main svg leaves it out). `role` ties the part to the body's own animation: `armL` / `armR` follow the hands (swing, wave, point, clap), `eyes` look and blink, `mouth` opens while it talks, `head` leans and lags, `tail` / `ear` / `antenna` swing with the movement. `loop` (`prop` is rotation, x, y or scale) makes a part move by itself all the time; `pivot` is the point it turns about. Draw order: parts marked `behind` first, then the main picture, then the others.
+
+### Avatars from a photo
+
+`avatar` with `op=photo`, `name` and `path` (or Settings > Assistant > Avatars, or drop a picture on the Settings window) makes an avatar from a photo: `shape` circle, rounded or square, `anim` none, gentle (breathing, swaying) or alive (also blinking and a mouth that moves while it talks), and `eyes` / `mouth` as `[x, y, w, h]` fractions of the picture for where they are (the defaults suit a portrait; adjust them in Settings). The photo is copied into `~/.config/oxide/avatars/`.
