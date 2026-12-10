@@ -75,3 +75,7 @@ A gesture is a list of timed poses; the springs of the body do the moving. On to
 pace and size, hands swing in arcs and overshoot, the eyes look where the body is going before it goes there, the face lags a
 little behind the shell, the body stretches while it rises and squashes when it lands (with a puff of dust after a hard
 landing), and a big move is often accompanied by a blink. Flips and spins last as long as the jump they are part of.
+
+### Avatars with parts
+
+`create` also takes `parts`: `{name: {svg, role, pivot: [x, y], loop: {prop, from, to, ms}, behind}}`. Each part's svg is the same 128 x 128 canvas with only that piece drawn (the main svg leaves it out). `role` ties the part to the body's own animation: `armL` / `armR` follow the hands (swing, wave, point, clap), `eyes` look and blink, `mouth` opens while it talks, `head` leans and lags, `tail` / `ear` / `antenna` swing with the movement. `loop` (`prop` is rotation, x, y or scale) makes a part move by itself all the time; `pivot` is the point it turns about. Draw order: parts marked `behind` first, then the main picture, then the others.

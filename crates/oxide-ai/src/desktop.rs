@@ -330,6 +330,40 @@ pub fn avatar(input: &Value) -> ToolOutput {
                     variants.push((mood.clone(), v.to_string()));
                 }
             }
+            // parts: moving pieces drawn on their own (same 128 x 128 picture, drawn only the piece), bound to a role of the body's own
+            // animation (so every gesture moves them) and/or looping by themselves (a tail that wags)
+            const ROLES: &[&str] = &["armL", "armR", "head", "eyes", "mouth", "tail", "ear", "antenna", "body", ""];
+            let mut parts: Vec<(String, String, Value)> = vec![];
+            if let Some(o) = input["parts"].as_object() {
+                if o.len() > 12 {
+                    return err("parts: twelve at most");
+                }
+                for (pname, p) in o {
+                    let Some(pn) = clean_name(pname) else { return err("parts: names are letters, digits, - and _") };
+                    let Some(psvg) = p["svg"].as_str() else { return err(format!("parts.{pname}: svg is the text of an svg file")) };
+                    if let Err(e) = check_svg(psvg) {
+                        return err(format!("part {pname}: {e}"));
+                    }
+                    let role = p["role"].as_str().unwrap_or("");
+                    if !ROLES.contains(&role) {
+                        return err(format!("parts.{pname}.role must be one of {} (or none, for a part that only loops)", ROLES.iter().filter(|r| !r.is_empty()).copied().collect::<Vec<_>>().join(", ")));
+                    }
+                    let pivot = p["pivot"].as_array().filter(|a| a.len() == 2).map(|a| json!([a[0].as_f64().unwrap_or(64.0).clamp(0.0, 128.0), a[1].as_f64().unwrap_or(64.0).clamp(0.0, 128.0)])).unwrap_or_else(|| json!([64, 64]));
+                    // a loop: {prop: rotation|x|y|scale, from, to, ms}
+                    let lp = &p["loop"];
+                    let looped = if lp.is_object() {
+                        let prop = lp["prop"].as_str().unwrap_or("rotation");
+                        if !["rotation", "x", "y", "scale"].contains(&prop) {
+                            return err(format!("parts.{pname}.loop.prop must be rotation, x, y or scale"));
+                        }
+                        json!({"prop": prop, "from": lp["from"].as_f64().unwrap_or(-10.0).clamp(-90.0, 90.0), "to": lp["to"].as_f64().unwrap_or(10.0).clamp(-90.0, 90.0), "ms": lp["ms"].as_f64().unwrap_or(700.0).clamp(120.0, 8000.0)})
+                    } else {
+                        Value::Null
+                    };
+                    let meta = json!({"role": role, "pivot": pivot, "behind": p["behind"].as_bool().unwrap_or(false), "loop": looped});
+                    parts.push((pn, psvg.to_string(), meta));
+                }
+            }
             if std::fs::create_dir_all(&dir).is_err() {
                 return err("cannot make the avatars folder");
             }
@@ -348,6 +382,18 @@ pub fn avatar(input: &Value) -> ToolOutput {
                 }
                 files.insert(mood.clone(), json!(f));
             }
+            let mut part_list = vec![];
+            for (pn, psvg, meta) in &parts {
+                let f = format!("{name}-{stamp}.part-{pn}.svg");
+                if std::fs::write(dir.join(&f), psvg).is_err() {
+                    return err("cannot write the avatar");
+                }
+                files.insert(format!("part:{pn}"), json!(f));
+                let mut m = meta.clone();
+                m["name"] = json!(pn);
+                m["file"] = json!(f);
+                part_list.push(m);
+            }
             // the old files of the same name go
             let manifest = dir.join(format!("{name}.json"));
             if let Some(old) = std::fs::read_to_string(&manifest).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).and_then(|v| v["files"].as_object().cloned()) {
@@ -357,7 +403,7 @@ pub fn avatar(input: &Value) -> ToolOutput {
             }
             let hands = input["hands"].as_bool().unwrap_or(false);
             let scale = input["scale"].as_f64().unwrap_or(1.0).clamp(0.5, 1.8);
-            let m = json!({"name": name, "files": files, "hands": hands, "scale": scale});
+            let m = json!({"name": name, "files": files, "hands": hands, "scale": scale, "parts": part_list});
             if std::fs::write(&manifest, serde_json::to_string_pretty(&m).unwrap_or_default()).is_err() {
                 return err("cannot write the avatar");
             }
@@ -365,7 +411,7 @@ pub fn avatar(input: &Value) -> ToolOutput {
                 if let Err(e) = set_avatar(&name) {
                     return err(e);
                 }
-                return ok(format!("{name} is made and worn now (mood variants: {}). Look at it with a screenshot and improve it (create again with the same name) if it is not right; `use` with name \"default\" goes back to the original look.", if variants.is_empty() { "none".into() } else { variants.iter().map(|v| v.0.clone()).collect::<Vec<_>>().join(", ") }));
+                return ok(format!("{name} is made and worn now (mood variants: {}; moving parts: {}). Look at it with a screenshot and improve it (create again with the same name) if it is not right; `use` with name \"default\" goes back to the original look.", if variants.is_empty() { "none".into() } else { variants.iter().map(|v| v.0.clone()).collect::<Vec<_>>().join(", ") }, if parts.is_empty() { "none: it only moves as one picture, add parts to give it animations of its own".into() } else { parts.iter().map(|p| p.0.clone()).collect::<Vec<_>>().join(", ") }));
             }
             ok(format!("{name} is made (not worn: use it with op=use)"))
         }
