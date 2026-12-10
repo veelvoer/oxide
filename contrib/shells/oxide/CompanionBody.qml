@@ -49,6 +49,17 @@ Item {
     property real tintAmount: 0
     // what the hands hold: "" | "cup" | "lens" | "book" | "mic"
     property string prop: ""
+    // an avatar the assistant drew for itself (see the `avatar` tool) replaces the robot: avatarInfo is its manifest
+    // ({files: {default, mood...}, hands, scale}), the pictures are in ~/.config/oxide/avatars
+    property string avatar: ""
+    property var avatarInfo: ({})
+    readonly property bool wearing: avatar !== "" && !!avatarInfo && !!avatarInfo.files
+    readonly property real avatarScale: wearing && avatarInfo.scale ? avatarInfo.scale : 1
+    readonly property string avatarFile: {
+        if (!wearing) return "";
+        const f = avatarInfo.files[mood] || avatarInfo.files["default"];
+        return f ? "file://" + Theme.configDir + "/avatars/" + f : "";
+    }
     Behavior on eyeOpen { NumberAnimation { duration: Theme.fast; easing.type: Easing.OutCubic } }
     Behavior on lidL { NumberAnimation { duration: Theme.fast; easing.type: Easing.OutCubic } }
     Behavior on lidR { NumberAnimation { duration: Theme.fast; easing.type: Easing.OutCubic } }
@@ -63,6 +74,9 @@ Item {
     Behavior on tintAmount { NumberAnimation { duration: Theme.normal } }
 
     // where the eyes look: the mood's own direction plus the pointer, glances and what it points at
+    property real gaze: 0
+    property real faceDX: 0
+    property real faceDY: 0
     property real sx: 0                // tiny quick eye movements (saccades): the eyes are never perfectly still
     property real sy: 0
     Behavior on sx { NumberAnimation { duration: 70 } }
@@ -72,7 +86,7 @@ Item {
     property real aimX: 0             // set while pointing
     property real aimY: 0
     property real aim: 0
-    readonly property real eyeX: Math.max(-1, Math.min(1, look[mood][0] + lookX + gx + sx + aimX * aim))
+    readonly property real eyeX: Math.max(-1, Math.min(1, look[mood][0] + lookX + gx + sx + gaze + aimX * aim))
     readonly property real eyeY: Math.max(-1, Math.min(1, look[mood][1] + lookY + gy + sy + aimY * aim))
     Behavior on gx { NumberAnimation { duration: Theme.normal; easing.type: Easing.OutCubic } }
     Behavior on gy { NumberAnimation { duration: Theme.normal; easing.type: Easing.OutCubic } }
@@ -126,7 +140,7 @@ Item {
     property real tbx: 0
     // springs: stiffness and damping per part (well damped: it has weight, it does not wobble like jelly)
     property real handK: 190
-    property real handC: 15
+    property real handC: 16.5
     property bool moving: false
     // a hand held by the mouse: which ("l" / "r" / "") and where (stage units); the arm limits how far it comes
     property string grabSide: ""
@@ -172,13 +186,23 @@ Item {
                 if (bvy < -190) {
                     sqv -= Math.min(5, -bvy / 280);          // a short squash when it lands
                     flakes(Math.min(4, Math.round(-bvy / 340)), 0.9);
+                    if (bvy < -420) { fx("puff", 1, cx + bx - 22, 122); fx("puff", 1, cx + bx + 22, 122); }
                     bvy = -bvy * 0.12;
                     by = 0.001;
                 } else { bvy = 0; by = 0; }
             }
             busy = true;
         }
-        let r = spring(sq, sqv, tsq, 300, 17, dt); sq = Math.max(-0.3, Math.min(0.3, r[0])); sqv = r[1];
+        // the eyes lead: they look where it leans and where the hands go, before the body gets there
+        const gazeTarget = busyGesture && !pointing ? Math.max(-0.55, Math.min(0.55, ttilt * 0.05 + (trx + tlx) * 0.004)) : 0;
+        gaze += (gazeTarget - gaze) * Math.min(1, dt * 9);
+        // the face lags behind the shell a little (it is a screen on a body that moves): it slides against the acceleration
+        const fdx = Math.max(-3, Math.min(3, -(bvx * 0.035 + tiltv * 0.018)));
+        const fdy = Math.max(-3, Math.min(3, -bvy * 0.004 + sqv * 0.3));
+        faceDX += (fdx - faceDX) * Math.min(1, dt * 14); faceDY += (fdy - faceDY) * Math.min(1, dt * 14);
+        // stretched while it rises fast, squashed while it falls (the volume stays)
+        const vstretch = Math.max(-0.07, Math.min(0.1, bvy * 0.00017));
+        let r = spring(sq, sqv, tsq + vstretch, 300, 17, dt); sq = Math.max(-0.3, Math.min(0.3, r[0])); sqv = r[1];
         r = spring(tilt, tiltv, ttilt + lean * 4 + lookX * 2.6, 230, 16, dt); tilt = r[0]; tiltv = r[1];
         r = spring(bx, bvx, tbx + swayX, 170, 15, dt); bx = r[0]; bvx = r[1];
         r = spring(ant, antv, -tilt * 0.9, 300, 8, dt); ant = r[0]; antv = r[1];
@@ -343,21 +367,40 @@ Item {
         if (queue.length === 0) { busyGesture = false; current = ""; restPose(); return; }
         const s = queue.shift();
         s.fn();
+        // a big movement is often accompanied by a blink
+        if (Math.random() < 0.14 && !asleep) blinkNow();
         wake();
         seq.interval = Math.max(1, queue.length > 0 ? queue[0].t - s.t : 260);
         seq.restart();
     }
     function run(steps, name) {
         // steps: [[ms, fn], ...] with ms measured from the start
-        queue = steps.map(s => ({ t: s[0], fn: s[1] }));
+        // no two performances are the same: the pace and the sizes vary a little, and each step lands a hair early or late
+        const pace = 0.9 + Math.random() * 0.2;
+        vary = 0.93 + Math.random() * 0.14;
+        let last = 0;
+        queue = steps.map(s => { const t = Math.max(last, Math.round(s[0] * pace + (s[0] > 0 ? (Math.random() - 0.5) * 36 : 0))); last = t; return { t: t, fn: s[1] }; });
         busyGesture = true;
         current = name || "";
         seq.stop();
         seq.interval = Math.max(1, queue[0].t);
         seq.restart();
     }
-    function handL(x, y, turn, sc, finger) { tlx = x; tly = y; tlr = turn || 0; tls = sc === undefined ? 1 : sc; tlf = finger || 0; }
-    function handR(x, y, turn, sc, finger) { trx = x; tryy = y; trr = turn || 0; trs = sc === undefined ? 1 : sc; trf = finger || 0; }
+    // A hand does not go in a straight line: it swings in an arc (a push to the side of the way it goes) and a gesture is never
+    // exactly the same twice (the sizes vary a little).
+    property real vary: 1
+    function handL(x, y, turn, sc, finger) {
+        if (busyGesture && !pointing) { x *= vary; y *= vary; }
+        const dx = x - tlx, dy = y - tly;
+        if (Math.abs(dx) + Math.abs(dy) > 14 && busyGesture) { lvx += -dy * 1.7; lvy += dx * 1.7; }
+        tlx = x; tly = y; tlr = turn || 0; tls = sc === undefined ? 1 : sc; tlf = finger || 0;
+    }
+    function handR(x, y, turn, sc, finger) {
+        if (busyGesture && !pointing) { x *= vary; y *= vary; }
+        const dx = x - trx, dy = y - tryy;
+        if (Math.abs(dx) + Math.abs(dy) > 14 && busyGesture) { rvx += dy * 1.7; rvy += -dx * 1.7; }
+        trx = x; tryy = y; trr = turn || 0; trs = sc === undefined ? 1 : sc; trf = finger || 0;
+    }
     // the face goes back to what the mood says (gestures set the numbers by hand, which ends the bindings)
     function bindFace() {
         eyeOpen = Qt.binding(() => ({ idle: 1.06, thinking: 0.95, listening: 1.15, working: 0.9, happy: 1.05, confused: 1, sleeping: 0.06 })[root.mood]);
@@ -588,9 +631,9 @@ Item {
                  [1120, () => { ttilt = -7; R(48, -44, -40, 1.08); L(-48, -44, 40, 1.08); jump(320); }], [1400, () => { ttilt = 7; R(44, 22); L(-44, -20); jump(230); }],
                  [1680, () => { ttilt = -7; R(44, -20); L(-44, 22); jump(230); fx("note", 1, 40, 30); }], [2000, () => {}]], name); break;
         case "spin":
-            run([[0, () => { tsq = -0.12; R(40, 18, 0, 1); L(-40, 18); }], [150, () => { tsq = 0; jump(400); spinAnim.restart(); R(60, -10, -30, 1.08); L(-60, -10, 30, 1.08); }], [950, () => {}]], name); break;
+            run([[0, () => { tsq = -0.12; R(40, 18, 0, 1); L(-40, 18); }], [150, () => { tsq = 0; jump(620); spinAnim.restart(); R(60, -10, -30, 1.08); L(-60, -10, 30, 1.08); }], [950, () => {}]], name); break;
         case "flip":
-            run([[0, () => { tsq = -0.22; R(36, 18); L(-36, 18); }], [150, () => { tsq = 0.08; jump(650); flipAnim.restart(); R(34, -10, -60, 1); L(-34, -10, 60, 1); }], [1000, () => { tsq = 0; }], [1300, () => {}]], name); break;
+            run([[0, () => { tsq = -0.22; R(36, 18); L(-36, 18); }], [150, () => { tsq = 0.08; jump(900); flipAnim.restart(); R(34, -10, -60, 1); L(-34, -10, 60, 1); }], [1000, () => { tsq = 0; }], [1300, () => {}]], name); break;
         case "jump":
             run([[0, () => { tsq = -0.16; R(40, 14); L(-40, 14); }], [150, () => { tsq = 0; jump(520); R(48, -26, -30, 1.08); L(-48, -26, 30, 1.08); }], [900, () => {}]], name); break;
         case "laugh":
@@ -694,9 +737,9 @@ Item {
     }
     // spin and flip: the whole body turns once (a number that runs 0 to 360)
     property real turn: 0
-    NumberAnimation { id: spinAnim; target: root; property: "turn"; from: 0; to: 360; duration: 620; easing.type: Easing.InOutCubic; onFinished: root.turn = 0 }
+    NumberAnimation { id: spinAnim; target: root; property: "turn"; from: 0; to: 360; duration: 400; easing.type: Easing.InOutCubic; onFinished: root.turn = 0 }
     property real flipAngle: 0
-    NumberAnimation { id: flipAnim; target: root; property: "flipAngle"; from: 0; to: -360; duration: 760; easing.type: Easing.InOutCubic; onFinished: root.flipAngle = 0 }
+    NumberAnimation { id: flipAnim; target: root; property: "flipAngle"; from: 0; to: -360; duration: 540; easing.type: Easing.InOutCubic; onFinished: root.flipAngle = 0 }
     property real wink: 0
     SequentialAnimation { id: winkAnim
         NumberAnimation { target: root; property: "wink"; to: 1; duration: 110 }
@@ -741,6 +784,7 @@ Item {
         // the left hand (the logo's pale tile)
         Item {
             id: leftHand
+            visible: !root.wearing || !!(root.avatarInfo && root.avatarInfo.hands)
             x: root.lx - 13; y: root.ly - 13; width: 26; height: 26
             rotation: root.lr
             scale: root.ls
@@ -767,6 +811,7 @@ Item {
             // the antenna with its status light
             Item {
                 id: antenna
+                visible: !root.wearing
                 x: 29; y: 1; width: 0; height: 0
                 rotation: root.ant
                 Rectangle { x: -1.1; y: -12; width: 2.2; height: 13; radius: 1.1; color: Theme.muted; opacity: 0.85 }
@@ -778,9 +823,23 @@ Item {
                 }
             }
 
+            // the avatar: one picture that gets all the body's movement (it stands on the floor, its middle at the body's middle)
+            Image {
+                visible: root.wearing && source != ""
+                width: 120 * root.avatarScale; height: 120 * root.avatarScale
+                x: 29 - width / 2; y: 86 - height
+                source: root.avatarFile
+                sourceSize: Qt.size(Math.round(width * 2), Math.round(height * 2))
+                fillMode: Image.PreserveAspectFit
+                smooth: true; mipmap: true; cache: false; asynchronous: true
+                transformOrigin: Item.Bottom
+                scale: 1 + 0.01 * root.breath
+            }
+
             // the shell: brushed rust, lighter at the top where the light is, a seam, rivets, patina
             Rectangle {
                 id: shell
+                visible: !root.wearing
                 anchors.fill: parent
                 radius: 9
                 gradient: Gradient {
@@ -813,7 +872,8 @@ Item {
             // ---- the visor: a dark screen with a face of light
             Rectangle {
                 id: visor
-                x: 6; y: 11; width: 46; height: 36; radius: 7
+                visible: !root.wearing
+                x: 6 + root.faceDX; y: 11 + root.faceDY; width: 46; height: 36; radius: 7
                 color: root.visorColor
                 border.width: 1; border.color: Qt.darker(Theme.accent, 2.2)
                 Rectangle { x: 3; y: 2; width: parent.width - 6; height: 6; radius: 3; color: "#ffffff"; opacity: 0.05 }
@@ -891,8 +951,9 @@ Item {
             }
 
             // the chest: a panel with the four tiles of the logo; they run round while it thinks or works
-            Rectangle { x: 10; y: 57; width: 38; height: 22; radius: 5; color: "#1b0f0b"; opacity: 0.5 }
+            Rectangle { visible: !root.wearing; x: 10; y: 57; width: 38; height: 22; radius: 5; color: "#1b0f0b"; opacity: 0.5 }
             Item {
+                visible: !root.wearing
                 x: 29 - 13; y: 61
                 Rectangle { x: 0; y: 0; width: 8; height: 14; radius: 2; color: "#fff1e2"; opacity: root.tileGlow(0) }
                 Rectangle { x: 10; y: 0; width: 7; height: 6.5; radius: 2; color: "#fff1e2"; opacity: root.tileGlow(1) }
@@ -901,9 +962,11 @@ Item {
             }
         }
 
+        // (the right hand follows, in front of the body)
         // the right hand (the logo's solid small tile), in front of the body
         Item {
             id: rightHand
+            visible: !root.wearing || !!(root.avatarInfo && root.avatarInfo.hands)
             x: root.rx - 13; y: root.ry - 13; width: 26; height: 26
             rotation: root.rr
             scale: root.rs

@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.29.0
+
+From the Oxide notes in your Brain (improvement plan and market research):
+
+* A scrolling layout (the most asked-for one in the research): every window is a column on an endless strip that slides to the focused window. Settings > Layout (a third card, with the column width), `general.layout = "scrolling"`, and the cycle-layout key goes dwindle, master, scrolling. Focus moves with Super+Left/Right.
+* Safe mode: after two crashes in a row `oxide-session` starts the compositor with `--safe-mode` (default settings, no autostart, nothing is saved) so you can always get to Settings.
+* The config file has a version now; a file from before it (or an older layout) is copied to `oxide.toml.bak-vN` before it is rewritten, so an update can never cost you your settings.
+* Updates install only tagged releases by default (`[update] tagged_only`), and `verify_signatures = true` also requires a valid signature on the tag (`git verify-tag`).
+* The Windows host's self-update and the scrcpy download are checked against their SHA-256 (a `.sha256` file next to the release asset; the checksum in scrcpy's release notes) and are refused when they do not match or none is published. Linux releases now carry a `SHA256SUMS` file.
+
+The mascot:
+
+* It can draw itself new looks: the assistant's new `avatar` tool makes avatars from SVG drawings (with optional drawings for the moods), and the mascot wears one instead of the robot. Settings > Assistant > Companion > Look picks one. See docs/COMPANION.md.
+* The tricks look more real: every performance varies in pace and size, the hands swing in arcs, the eyes look where the body is going before it goes, the face lags a little behind the shell, the body stretches while it rises and squashes on landing (with dust after a hard one), a big move is often accompanied by a blink, and flips and spins last as long as their jump.
+
 ## 0.28.0
 
 * Fixed: after changing the screen scale everything stayed blurry or pixelated, also after putting it back to 1. Windows, panels and the shell were only told their scale when they were created, so anything that was already open kept drawing for the old scale and was stretched. Every surface is told the new scale now (both the fractional one and the whole-number one), at once, whenever the scale changes. Also, a screen whose entry was removed from the config goes back to scale 1 instead of keeping the last scale.

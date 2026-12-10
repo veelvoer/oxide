@@ -95,10 +95,47 @@ fn latest(repo: &str, branch: &str) -> Result<String, String> {
     out.split_whitespace().next().map(str::to_string).ok_or_else(|| format!("branch {branch} not found"))
 }
 
+/// The newest release tag (`v1.2.3`) of the repository and the commit it points at, asked from the remote.
+fn latest_tag(repo: &str) -> Result<(String, String), String> {
+    let out = git(None, &["ls-remote", "--tags", repo, "refs/tags/v*"])?;
+    let mut best: Option<(Vec<u64>, String, String)> = None;
+    let mut peeled: std::collections::HashMap<String, String> = Default::default();
+    let mut direct: Vec<(String, String)> = vec![];
+    for line in out.lines() {
+        let mut it = line.split_whitespace();
+        let (Some(hash), Some(name)) = (it.next(), it.next()) else { continue };
+        let Some(tag) = name.strip_prefix("refs/tags/") else { continue };
+        // an annotated tag lists the tag object and, with ^{}, the commit it points at
+        match tag.strip_suffix("^{}") {
+            Some(t) => {
+                peeled.insert(t.to_string(), hash.to_string());
+            }
+            None => direct.push((tag.to_string(), hash.to_string())),
+        }
+    }
+    for (tag, hash) in direct {
+        let ver: Vec<u64> = tag.trim_start_matches('v').split('.').map(|p| p.parse().unwrap_or(0)).collect();
+        let commit = peeled.get(&tag).cloned().unwrap_or(hash);
+        if best.as_ref().is_none_or(|b| ver > b.0) {
+            best = Some((ver, tag, commit));
+        }
+    }
+    best.map(|(_, t, c)| (t, c)).ok_or_else(|| "no release tag (v1.2.3) found in the repository".to_string())
+}
+
+/// The commit an update would install: the newest tagged release (default), or the head of the branch.
+fn target_commit(cfg: &oxide_config::UpdateCfg) -> Result<String, String> {
+    if cfg.tagged_only {
+        latest_tag(&cfg.repo).map(|(_, c)| c)
+    } else {
+        latest(&cfg.repo, &cfg.branch)
+    }
+}
+
 /// Ok(Some(commit)) when a newer version exists.
 pub fn check() -> Result<Option<String>, String> {
     let cfg = oxide_config::Config::load().unwrap_or_default().update;
-    let head = latest(&cfg.repo, &cfg.branch)?;
+    let head = target_commit(&cfg)?;
     let have = installed();
     set_status(|s| {
         s.insert("checked".into(), json!(now()));
@@ -165,8 +202,20 @@ pub fn run() -> Result<Option<String>, String> {
         git(Some(&src), &["remote", "set-url", "origin", &cfg.repo])?;
         git(Some(&src), &["fetch", "--quiet", "origin", &cfg.branch])?;
     }
-    let target = format!("origin/{}", cfg.branch);
-    let head = git(Some(&src), &["rev-parse", &target])?;
+    let head = if cfg.tagged_only {
+        // the newest release tag, fetched with its history; with signatures required, `git verify-tag` must accept it
+        let (tag, commit) = latest_tag(&cfg.repo)?;
+        git(Some(&src), &["fetch", "--quiet", "--tags", "origin"])?;
+        if cfg.verify_signatures {
+            git(Some(&src), &["verify-tag", &tag]).map_err(|e| format!("the release tag {tag} has no valid signature: {e}"))?;
+        }
+        commit
+    } else {
+        if cfg.verify_signatures {
+            return Err("verify_signatures needs tagged_only (signatures are checked on release tags)".into());
+        }
+        git(Some(&src), &["rev-parse", &format!("origin/{}", cfg.branch)])?
+    };
     let have = installed();
     if have.as_deref() == Some(head.as_str()) {
         set_status(|s| {

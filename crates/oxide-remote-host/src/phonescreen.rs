@@ -73,6 +73,15 @@ pub fn install_tools(status: Status) {
             say("The download failed.");
             return;
         }
+        // scrcpy's release notes list the SHA-256 of every file: the zip is unpacked only if it matches
+        say("Checking the download…");
+        let notes = curl().args(["-sL", "--max-time", "20", &format!("https://api.github.com/repos/Genymobile/scrcpy/releases/tags/{tag}")]).output().map(|o| String::from_utf8_lossy(&o.stdout).to_string()).unwrap_or_default();
+        let want = crate::verify::hash_after(&notes, &format!("scrcpy-win64-{tag}.zip"));
+        if want.is_none() || want != crate::verify::sha256_file(&zip) {
+            let _ = std::fs::remove_file(&zip);
+            say("The download does not match its published checksum, so it was not unpacked.");
+            return;
+        }
         say("Unpacking…");
         // tar.exe ships with Windows 10 and later and reads zip files
         let ok = cmd(std::path::Path::new("tar.exe")).arg("-xf").arg(&zip).arg("-C").arg(&dir).status().is_ok_and(|s| s.success());

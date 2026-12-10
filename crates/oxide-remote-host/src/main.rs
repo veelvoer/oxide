@@ -10,6 +10,7 @@ mod server;
 mod stats;
 mod store;
 mod update;
+mod verify;
 
 use std::{
     sync::{Arc, Mutex},
