@@ -60,6 +60,26 @@ fn run(args: &[&str], stdin: Option<&str>) -> Result<String, String> {
     }
 }
 
+/// The accounts on this computer, read without any rights (the list needs no password).
+fn local_list() -> String {
+    let out = Command::new("getent").arg("passwd").output().map(|o| String::from_utf8_lossy(&o.stdout).to_string()).unwrap_or_default();
+    let mut lines = vec![];
+    for l in out.lines() {
+        let f: Vec<&str> = l.split(':').collect();
+        if f.len() < 7 {
+            continue;
+        }
+        let uid: u32 = f[2].parse().unwrap_or(0);
+        if !(1000..60000).contains(&uid) || f[6].contains("nologin") || f[6].contains("false") {
+            continue;
+        }
+        let ours = if f[4].contains("oxide-account") { "ours" } else { "" };
+        let groups = Command::new("id").args(["-nG", f[0]]).output().map(|o| String::from_utf8_lossy(&o.stdout).trim().replace(' ', ",")).unwrap_or_default();
+        lines.push(format!("{}\t{}\t{}\t{}\tnever", f[0], f[4].split(',').next().unwrap_or(""), ours, groups));
+    }
+    lines.join("\n")
+}
+
 fn parse(list: &str) -> Vec<Account> {
     list.lines()
         .filter_map(|l| {
@@ -74,7 +94,7 @@ fn job(ctx: &egui::Context, st: &Arc<Mutex<State>>, f: impl FnOnce() -> Result<S
     let (ctx, st) = (ctx.clone(), st.clone());
     std::thread::spawn(move || {
         let r = f();
-        let list = run(&["list"], None).ok();
+        let list = Some(local_list());
         let mut s = st.lock().unwrap();
         s.busy = false;
         s.msg = match r {
@@ -113,14 +133,11 @@ pub fn page(_app: &mut App, ui: &mut Ui) {
             drop(s);
             let (c2, st2) = (ctx.clone(), st.clone());
             std::thread::spawn(move || {
-                let l = run(&["list"], None);
+                let l = local_list();
                 let mut s = st2.lock().unwrap();
                 s.busy = false;
                 s.loaded = true;
-                match l {
-                    Ok(l) => s.accounts = parse(&l),
-                    Err(e) => s.msg = e,
-                }
+                s.accounts = parse(&l);
                 c2.request_repaint();
             });
         }
@@ -131,7 +148,7 @@ pub fn page(_app: &mut App, ui: &mut Ui) {
     card(ui, "Guest", |ui| {
         text_row(ui, "Stays for (hours)", "A guest gets a random password that you read out to them, can only play sound and use the screen, and the account and its files are removed when the time is up.", false, &mut s.guest_hours, "24");
         row(ui, "Make a guest account", "", true, |ui| {
-            if !busy && primary_button(ui, "Make a guest").clicked() {
+            if ui.add_enabled(!busy, egui::Button::new("Make a guest")).clicked() {
                 let h = s.guest_hours.trim().to_string();
                 let st2 = st.clone();
                 job(&ctx, &st2, move || run(&["guest", &h], None));
@@ -152,7 +169,7 @@ pub fn page(_app: &mut App, ui: &mut Ui) {
         toggle_row(ui, "USB sticks and drives", "", false, &mut s.storage);
         toggle_row(ui, "Administrator", "Can change anything on this computer. Do not give this to a friend.", false, &mut s.admin);
         row(ui, "", "Their files stay private: nobody else can read their folder, and they cannot read yours.", true, |ui| {
-            if !busy && primary_button(ui, "Make the account").clicked() {
+            if ui.add_enabled(!busy, egui::Button::new("Make the account")).clicked() {
                 let mut extra = vec![];
                 for (on, n) in [(s.sound, "sound"), (s.graphics, "graphics"), (s.printer, "printer"), (s.storage, "storage"), (s.admin, "admin")] {
                     if on {
@@ -178,7 +195,7 @@ pub fn page(_app: &mut App, ui: &mut Ui) {
             row(ui, &format!("{}{}", a.name, if a.full.is_empty() || a.full == a.name { String::new() } else { format!(" ({})", a.full) }), &sub, i == last, |ui| {
                 if a.ours {
                     if s.confirm_remove.as_deref() == Some(a.name.as_str()) {
-                        if !busy && primary_button(ui, "Remove it and its files").clicked() {
+                        if ui.add_enabled(!busy, egui::Button::new("Remove it and its files")).clicked() {
                             let n = a.name.clone();
                             s.confirm_remove = None;
                             let st2 = st.clone();
