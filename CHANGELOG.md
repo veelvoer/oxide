@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.32.0
+
+* Settings > Accounts: make accounts for friends. A guest account (random password you read out, only sound and screen, expires after the hours you choose and its files are removed), or an account with a name and password and the permissions you pick (sound, graphics, printers, USB drives; "Administrator" is a separate switch with a warning). Removing an account removes its files after a second click. Only accounts made here can be removed here; the account you are using never can. New homes are private (mode 0700).
+* How it stays safe: the work is done by `contrib/oxide-accounts`, which runs as root through pkexec (the administrator's password is asked each time) and checks every name, password and permission itself. It must be installed once where only root can change it (`/usr/local/libexec`); Settings shows the command until it is.
+
 ## 0.31.0
 
 * Settings > Assistant > Avatars is a gallery now: a picture of every avatar (and of the original robot, and the photo ones cut to their shape), click one to put it on, and for the chosen one Rename and Delete (a second click to confirm). The page keeps up with what the assistant does.
