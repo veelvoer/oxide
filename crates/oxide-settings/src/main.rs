@@ -5,6 +5,7 @@ mod ownpage;
 mod syntax;
 mod termpage;
 mod pages;
+mod accountspage;
 mod phonepage;
 mod presetpage;
 mod barpage;
@@ -35,6 +36,7 @@ pub enum Page {
     Displays,
     Power,
     Phone,
+    Accounts,
     Theme,
     Appearance,
     Animations,
@@ -69,13 +71,14 @@ const fn nav(page: Page, name: &'static str, icon: &'static str, group: &'static
 }
 
 impl Page {
-    const ALL: [NavItem; 23] = [
+    const ALL: [NavItem; 24] = [
         nav(Page::Wifi, "Wi-Fi", "wifi", "System", "network internet wireless password connect", false),
         nav(Page::Bluetooth, "Bluetooth", "bluetooth", "System", "headphones pair device speaker", false),
         nav(Page::Sound, "Sound", "volume-high", "System", "volume audio speaker microphone mute output input", false),
         nav(Page::Displays, "Displays", "monitor", "System", "screen monitor brightness resolution scale refresh", false),
         nav(Page::Power, "Power", "battery-high", "System", "battery performance saver charge", false),
         nav(Page::Phone, "Phone", "cellphone", "System", "phone remote android pair wake on lan screen mouse control", false),
+        nav(Page::Accounts, "Accounts", "account-circle-outline", "System", "users friends guest login permissions user add", false),
         nav(Page::Theme, "Theme", "palette-outline", "Look", "colors accent dark kitty terminal nord gruvbox catppuccin preset", false),
         nav(Page::Appearance, "Windows", "application-outline", "Look", "border gap rounding blur shadow opacity transparent gradient", false),
         nav(Page::Animations, "Animations", "animation-play-outline", "Look", "motion spring bezier curve speed fade", false),
@@ -618,6 +621,7 @@ impl eframe::App for App {
                             Page::Presets => presetpage::page(self, ui),
                             Page::Mods => modspage::page(self, ui),
                             Page::Phone => phonepage::page(self, ui),
+                            Page::Accounts => accountspage::page(self, ui),
                             Page::Appearance => pages::appearance(self, ui),
                             Page::Mode => pages::wm_mode(self, ui),
                             Page::Layout => pages::layout(self, ui),
