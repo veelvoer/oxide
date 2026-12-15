@@ -90,7 +90,7 @@ fn parse(list: &str) -> Vec<Account> {
 }
 
 fn job(ctx: &egui::Context, st: &Arc<Mutex<State>>, f: impl FnOnce() -> Result<String, String> + Send + 'static) {
-    st.lock().unwrap().busy = true;
+    // (the caller holds the lock and has set `busy` already: taking it here would wait for itself, forever)
     let (ctx, st) = (ctx.clone(), st.clone());
     std::thread::spawn(move || {
         let r = f();
@@ -151,6 +151,7 @@ pub fn page(_app: &mut App, ui: &mut Ui) {
             if ui.add_enabled(!busy, egui::Button::new("Make a guest")).clicked() {
                 let h = s.guest_hours.trim().to_string();
                 let st2 = st.clone();
+                s.busy = true;
                 job(&ctx, &st2, move || run(&["guest", &h], None));
             }
         });
@@ -179,6 +180,7 @@ pub fn page(_app: &mut App, ui: &mut Ui) {
                 let (n, f, pw, pr, ex) = (s.name.trim().to_string(), s.full.trim().to_string(), s.pass.clone(), s.preset.clone(), extra.join(","));
                 s.pass.clear();
                 let st2 = st.clone();
+                s.busy = true;
                 job(&ctx, &st2, move || run(&["add", &n, &f, &pr, &ex], Some(&pw)));
             }
         });
@@ -199,6 +201,7 @@ pub fn page(_app: &mut App, ui: &mut Ui) {
                             let n = a.name.clone();
                             s.confirm_remove = None;
                             let st2 = st.clone();
+                            s.busy = true;
                             job(&ctx, &st2, move || run(&["remove", &n, "wipe"], None));
                         }
                         if ghost_button(ui, "Keep").clicked() {
