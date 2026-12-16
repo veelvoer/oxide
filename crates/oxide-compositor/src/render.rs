@@ -135,6 +135,12 @@ impl Oxide {
             return out;
         }
 
+        // the candidate window of an input method (typing Chinese, Japanese ...): over everything but the cursor
+        for (surface, loc) in self.im_popup_places() {
+            let p: Point<i32, Physical> = Point::from(((loc.x - geo.loc.x) as f64 * scale.x, (loc.y - geo.loc.y) as f64 * scale.y)).to_i32_round();
+            let els: Vec<Surf> = render_elements_from_surface_tree(renderer, &surface, p, scale, 1.0, Kind::Unspecified);
+            out.extend(els.into_iter().map(OxideElement::from));
+        }
         let layer_map = layer_map_for_output(output);
         let fullscreen = self.fullscreen_on(output);
         let layer_els = |renderer: &mut GlesRenderer, upper: bool| -> Vec<OxideElement> {
