@@ -55,6 +55,8 @@ pub struct Config {
     pub update: UpdateCfg,
     /// The floating window manager (general.floating_mode): its own settings, separate from the tiling ones.
     pub floating: FloatingCfg,
+    /// Things on the desktop itself: hot corners, night light, remembering where apps were.
+    pub desktop: DesktopCfg,
     /// Performance profile, lid and idle behaviour.
     pub power: PowerCfg,
     pub exec_once: Vec<String>,
@@ -590,6 +592,55 @@ impl Default for FloatingCfg {
     }
 }
 
+/// Hot corners, night light and remembered places.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(default)]
+pub struct DesktopCfg {
+    pub hot_corners: HotCorners,
+    pub night: NightLight,
+    /// A program opens where it was the last time you used it (workspace, and floating size and place). Off: it opens where the layout puts it.
+    pub restore_places: bool,
+}
+
+/// The pointer rests in a corner of the screen for a moment: something happens. Each corner is "" (nothing), "overview",
+/// "launcher", "control" (quick settings), "notifications", "scratchpad", "lock" or "pin" (pin or unpin the focused window).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct HotCorners {
+    pub enabled: bool,
+    /// How long the pointer must rest in the corner (ms), so that passing through does nothing.
+    pub delay_ms: u32,
+    pub top_left: String,
+    pub top_right: String,
+    pub bottom_left: String,
+    pub bottom_right: String,
+}
+
+impl Default for HotCorners {
+    fn default() -> Self {
+        Self { enabled: false, delay_ms: 350, top_left: "overview".into(), top_right: String::new(), bottom_left: String::new(), bottom_right: String::new() }
+    }
+}
+
+/// A warm tint over the whole screen in the evening (done by the compositor itself: it works on every screen and needs no gamma tables).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct NightLight {
+    pub enabled: bool,
+    /// 0..1: how warm.
+    pub strength: f32,
+    /// "always", or "schedule" (from `from` to `to`, local time, "HH:MM").
+    pub mode: String,
+    pub from: String,
+    pub to: String,
+}
+
+impl Default for NightLight {
+    fn default() -> Self {
+        Self { enabled: false, strength: 0.5, mode: "schedule".into(), from: "21:00".into(), to: "07:00".into() }
+    }
+}
+
 /// A group of windows that appears and disappears as one, arranged side by side over the current workspace.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
@@ -860,6 +911,7 @@ impl Default for Config {
             remote: RemoteCfg::default(),
             update: UpdateCfg::default(),
             floating: FloatingCfg::default(),
+            desktop: DesktopCfg::default(),
             power: PowerCfg::default(),
             exec_once: vec![],
             shell: ShellCfg::default(),

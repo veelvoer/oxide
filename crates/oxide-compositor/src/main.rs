@@ -10,6 +10,7 @@ mod overview;
 mod telemetry;
 mod blur;
 mod cursor;
+mod desktop;
 mod drm;
 mod handlers;
 mod inject;

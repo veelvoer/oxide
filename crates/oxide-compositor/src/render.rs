@@ -108,6 +108,24 @@ impl Oxide {
 
         self.cursor_elements(renderer, output, geo, scale, &mut out);
 
+        // night light: a warm tint over everything (not the cursor), fading in and out
+        if self.night_level > 0.003 {
+            if let Some(sh) = self.shaders.as_ref() {
+                let a = 0.18 * self.night_level;
+                out.push(
+                    PixelShaderElement::new(
+                        sh.fill.clone(),
+                        Rectangle::new((0, 0).into(), geo.size),
+                        None,
+                        1.0,
+                        vec![crate::shaders::uniform_f("radius", 0.0), crate::shaders::uniform_f("border", 0.0), crate::shaders::uniform_4f("color", [1.0 * a, 0.52 * a, 0.12 * a, a])],
+                        Kind::Unspecified,
+                    )
+                    .into(),
+                );
+            }
+        }
+
         if self.locked() {
             // only the lock surface (or black) is visible while locked
             if let Some(ls) = self.lock_surface_for(output) {

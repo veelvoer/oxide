@@ -157,3 +157,17 @@ impl Oxide {
             .collect()
     }
 }
+
+// ---- sandboxes (Flatpak, bubblewrap): a program in a sandbox gets a socket of its own and sees fewer protocols
+impl smithay::wayland::security_context::SecurityContextHandler for Oxide {
+    fn context_created(&mut self, source: smithay::wayland::security_context::SecurityContextListenerSource, context: smithay::wayland::security_context::SecurityContext) {
+        tracing::info!(engine = ?context.sandbox_engine, app = ?context.app_id, "sandbox socket");
+        let _ = self.loop_handle.insert_source(source, move |stream, _, state| {
+            let data = std::sync::Arc::new(crate::state::ClientState { sandboxed: true, ..Default::default() });
+            if let Err(e) = state.display_handle.insert_client(stream, data) {
+                tracing::warn!("sandboxed client: {e}");
+            }
+        });
+    }
+}
+smithay::delegate_security_context!(Oxide);

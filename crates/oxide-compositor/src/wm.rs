@@ -187,6 +187,17 @@ impl Oxide {
                 blur = rule.blur;
             }
         }
+        // opens where it was last time (a rule decides first)
+        let mut recalled_geo = None;
+        if !self.config.rules.iter().any(|r| rule_matches(r, &app_id, &title) && r.workspace.is_some()) {
+            if let Some((w, g)) = self.recall_place(&app_id) {
+                ws = w.clamp(1, SPECIAL_WS - 1);
+                recalled_geo = g;
+                if g.is_some() {
+                    floating = true;
+                }
+            }
+        }
         // started by a macro scratchpad: it joins its group
         if let Some(g) = self.pending_group_for(&app_id) {
             ws = g;
@@ -220,7 +231,7 @@ impl Oxide {
             ws,
             floating,
             fullscreen: false,
-            float_geo: popup_geo,
+            float_geo: popup_geo.or(recalled_geo.map(|g| Rectangle::new((g[0], g[1]).into(), (g[2], g[3]).into()))),
             free: false,
             snap: None,
             fixed: fixed_size(&window),
@@ -313,6 +324,11 @@ impl Oxide {
 
     pub fn remove_win_at(&mut self, idx: usize) {
         let win = self.wins.remove(idx);
+        {
+            let (app_id, _) = window_info(&win.window);
+            let g = win.float_geo.map(|g| [g.loc.x, g.loc.y, g.size.w, g.size.h]);
+            self.remember_place(&app_id, win.ws, win.floating, g);
+        }
         if let Some((h, _, _)) = &win.foreign {
             h.send_closed();
             self.foreign_toplevel_state.remove_toplevel(h);

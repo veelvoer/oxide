@@ -26,6 +26,17 @@ and are saved). The settings app and the file are two views of the same data.
 
 `general.layout = "scrolling"` (or the layout cards in Settings > Layout): every window is a column of `layout.scroll_width` (default `0.6`) of the screen's width on an endless strip; the strip slides so the focused window is in the middle (Super+Left/Right move the focus; the cycle-layout key goes dwindle, master, scrolling).
 
+## `[desktop]`
+
+| Key | Default | |
+|---|---|---|
+| `restore_places` | `false` | programs open where you last had them |
+| `hot_corners.enabled`, `.delay_ms` (350) | `false` | corners of the screen run an action after the pointer rests there |
+| `hot_corners.top_left` ... `bottom_right` | `"overview"` / empty | `overview`, `launcher`, `control`, `notifications`, `scratchpad`, `pin`, `lock` or empty |
+| `night.enabled` | `false` | warm tint in the evening |
+| `night.strength` | `0.5` | 0.1 to 1 |
+| `night.mode`, `.from`, `.to` | `schedule`, `21:00`, `07:00` | `always`, or the local-time span (it may run over midnight) |
+
 ## `[floating]`
 
 The floating window manager (used when `general.floating_mode = true`; chosen in Settings > Window manager).
