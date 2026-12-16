@@ -81,6 +81,8 @@ pub struct Win {
     pub auto_float: bool,
     /// pinned: on every workspace (it moves along when you switch)
     pub sticky: bool,
+    /// how it is announced to task bars (ext-foreign-toplevel-list) and the title and app id last told
+    pub foreign: Option<(smithay::wayland::foreign_toplevel_list::ForeignToplevelHandle, String, String)>,
     /// where a tiled window being moved is drawn (it follows the pointer); its tile is kept
     pub drag_geo: Option<Rectangle<i32, Logical>>,
     pub held: Option<std::time::Instant>,
@@ -294,6 +296,7 @@ pub struct Oxide {
     pub system_bell_state: smithay::wayland::xdg_system_bell::XdgSystemBellState,
     pub single_pixel_state: smithay::wayland::single_pixel_buffer::SinglePixelBufferState,
     pub content_type_state: smithay::wayland::content_type::ContentTypeState,
+    pub foreign_toplevel_state: smithay::wayland::foreign_toplevel_list::ForeignToplevelListState,
     pub text_input_state: smithay::wayland::text_input::TextInputManagerState,
     pub input_method_state: smithay::wayland::input_method::InputMethodManagerState,
     pub virtual_keyboard_state: smithay::wayland::virtual_keyboard::VirtualKeyboardManagerState,
@@ -477,6 +480,7 @@ impl Oxide {
             single_pixel_state: smithay::wayland::single_pixel_buffer::SinglePixelBufferState::new::<Self>(&dh),
             content_type_state: smithay::wayland::content_type::ContentTypeState::new::<Self>(&dh),
             inhibit_off: false,
+            foreign_toplevel_state: smithay::wayland::foreign_toplevel_list::ForeignToplevelListState::new::<Self>(&dh),
             text_input_state: smithay::wayland::text_input::TextInputManagerState::new::<Self>(&dh),
             input_method_state: smithay::wayland::input_method::InputMethodManagerState::new::<Self, _>(&dh, |_client| true),
             virtual_keyboard_state: smithay::wayland::virtual_keyboard::VirtualKeyboardManagerState::new::<Self, _>(&dh, |_client| true),
@@ -936,6 +940,7 @@ impl Oxide {
         if std::mem::take(&mut self.scroll_dirty) && self.monitors.iter().any(|m| self.layout_of(m.ws) == LayoutKind::Scrolling) {
             self.arrange();
         }
+        self.sync_toplevels();
         self.space.refresh();
         self.broadcast_state();
         let _ = self.display_handle.flush_clients();

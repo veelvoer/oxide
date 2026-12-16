@@ -1,4 +1,6 @@
 [package]
+# (a file-sync tool leaves "*.conflict-*" copies next to the sources; they must never be picked up as examples)
+autoexamples = false
 name = "oxide-remote"
 version.workspace = true
 edition.workspace = true
@@ -20,3 +22,7 @@ wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 rustix = { version = "1", features = ["fs", "mm"] }
 jpeg-encoder = { version = "0.6", features = ["simd"] }
 ureq = { version = "2", default-features = false, features = ["tls"] }
+
+[[example]]
+name = "video_probe"
+path = "examples/video_probe.rs"

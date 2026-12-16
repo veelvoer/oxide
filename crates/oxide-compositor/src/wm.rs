@@ -232,6 +232,7 @@ impl Oxide {
             size_deferred: false,
             auto_float: false,
             sticky,
+            foreign: None,
             drag_geo: None,
             held: None,
             fade: 1.0,
@@ -312,6 +313,10 @@ impl Oxide {
 
     pub fn remove_win_at(&mut self, idx: usize) {
         let win = self.wins.remove(idx);
+        if let Some((h, _, _)) = &win.foreign {
+            h.send_closed();
+            self.foreign_toplevel_state.remove_toplevel(h);
+        }
         self.space.unmap_elem(&win.window);
         self.last_focus.retain(|_, w| *w != win.window);
         let had_focus = self.focus.as_ref() == Some(&win.window);
