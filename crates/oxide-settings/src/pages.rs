@@ -159,7 +159,7 @@ pub fn wm_mode(app: &mut App, ui: &mut Ui) {
 
 fn mode_cards(ui: &mut Ui, floating: &mut bool) {
     let gap = 12.0;
-    let w = ((ui.available_width() - gap) / 2.0).floor();
+    let w = ((ui.available_width() - 12.0 - gap) / 2.0).floor();
     let h = 204.0;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = gap;
@@ -901,7 +901,7 @@ pub fn config(app: &mut App, ui: &mut Ui) {
 /// The two tiling styles as picture cards: a small drawing of the layout, its name and one line about it.
 fn layout_cards(ui: &mut Ui, value: &mut LayoutKind) {
     let gap = 12.0;
-    let w = ((ui.available_width() - 2.0 * gap) / 3.0).floor();
+    let w = ((ui.available_width() - 12.0 - 2.0 * gap) / 3.0).floor();
     let h = 196.0;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = gap;
