@@ -18,6 +18,13 @@ pub fn init(handle: &LoopHandle<'static, Oxide>) {
     listen(handle);
     // if the socket file is deleted or replaced by a dead one (a cleanup script, a second Oxide that exited),
     // bind it again; a file that another running Oxide listens on is left alone
+    // a subscriber that was too busy to take the newest state gets it as soon as it can
+    let _ = handle.insert_source(Timer::from_duration(Duration::from_millis(40)), |_, _, state| {
+        if state.subs_waiting() {
+            state.flush_subs();
+        }
+        TimeoutAction::ToDuration(Duration::from_millis(40))
+    });
     let h = handle.clone();
     let _ = handle.insert_source(Timer::from_duration(Duration::from_secs(3)), move |_, _, _| {
         let path = oxide_ipc::socket_path();
@@ -35,12 +42,7 @@ fn listen(handle: &LoopHandle<'static, Oxide>) {
     let path = oxide_ipc::socket_path();
     // another Oxide (for example a nested test window) is already answering here: do not take its socket
     if path.exists() && UnixStream::connect(&path).is_ok() {
-        // only this user talks to the compositor (the socket may sit in /tmp when there is no runtime dir)
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
-    }
-    OUR_INO.store(0, Ordering::Relaxed);
+        OUR_INO.store(0, Ordering::Relaxed);
         return warn!("another Oxide is listening on {}; ipc is off for this instance", path.display());
     }
     let _ = std::fs::remove_file(&path);
@@ -48,6 +50,11 @@ fn listen(handle: &LoopHandle<'static, Oxide>) {
         Ok(l) => l,
         Err(e) => return warn!("ipc disabled, cannot bind {}: {e}", path.display()),
     };
+    // only this user talks to the compositor (the socket may sit in /tmp when there is no runtime dir)
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+    }
     OUR_INO.store(std::fs::metadata(&path).map(|m| m.ino()).unwrap_or(0), Ordering::Relaxed);
     listener.set_nonblocking(true).ok();
     info!("ipc listening on {}", path.display());
@@ -67,12 +74,7 @@ fn listen(handle: &LoopHandle<'static, Oxide>) {
                     let mut out = serde_json::to_string(&resp).unwrap_or_default();
                     out.push('\n');
                     if stream.set_nonblocking(true).is_ok() && (&stream).write_all(out.as_bytes()).is_ok() {
-                        if shell {
-                            if let Ok(s) = stream.try_clone() {
-                                state.shell_subs.push(s);
-                            }
-                        }
-                        state.ipc_subs.push(stream);
+                        state.ipc_subs.push(crate::state::Sub { stream, out: vec![], latest: None, shell, stuck: None });
                     }
                     continue;
                 }
@@ -216,8 +218,11 @@ impl Oxide {
     /// connection. False when no such shell listens (then the caller starts `quickshell ipc call` as before).
     pub fn shell_call(&mut self, call: &str) -> bool {
         let line = format!("{}\n", serde_json::json!({ "status": "call", "call": call }));
-        self.shell_subs.retain(|s| (&*s).write_all(line.as_bytes()).is_ok());
-        !self.shell_subs.is_empty()
+        for s in self.ipc_subs.iter_mut().filter(|s| s.shell) {
+            s.out.extend_from_slice(line.as_bytes());
+        }
+        self.flush_subs();
+        self.ipc_subs.iter().any(|s| s.shell)
     }
 
     /// Push the current state to every subscriber if it changed since the last push.
@@ -227,12 +232,50 @@ impl Oxide {
         }
         let resp = Response::State { state: self.state_info() };
         let mut json = serde_json::to_string(&resp).unwrap_or_default();
-        if json == self.last_state_json {
-            return;
+        if json != self.last_state_json {
+            self.last_state_json = json.clone();
+            json.push('\n');
+            // every subscriber gets the newest state; one that is busy (the shell while it animates) is not asked to take the ones
+            // in between: only the latest waits for it
+            for s in self.ipc_subs.iter_mut() {
+                s.latest = Some(json.clone());
+            }
         }
-        self.last_state_json = json.clone();
-        json.push('\n');
-        // a subscriber that cannot take the line (closed or stuck) is dropped
-        self.ipc_subs.retain(|s| (&*s).write_all(json.as_bytes()).is_ok());
+        self.flush_subs();
+    }
+
+    /// Write what the subscribers can take now. A full socket is not an error: what is left waits (a line that was half written is
+    /// finished first, then the newest state). Dropped only when the connection is gone, or has taken nothing for ten seconds.
+    pub fn flush_subs(&mut self) {
+        use std::io::{ErrorKind, Write};
+        self.ipc_subs.retain_mut(|s| {
+            loop {
+                if s.out.is_empty() {
+                    match s.latest.take() {
+                        Some(l) => s.out = l.into_bytes(),
+                        None => break,
+                    }
+                }
+                match (&s.stream).write(&s.out) {
+                    Ok(0) => return false,
+                    Ok(n) => {
+                        s.out.drain(..n);
+                        s.stuck = None;
+                    }
+                    Err(e) if e.kind() == ErrorKind::WouldBlock => {
+                        let since = *s.stuck.get_or_insert_with(std::time::Instant::now);
+                        return since.elapsed() < std::time::Duration::from_secs(10) && s.out.len() < 4_000_000;
+                    }
+                    Err(e) if e.kind() == ErrorKind::Interrupted => {}
+                    Err(_) => return false,
+                }
+            }
+            true
+        });
+    }
+
+    /// Anything waiting for a busy subscriber?
+    pub fn subs_waiting(&self) -> bool {
+        self.ipc_subs.iter().any(|s| !s.out.is_empty() || s.latest.is_some())
     }
 }

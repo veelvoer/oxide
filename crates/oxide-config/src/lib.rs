@@ -1163,3 +1163,37 @@ pub fn ensure_bundled_shell(name: &str) {
     let _ = std::process::Command::new("cp").arg("-a").arg(&src).arg(&dest).status();
     let _ = std::fs::write(dest.join(".managed"), stamp);
 }
+
+#[cfg(test)]
+mod round_trip_tests {
+    use super::*;
+
+    #[test]
+    fn the_default_config_survives_a_write_and_a_read() {
+        let c = Config::default();
+        let back = Config::from_toml(&c.to_toml().unwrap()).unwrap();
+        assert_eq!(c, back);
+    }
+
+    #[test]
+    fn newer_settings_have_sane_defaults_and_old_files_still_load() {
+        // a file from before floating, scrolling, sticky rules and tagged updates: nothing in it may be an error
+        let old = "[general]\nlayout = \"dwindle\"\n[[rule]]\napp_id = \"x\"\n";
+        let c = Config::from_toml(old).unwrap();
+        assert!(!c.general.floating_mode);
+        assert!(c.update.tagged_only);
+        assert_eq!(c.floating.open, "maximized");
+        assert_eq!(c.rules[0].sticky, None);
+    }
+
+    #[test]
+    fn scrolling_and_pin_are_written_by_name() {
+        let mut c = Config::default();
+        c.general.layout = LayoutKind::Scrolling;
+        c.binds.push(Bind { mods: "SUPER".into(), key: "z".into(), action: Action::TogglePin });
+        let t = c.to_toml().unwrap();
+        assert!(t.contains("scrolling"));
+        assert!(t.contains("toggle_pin"));
+        assert_eq!(Config::from_toml(&t).unwrap().general.layout, LayoutKind::Scrolling);
+    }
+}

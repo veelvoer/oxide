@@ -166,6 +166,19 @@ pub struct CompiledMouseBind {
 }
 
 /// Interactive move/resize of a floating window with the pointer.
+/// A program that follows the state over the socket (the shell, Settings, the assistant).
+pub struct Sub {
+    pub stream: std::os::unix::net::UnixStream,
+    /// bytes still to be sent (a line that was half written, key calls)
+    pub out: Vec<u8>,
+    /// the newest state, waiting for a subscriber that is busy
+    pub latest: Option<String>,
+    /// the bundled shell: it also gets key-bind calls
+    pub shell: bool,
+    /// since when it has taken nothing
+    pub stuck: Option<std::time::Instant>,
+}
+
 pub struct Drag {
     pub window: Window,
     pub resize: bool,
@@ -307,9 +320,8 @@ pub struct Oxide {
     pub hide_cursor: bool,
     pub constraint_surface: Option<WlSurface>,
     pub blurs: HashMap<String, crate::blur::Blur>,
-    pub ipc_subs: Vec<std::os::unix::net::UnixStream>,
+    pub ipc_subs: Vec<Sub>,
     /// the bundled shell's connection: it takes direct calls (see `shell_call`)
-    pub shell_subs: Vec<std::os::unix::net::UnixStream>,
     pub last_state_json: String,
     pub scroll_accum: f64,
     pub shell: Option<crate::shell::ShellProc>,
@@ -487,7 +499,6 @@ impl Oxide {
             im_popups: vec![],
             hide_cursor: false,
             ipc_subs: vec![],
-            shell_subs: vec![],
             last_state_json: String::new(),
             scroll_accum: 0.0,
             blurs: HashMap::new(),

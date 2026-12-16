@@ -8,6 +8,10 @@ From a round of research on what people want from a window manager (docs/RESEARC
 * Virtual machines, remote desktop viewers and games can take every key (`keyboard-shortcuts-inhibit`); Super+Escape takes the keys back (and gives them again). The VT-switch keys always work.
 * Pinned windows: Super+Ctrl+P (or `sticky = true` in a window rule) pins the focused window: it floats and follows you to every workspace (a video call, notes, a player).
 * Also advertised now: single pixel buffers, content type hints, xdg-foreign (dialogs of other processes), the system bell.
+* Fixed (probably the "frozen workspace bar"): while the shell was busy animating, the compositor's state updates filled the socket, and the compositor then dropped the shell for good (a half written line, a closed connection), so the bar stayed as it was until the shell restarted. A busy subscriber now only gets the newest state when it can take it, and is dropped only after ten seconds of taking nothing; the shell also connects again by itself when its connection ends. (I could only reproduce the socket part, with a subscriber that stops reading.)
+* Fixed: the compositor's socket was meant to be private (mode 0600) since 0.27.0, but the change landed in the wrong branch and never applied to the real socket. It does now.
+* Task bars and switchers can list the windows (`ext-foreign-toplevel-list`).
+* Fixed: `cargo test` failed when a file-sync tool had left `*.conflict-*` copies in the examples folder; the video timing test only enforces its speed limit when `OXIDE_STRICT_TIMING` is set.
 * Accounts: Settings starts a password dialog (a polkit agent) itself when the session has none, gives up after three minutes and says what it is waiting for.
 
 ## 0.32.0
