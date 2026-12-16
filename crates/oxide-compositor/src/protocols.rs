@@ -17,6 +17,48 @@ use smithay::{
 
 use crate::state::Oxide;
 
+impl smithay::wayland::foreign_toplevel_list::ForeignToplevelListHandler for Oxide {
+    fn foreign_toplevel_list_state(&mut self) -> &mut smithay::wayland::foreign_toplevel_list::ForeignToplevelListState {
+        &mut self.foreign_toplevel_state
+    }
+}
+smithay::delegate_foreign_toplevel_list!(Oxide);
+
+impl Oxide {
+    /// Tell task bars and switchers (ext-foreign-toplevel-list) about the windows: new ones, a changed title, closed ones go in
+    /// `remove_win_at`.
+    pub fn sync_toplevels(&mut self) {
+        for i in 0..self.wins.len() {
+            let (app_id, title) = crate::wm::window_info(&self.wins[i].window);
+            if title.is_empty() && app_id.is_empty() {
+                continue;
+            }
+            match &mut self.wins[i].foreign {
+                None => {
+                    let h = self.foreign_toplevel_state.new_toplevel::<Oxide>(title.clone(), app_id.clone());
+                    self.wins[i].foreign = Some((h, title, app_id));
+                }
+                Some((h, t, a)) => {
+                    let mut changed = false;
+                    if *t != title {
+                        h.send_title(&title);
+                        *t = title;
+                        changed = true;
+                    }
+                    if *a != app_id {
+                        h.send_app_id(&app_id);
+                        *a = app_id;
+                        changed = true;
+                    }
+                    if changed {
+                        h.send_done();
+                    }
+                }
+            }
+        }
+    }
+}
+
 impl KeyboardShortcutsInhibitHandler for Oxide {
     fn keyboard_shortcuts_inhibit_state(&mut self) -> &mut KeyboardShortcutsInhibitState {
         &mut self.shortcuts_inhibit_state
