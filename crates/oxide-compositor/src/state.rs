@@ -292,6 +292,10 @@ pub struct Oxide {
     pub system_bell_state: smithay::wayland::xdg_system_bell::XdgSystemBellState,
     pub single_pixel_state: smithay::wayland::single_pixel_buffer::SinglePixelBufferState,
     pub content_type_state: smithay::wayland::content_type::ContentTypeState,
+    pub text_input_state: smithay::wayland::text_input::TextInputManagerState,
+    pub input_method_state: smithay::wayland::input_method::InputMethodManagerState,
+    pub virtual_keyboard_state: smithay::wayland::virtual_keyboard::VirtualKeyboardManagerState,
+    pub im_popups: Vec<smithay::wayland::input_method::PopupSurface>,
     /// Super+Escape: the user took the keys back from a program that asked for all of them
     pub inhibit_off: bool,
     /// Set while a screenshot without cursor is rendered.
@@ -471,6 +475,10 @@ impl Oxide {
             single_pixel_state: smithay::wayland::single_pixel_buffer::SinglePixelBufferState::new::<Self>(&dh),
             content_type_state: smithay::wayland::content_type::ContentTypeState::new::<Self>(&dh),
             inhibit_off: false,
+            text_input_state: smithay::wayland::text_input::TextInputManagerState::new::<Self>(&dh),
+            input_method_state: smithay::wayland::input_method::InputMethodManagerState::new::<Self, _>(&dh, |_client| true),
+            virtual_keyboard_state: smithay::wayland::virtual_keyboard::VirtualKeyboardManagerState::new::<Self, _>(&dh, |_client| true),
+            im_popups: vec![],
             hide_cursor: false,
             ipc_subs: vec![],
             shell_subs: vec![],
