@@ -128,7 +128,8 @@ impl Oxide {
             self.capture = None;
         }
         let capturing = matches!(self.capture, Some(None));
-        let bypass = self.bypass_binds;
+        // a program that asked for every key (VM, remote desktop, game) gets them; Super+Escape takes them back
+        let bypass = self.bypass_binds || self.shortcuts_inhibited();
 
         let mut suppressed_esc = false;
         let (filtered, mods_changed) = keyboard.input_intercept::<FilterResult<Option<Hit>>, _>(self, keycode, state, |st, mods, handle| {
@@ -140,6 +141,10 @@ impl Oxide {
                     suppressed_esc = true;
                     return FilterResult::Intercept(Some(Hit::Bind(Action::ToggleOverview)));
                 }
+                return FilterResult::Intercept(None);
+            }
+            if sym.raw() == keysyms::KEY_Escape && mods.logo && state == KeyState::Pressed && (st.inhibit_requested() || st.inhibit_off) {
+                st.inhibit_off = !st.inhibit_off;
                 return FilterResult::Intercept(None);
             }
             let modified = handle.modified_sym().raw();
