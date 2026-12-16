@@ -48,7 +48,6 @@ ShellRoot {
     LockScreen { id: lockScreen }
     LockEditor { id: lockEditor }
     Switcher {}
-    SnapLayouts { id: snapPicker }
     Notifications { id: notifs }
     // remembers what you copy, for the clipboard panel (stops with the shell)
     Process { running: true; command: ["oxide-ctl", "clip", "watch"] }
@@ -92,7 +91,6 @@ ShellRoot {
         function closeMenus(): void { root.closeMenus(); }
         function lock(): void { root.closeMenus(); lockScreen.lock(); }
         function unlock(): void { lockScreen.unlocked(); }
-        function snapLayouts(): void { root.closeMenus(); snapPicker.toggle(); }
         function editLock(): void { root.closeMenus(); lockEditor.open(); }
     }
 }
