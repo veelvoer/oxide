@@ -30,3 +30,7 @@ Missing and bigger: `wlr-gamma-control` (night light), `wlr-output-management`, 
 ## Done (0.33.0) and next
 Done: text-input / input-method / virtual-keyboard, keyboard-shortcuts-inhibit, single-pixel-buffer, content-type, xdg-foreign, system bell, pinned windows.
 Next, in this order: foreign-toplevel-list and wlr-foreign-toplevel (task bars), security-context (Flatpak), a screen magnifier, night light (needs a post-processing pass or the DRM gamma LUT), wlr-output-management (kanshi), output power management, `ext-background-effect` (blur for clients), snap layouts, hot corners, session restore, the frozen workspace bar (not reproduced yet), and tests on real hardware (everything DRM) which this server cannot do.
+
+## Round 3 (0.33.0)
+Done: foreign-toplevel-list, hot corners, night light (tint), remembered places, security-context, the frozen-bar fix.
+Still open: screen magnifier and a true color-temperature night light (both need an offscreen pass over the whole frame: needs testing on the real DRM backend), wlr-output-management / output-power (kanshi), `ext-background-effect`, snap layouts overlay, pointer gestures forwarded to apps, presentation-time feedback, a screencast portal backend.

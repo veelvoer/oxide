@@ -92,6 +92,50 @@ pub fn appearance(app: &mut App, ui: &mut Ui) {
     });
 }
 
+/// Hot corners, night light and remembered places.
+pub fn desktop(app: &mut App, ui: &mut Ui) {
+    page_header(ui, "monitor", "Desktop", "Corners, evening light and places");
+    let d = &mut app.cfg.desktop;
+    let actions: Vec<(String, &str)> = vec![
+        (String::new(), "Nothing"),
+        ("overview".into(), "Overview"),
+        ("launcher".into(), "Launcher"),
+        ("control".into(), "Quick settings"),
+        ("notifications".into(), "Notifications"),
+        ("scratchpad".into(), "Scratchpad"),
+        ("pin".into(), "Pin window"),
+        ("lock".into(), "Lock"),
+    ];
+    card(ui, "Hot corners", |ui| {
+        toggle_row(ui, "Use hot corners", "Rest the pointer in a corner of the screen for a moment and something happens. Not while a program is full screen.", !d.hot_corners.enabled, &mut d.hot_corners.enabled);
+        if d.hot_corners.enabled {
+            let h = &mut d.hot_corners;
+            choice_row(ui, "Top left", "", false, &mut h.top_left, &actions);
+            choice_row(ui, "Top right", "", false, &mut h.top_right, &actions);
+            choice_row(ui, "Bottom left", "", false, &mut h.bottom_left, &actions);
+            choice_row(ui, "Bottom right", "", false, &mut h.bottom_right, &actions);
+            let mut ms = h.delay_ms as i32;
+            slider_row(ui, "How long to rest", "In milliseconds, so passing through does nothing.", true, &mut ms, 100..=1500, "");
+            h.delay_ms = ms as u32;
+        }
+    });
+    card(ui, "Night light", |ui| {
+        toggle_row(ui, "Warm the screen in the evening", "A soft warm tint over everything that fades in and out, easy on the eyes late at night.", !d.night.enabled, &mut d.night.enabled);
+        if d.night.enabled {
+            let n = &mut d.night;
+            slider_row(ui, "How warm", "", false, &mut n.strength, 0.1..=1.0, "");
+            choice_row(ui, "When", "", n.mode != "schedule", &mut n.mode, &[("schedule".to_string(), "In the evening"), ("always".to_string(), "Always")]);
+            if n.mode == "schedule" {
+                text_row(ui, "From", "Local time, HH:MM.", false, &mut n.from, "21:00");
+                text_row(ui, "Until", "", true, &mut n.to, "07:00");
+            }
+        }
+    });
+    card(ui, "Places", |ui| {
+        toggle_row(ui, "Remember where programs were", "A program opens on the workspace where you last had it (and, when it floats, in the same place).", true, &mut d.restore_places);
+    });
+}
+
 /// The first choice about windows: tiling or floating. Everything else about windows follows from it.
 pub fn wm_mode(app: &mut App, ui: &mut Ui) {
     page_header(ui, "application-outline", "Window manager", "Choose how windows are handled");

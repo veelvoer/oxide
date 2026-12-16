@@ -310,6 +310,15 @@ pub struct Oxide {
     pub single_pixel_state: smithay::wayland::single_pixel_buffer::SinglePixelBufferState,
     pub content_type_state: smithay::wayland::content_type::ContentTypeState,
     pub foreign_toplevel_state: smithay::wayland::foreign_toplevel_list::ForeignToplevelListState,
+    /// hot corners: which corner the pointer rests in since when, and whether it already did its thing
+    pub corner_since: Option<(u8, std::time::Instant)>,
+    pub corner_fired: bool,
+    /// where programs were the last time (loaded when first needed)
+    pub places: Option<serde_json::Map<String, serde_json::Value>>,
+    /// night light: how warm the screen is now (it fades) and how warm it should be
+    pub night_level: f32,
+    pub night_target: f32,
+    pub security_context_state: smithay::wayland::security_context::SecurityContextState,
     pub text_input_state: smithay::wayland::text_input::TextInputManagerState,
     pub input_method_state: smithay::wayland::input_method::InputMethodManagerState,
     pub virtual_keyboard_state: smithay::wayland::virtual_keyboard::VirtualKeyboardManagerState,
@@ -375,6 +384,14 @@ pub struct Oxide {
 #[derive(Default)]
 pub struct ClientState {
     pub compositor_state: CompositorClientState,
+    /// connected through a security context (a Flatpak, a sandbox): it does not see the privileged protocols (input methods,
+    /// virtual keyboards, the security context itself)
+    pub sandboxed: bool,
+}
+
+/// Not a sandboxed client? (the filter of the privileged globals)
+pub fn trusted(client: &smithay::reexports::wayland_server::Client) -> bool {
+    client.get_data::<ClientState>().is_none_or(|c| !c.sandboxed)
 }
 impl ClientData for ClientState {
     fn initialized(&self, _: ClientId) {}
@@ -493,9 +510,15 @@ impl Oxide {
             content_type_state: smithay::wayland::content_type::ContentTypeState::new::<Self>(&dh),
             inhibit_off: false,
             foreign_toplevel_state: smithay::wayland::foreign_toplevel_list::ForeignToplevelListState::new::<Self>(&dh),
+            corner_since: None,
+            corner_fired: false,
+            places: None,
+            night_level: 0.0,
+            night_target: 0.0,
+            security_context_state: smithay::wayland::security_context::SecurityContextState::new::<Self, _>(&dh, trusted),
             text_input_state: smithay::wayland::text_input::TextInputManagerState::new::<Self>(&dh),
-            input_method_state: smithay::wayland::input_method::InputMethodManagerState::new::<Self, _>(&dh, |_client| true),
-            virtual_keyboard_state: smithay::wayland::virtual_keyboard::VirtualKeyboardManagerState::new::<Self, _>(&dh, |_client| true),
+            input_method_state: smithay::wayland::input_method::InputMethodManagerState::new::<Self, _>(&dh, trusted),
+            virtual_keyboard_state: smithay::wayland::virtual_keyboard::VirtualKeyboardManagerState::new::<Self, _>(&dh, trusted),
             im_popups: vec![],
             hide_cursor: false,
             ipc_subs: vec![],
@@ -742,6 +765,7 @@ impl Oxide {
         self.auto_theme_start();
         self.config_watch_start();
         self.wallpaper_watch_start();
+        self.desktop_start();
         self.telemetry_start();
         self.sync_remote();
         self.updates_start();
