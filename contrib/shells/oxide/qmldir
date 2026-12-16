@@ -55,3 +55,4 @@ LockEditor LockEditor.qml
 Switcher Switcher.qml
 LockText LockText.qml
 SnapLayouts SnapLayouts.qml
+PopLoader PopLoader.qml

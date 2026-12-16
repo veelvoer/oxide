@@ -61,17 +61,17 @@ ShellRoot {
         }
     }
 
-    ControlCenter { shell: root; mouseOpened: root.openedByMouse; shown: root.controlShown; onDismissed: root.controlShown = false }
-    Calendar { mouseOpened: root.openedByMouse; shown: root.calendarShown; onDismissed: root.calendarShown = false }
-    Launcher { shown: root.launcherShown; onDismissed: root.launcherShown = false }
-    NotificationCenter { shell: root; mouseOpened: root.openedByMouse; shown: root.notifShown; onDismissed: root.notifShown = false }
+    PopLoader { want: root.controlShown; component: Component { ControlCenter { shell: root; mouseOpened: root.openedByMouse; shown: root.controlShown; onDismissed: root.controlShown = false } } }
+    PopLoader { want: root.calendarShown; component: Component { Calendar { mouseOpened: root.openedByMouse; shown: root.calendarShown; onDismissed: root.calendarShown = false } } }
+    PopLoader { want: root.launcherShown; component: Component { Launcher { shown: root.launcherShown; onDismissed: root.launcherShown = false } } }
+    PopLoader { want: root.notifShown; component: Component { NotificationCenter { shell: root; mouseOpened: root.openedByMouse; shown: root.notifShown; onDismissed: root.notifShown = false } } }
     Hud {}
     ConfigError {}
     WhatsNew {}
     UpdateOffer {}
     ModHost {}
-    WindowOptions { shown: root.windowShown; onDismissed: root.windowShown = false }
-    Clipboard { shown: root.clipboardShown; onDismissed: root.clipboardShown = false }
+    PopLoader { want: root.windowShown; component: Component { WindowOptions { shown: root.windowShown; onDismissed: root.windowShown = false } } }
+    PopLoader { want: root.clipboardShown; component: Component { Clipboard { shown: root.clipboardShown; onDismissed: root.clipboardShown = false } } }
 
     // `quickshell ipc call shell toggleControl` etc.
     // key binds arrive straight from the compositor: no process has to start first
