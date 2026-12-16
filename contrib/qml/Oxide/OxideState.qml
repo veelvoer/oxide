@@ -49,6 +49,12 @@ Singleton {
     signal call(string name)
     property bool plain: false
 
+    // the connection to the compositor ended (it restarted, or it dropped a subscriber): connect again, or the bar would stay as it was
+    Timer {
+        interval: 1000; repeat: true; running: !sock.connected
+        onTriggered: { sock.connected = false; sock.connected = true; }
+    }
+
     Socket {
         id: sock
         path: Quickshell.env("OXIDE_SOCKET") || (Quickshell.env("XDG_RUNTIME_DIR") + "/oxide.sock")
