@@ -43,14 +43,61 @@ fn helper_ready() -> bool {
     std::path::Path::new(HELPER).is_file() && std::path::Path::new("/usr/share/polkit-1/actions/dev.oxide.accounts.policy").is_file()
 }
 
+/// pkexec asks for the password through an authentication agent that the session has to provide; Oxide does not start one by
+/// itself, so one is started when there is none (the first of the usual ones that is installed).
+fn ensure_agent() {
+    let running = std::fs::read_dir("/proc").into_iter().flatten().flatten().any(|e| {
+        let c = std::fs::read(e.path().join("cmdline")).unwrap_or_default();
+        let c = String::from_utf8_lossy(&c).replace('\0', " ").to_lowercase();
+        c.contains("polkit") && (c.contains("agent") || c.contains("policykit")) && !c.contains("agent-helper") && !c.contains("polkitd")
+    });
+    if running {
+        return;
+    }
+    for p in [
+        "/usr/libexec/kf6/polkit-kde-authentication-agent-1",
+        "/usr/lib/kf6/polkit-kde-authentication-agent-1",
+        "/usr/libexec/polkit-kde-authentication-agent-1",
+        "/usr/lib/polkit-kde-authentication-agent-1",
+        "/usr/libexec/polkit-gnome-authentication-agent-1",
+        "/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1",
+        "/usr/lib/mate-polkit/polkit-mate-authentication-agent-1",
+        "/usr/bin/lxqt-policykit-agent",
+        "/usr/bin/hyprpolkitagent",
+        "/usr/libexec/hyprpolkitagent",
+    ] {
+        if std::path::Path::new(p).exists() {
+            let _ = Command::new(p).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+            std::thread::sleep(std::time::Duration::from_millis(1200));
+            return;
+        }
+    }
+}
+
 /// Run the helper as root (pkexec asks for the administrator's password); `stdin` is the new password, if any.
 fn run(args: &[&str], stdin: Option<&str>) -> Result<String, String> {
+    ensure_agent();
     let mut c = Command::new("pkexec").arg(HELPER).args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|_| "pkexec is not installed".to_string())?;
     if let Some(mut si) = c.stdin.take() {
         let _ = si.write_all(stdin.unwrap_or("").as_bytes());
         let _ = si.write_all(b"\n");
     }
-    let o = c.wait_with_output().map_err(|e| e.to_string())?;
+    // nobody answers the password dialog: give up after three minutes instead of waiting for ever
+    let pid = c.id();
+    let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let d2 = done.clone();
+    std::thread::spawn(move || {
+        for _ in 0..180 {
+            std::thread::sleep(std::time::Duration::from_secs(1));
+            if d2.load(std::sync::atomic::Ordering::Relaxed) {
+                return;
+            }
+        }
+        let _ = Command::new("kill").arg(pid.to_string()).status();
+    });
+    let o = c.wait_with_output().map_err(|e| e.to_string());
+    done.store(true, std::sync::atomic::Ordering::Relaxed);
+    let o = o?;
     if o.status.success() {
         Ok(String::from_utf8_lossy(&o.stdout).trim().to_string())
     } else if o.status.code() == Some(126) || o.status.code() == Some(127) {
@@ -216,7 +263,10 @@ pub fn page(_app: &mut App, ui: &mut Ui) {
             });
         }
     });
-    if !s.msg.is_empty() {
+    if busy {
+        crate::pages::note(ui, "Waiting for the administrator's password: a dialog asks for it (it can take a second to appear).");
+        ctx.request_repaint_after(std::time::Duration::from_millis(500));
+    } else if !s.msg.is_empty() {
         crate::pages::note(ui, &s.msg);
     }
 }
