@@ -2,6 +2,7 @@ mod anim;
 mod autotheme;
 mod confwatch;
 mod power;
+mod protocols;
 mod updates;
 mod wallpaper;
 mod groups;
