@@ -171,3 +171,6 @@ impl smithay::wayland::security_context::SecurityContextHandler for Oxide {
     }
 }
 smithay::delegate_security_context!(Oxide);
+
+// ---- touchpad pinch, swipe and hold gestures reach the programs (browsers, maps, image viewers zoom with them)
+smithay::delegate_pointer_gestures!(Oxide);

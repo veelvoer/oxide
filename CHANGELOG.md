@@ -16,6 +16,8 @@ From a round of research on what people want from a window manager (docs/RESEARC
 * Night light (Settings > Desktop): a soft warm tint over the whole screen that fades in and out in the evening (from/until, or always), strength adjustable. It is a tint drawn by the compositor, so it works on every screen without gamma tables. Off by default.
 * Remember where programs were (Settings > Desktop, off by default): a program opens on the workspace where you last had it, and a floating one in the same place (`~/.local/state/oxide/places.json`).
 * Sandboxed programs (Flatpak and other users of the security-context protocol) get a socket of their own and no longer see the privileged protocols (input methods, virtual keyboards).
+* Touchpad pinch, hold and swipe gestures (other than the workspace swipe) reach the program under the pointer, so browsers, maps and image viewers zoom with two fingers (`pointer-gestures`).
+* Snap layouts (floating mode, Super+Z): a picture of the places a window can snap to (halves, quarters, the whole screen); click one and the focused window goes there. (Not tested: there is no Quickshell on the machine I built this on.)
 * Accounts: Settings starts a password dialog (a polkit agent) itself when the session has none, gives up after three minutes and says what it is waiting for.
 
 ## 0.32.0

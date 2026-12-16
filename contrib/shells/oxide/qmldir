@@ -54,3 +54,4 @@ LockItems LockItems.qml
 LockEditor LockEditor.qml
 Switcher Switcher.qml
 LockText LockText.qml
+SnapLayouts SnapLayouts.qml
