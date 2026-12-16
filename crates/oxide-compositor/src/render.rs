@@ -55,6 +55,7 @@ render_elements! {
     Moved = RelocateRenderElement<Surf>,
     MovedClip = RelocateRenderElement<ClippedSurface>,
     ClippedTex = ClippedTexture,
+    Tex = TextureRenderElement<GlesTexture>,
     Pixel = PixelShaderElement,
 }
 

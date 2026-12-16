@@ -32,7 +32,8 @@ Scope {
     readonly property bool nativeDraw: Quickshell.env("OXIDE_WALLPAPER") === "native"
 
     Variants {
-        model: Quickshell.screens
+        // (drawn by the compositor itself: then there is nothing to load, not even the picture)
+        model: root.nativeDraw ? [] : Quickshell.screens
         PanelWindow {
             id: win
             required property var modelData

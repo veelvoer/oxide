@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.34.0
+
+Memory (numbers from a test sandbox with software graphics, so only the proportions count):
+
+* Fixed a leak in the compositor: every window you closed stayed alive in the Alt+Tab list (a window and its pictures, up to 64 of them), so the compositor grew by about a screenful of memory for every window opened and closed. It stays flat now (a test that opens and closes 48 windows went from growing without limit to 84 MB, then 108 MB and nothing more).
+* The shell is about 45 % smaller at rest (194 MB to 109 MB): the quick settings, launcher, calendar, notifications, window options and clipboard panels exist only while they are open (and for a moment after) instead of sitting in memory as empty full-screen windows, and the wallpaper window is not loaded at all when the compositor draws the wallpaper.
+* The assistant's chat panel is created when you open it and freed when you close it; the mascot's window is gone when it is hidden (idle assistant process: 29 MB).
+* The wallpaper keeps only one copy of the picture (in graphics memory); the second copy in ordinary memory is dropped after the upload (8 MB on 1080p, 33 MB on 4K).
+
 ## 0.33.2
 
 More from running everything in the sandbox:

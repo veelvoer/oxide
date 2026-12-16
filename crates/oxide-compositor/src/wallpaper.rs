@@ -14,8 +14,12 @@ use smithay::{
     backend::{
         allocator::Fourcc,
         renderer::{
-            element::{memory::MemoryRenderBuffer, Kind},
-            gles::GlesRenderer,
+            element::{
+                texture::{TextureBuffer, TextureRenderElement},
+                Kind,
+            },
+            gles::{GlesRenderer, GlesTexture},
+            ImportMem,
         },
     },
     utils::Transform,
@@ -94,8 +98,11 @@ struct Done {
     bgra: Option<Vec<u8>>,
 }
 
+/// A picture: the pixels first (as the worker made them), then only the graphics memory: the copy in ordinary memory is dropped
+/// as soon as the picture is uploaded (4 bytes a pixel: 8 MB on a 1080p screen, 33 MB on a 4K one).
 struct Pic {
-    buf: MemoryRenderBuffer,
+    cpu: Option<(Vec<u8>, (i32, i32))>,
+    gpu: Option<TextureBuffer<GlesTexture>>,
 }
 
 #[derive(Default)]
@@ -214,7 +221,7 @@ impl Wallpaper {
             if slot.asked.as_ref().map(|a| (&a.0, a.1)) != Some((&d.want, d.size)) {
                 continue; // stale
             }
-            let new = d.bgra.map(|px| Pic { buf: MemoryRenderBuffer::from_slice(&px, Fourcc::Argb8888, (d.dims.0 as i32, d.dims.1 as i32), 1, Transform::Normal, None) });
+            let new = d.bgra.map(|px| Pic { cpu: Some((px, (d.dims.0 as i32, d.dims.1 as i32))), gpu: None });
             slot.old = slot.shown.take();
             slot.shown = new;
             slot.fade = Some(Instant::now());
@@ -249,16 +256,20 @@ impl Wallpaper {
             }
             None => 1.0,
         };
+        // upload what is not in graphics memory yet, and let go of the pixels
+        for pic in [slot.shown.as_mut(), slot.old.as_mut()].into_iter().flatten() {
+            if pic.gpu.is_none() {
+                if let Some((px, (w, h))) = pic.cpu.take() {
+                    match renderer.import_memory(&px, Fourcc::Argb8888, (w, h).into(), false) {
+                        Ok(tex) => pic.gpu = Some(TextureBuffer::from_texture(renderer, tex, 1, Transform::Normal, None)),
+                        Err(e) => tracing::warn!("wallpaper upload: {e}"),
+                    }
+                }
+            }
+        }
         let mut add = |pic: &Pic, alpha: f32| {
-            if let Ok(e) = smithay::backend::renderer::element::memory::MemoryRenderBufferRenderElement::from_buffer(
-                renderer,
-                (0.0, 0.0),
-                &pic.buf,
-                Some(alpha),
-                None,
-                Some(logical.into()),
-                Kind::Unspecified,
-            ) {
+            if let Some(buf) = &pic.gpu {
+                let e = TextureRenderElement::from_texture_buffer((0.0, 0.0), buf, Some(alpha), None, Some(logical.into()), Kind::Unspecified);
                 out.push(e.into());
             }
         };

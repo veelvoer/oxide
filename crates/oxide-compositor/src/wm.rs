@@ -335,6 +335,12 @@ impl Oxide {
         }
         self.space.unmap_elem(&win.window);
         self.last_focus.retain(|_, w| *w != win.window);
+        // (a closed window must not stay alive in the lists that remember windows: it holds its pictures)
+        self.mru.retain(|w| *w != win.window);
+        if let Some((list, idx)) = self.cycle.as_mut() {
+            list.retain(|w| *w != win.window);
+            *idx = (*idx).min(list.len().saturating_sub(1));
+        }
         let had_focus = self.focus.as_ref() == Some(&win.window);
         if had_focus {
             self.focus = None;
