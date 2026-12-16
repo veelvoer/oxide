@@ -21,7 +21,7 @@ pub fn page(_app: &mut App, ui: &mut Ui) {
         Cache { at: Instant::now(), list: mods::list(), confirm }
     });
     ui.ctx().request_repaint_after(Duration::from_millis(1000));
-    ui.label(RichText::new("Mods").size(18.0).strong());
+    page_header(ui, "puzzle-outline", "Mods", "Small add-ons the assistant makes for you");
     note(ui, "When you ask the assistant for something Settings cannot do (a new bar widget, a panel, a tweak), it makes a mod. It runs inside the shell, appears at once and nothing reloads. Switch it off here any time.");
     if c.list.is_empty() {
         card(ui, "", |ui| {

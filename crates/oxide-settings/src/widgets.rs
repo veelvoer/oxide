@@ -174,10 +174,25 @@ fn plain_card<R>(ui: &mut Ui, title: &str, body: impl FnOnce(&mut Ui) -> R) -> R
 
 /// One setting row: icon tile, name (and optional status line) on the left, control on the right.
 /// `tip` is shown when hovering the row, so the page stays clean.
+/// Text that wraps inside `width` and ends in "…" after `rows` lines (nothing is ever cut off in the middle of a word).
+pub fn wrapped_galley(ui: &Ui, text: &str, font: egui::FontId, color: Color32, width: f32, rows: usize) -> std::sync::Arc<egui::Galley> {
+    let mut job = egui::text::LayoutJob::simple(text.to_string(), font, color, width.max(40.0));
+    job.wrap.max_rows = rows;
+    job.wrap.break_anywhere = false;
+    job.wrap.overflow_character = Some('…');
+    ui.painter().layout_job(job)
+}
+
 pub fn row_full(ui: &mut Ui, icon: Option<&str>, name: &str, sub: &str, tip: &str, last: bool, control: impl FnOnce(&mut Ui)) {
     // every row has the same height and everything in it is centered on one line: icon, words and control
     let h = if sub.is_empty() { ROW_H } else { ROW_SUB_H };
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::hover());
+    // the control first: the words get the room that is left of it
+    let mut right = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(Layout::right_to_left(Align::Center)));
+    right.spacing_mut().item_spacing.x = 10.0;
+    right.spacing_mut().interact_size.y = CONTROL_H;
+    control(&mut right);
+    let control_w = if right.min_rect().is_positive() { rect.right() - right.min_rect().left() } else { 0.0 };
     if !name.is_empty() {
         let icon = icon.unwrap_or_else(|| auto_icon(name));
         // the icon is centered in the row; the words are centered on it too (one line, or two with the status line under)
@@ -187,10 +202,11 @@ pub fn row_full(ui: &mut Ui, icon: Option<&str>, name: &str, sub: &str, tip: &st
         }
         let body = egui::TextStyle::Body.resolve(ui.style());
         let small = egui::TextStyle::Small.resolve(ui.style());
-        let g_name = ui.painter().layout_no_wrap(name.to_string(), body, TEXT());
-        let g_sub = (!sub.is_empty()).then(|| ui.painter().layout_no_wrap(sub.to_string(), small, MUTED()));
-        let total = g_name.size().y + g_sub.as_ref().map_or(0.0, |g| 2.0 + g.size().y);
         let x = rect.left() + 34.0;
+        let room = (rect.right() - control_w - 12.0 - x).max(60.0);
+        let g_name = wrapped_galley(ui, name, body, TEXT(), room, 1);
+        let g_sub = (!sub.is_empty()).then(|| wrapped_galley(ui, sub, small, MUTED(), room, 2));
+        let total = g_name.size().y + g_sub.as_ref().map_or(0.0, |g| 2.0 + g.size().y);
         let mut y = rect.center().y - total / 2.0;
         let name_h = g_name.size().y;
         ui.painter().galley(Pos2::new(x, y), g_name, TEXT());
@@ -199,10 +215,6 @@ pub fn row_full(ui: &mut Ui, icon: Option<&str>, name: &str, sub: &str, tip: &st
             ui.painter().galley(Pos2::new(x, y), g, MUTED());
         }
     }
-    let mut right = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(Layout::right_to_left(Align::Center)));
-    right.spacing_mut().item_spacing.x = 10.0;
-    right.spacing_mut().interact_size.y = CONTROL_H;
-    control(&mut right);
     if !tip.is_empty() {
         resp.on_hover_text(tip);
     }

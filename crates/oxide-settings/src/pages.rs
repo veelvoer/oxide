@@ -160,7 +160,7 @@ pub fn wm_mode(app: &mut App, ui: &mut Ui) {
 fn mode_cards(ui: &mut Ui, floating: &mut bool) {
     let gap = 12.0;
     let w = ((ui.available_width() - gap) / 2.0).floor();
-    let h = 190.0;
+    let h = 204.0;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = gap;
         for (is_floating, name, help) in [(false, "Tiling", "Windows share the screen, never overlap."), (true, "Floating", "Windows overlap and snap, like Windows or Plasma.")] {
@@ -196,7 +196,7 @@ fn mode_cards(ui: &mut Ui, floating: &mut bool) {
                 tile(0.51, 0.51, 1.0, 1.0, 1.0);
             }
             p.text(egui::pos2(rect.left() + 16.0, rect.top() + 134.0), egui::Align2::LEFT_TOP, name, egui::FontId::new(15.0, crate::theme::medium()), TEXT());
-            p.text(egui::pos2(rect.left() + 16.0, rect.top() + 158.0), egui::Align2::LEFT_TOP, help, egui::FontId::proportional(12.5), MUTED());
+            p.galley(egui::pos2(rect.left() + 16.0, rect.top() + 158.0), wrapped_galley(ui, help, egui::FontId::proportional(12.5), MUTED(), rect.width() - 28.0, 3), MUTED());
         }
     });
 }
@@ -902,7 +902,7 @@ pub fn config(app: &mut App, ui: &mut Ui) {
 fn layout_cards(ui: &mut Ui, value: &mut LayoutKind) {
     let gap = 12.0;
     let w = ((ui.available_width() - 2.0 * gap) / 3.0).floor();
-    let h = 172.0;
+    let h = 196.0;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = gap;
         for (kind, name, help) in [
@@ -940,7 +940,7 @@ fn layout_cards(ui: &mut Ui, value: &mut LayoutKind) {
                 tile(0.2, 0.0, 0.8, 1.0);
                 tile(0.8, 0.0, 1.15, 1.0);
                 p.text(egui::pos2(rect.left() + 16.0, rect.top() + 122.0), egui::Align2::LEFT_TOP, name, egui::FontId::new(14.0, crate::theme::medium()), TEXT());
-                p.text(egui::pos2(rect.left() + 16.0, rect.top() + 144.0), egui::Align2::LEFT_TOP, help, egui::FontId::proportional(12.5), MUTED());
+                p.galley(egui::pos2(rect.left() + 16.0, rect.top() + 144.0), wrapped_galley(ui, help, egui::FontId::proportional(12.5), MUTED(), rect.width() - 28.0, 3), MUTED());
                 continue;
             }
             tile(0.0, 0.0, 0.5, 1.0);
@@ -954,7 +954,7 @@ fn layout_cards(ui: &mut Ui, value: &mut LayoutKind) {
                 }
             }
             p.text(egui::pos2(rect.left() + 16.0, rect.top() + 122.0), egui::Align2::LEFT_TOP, name, egui::FontId::new(14.0, crate::theme::medium()), TEXT());
-            p.text(egui::pos2(rect.left() + 16.0, rect.top() + 144.0), egui::Align2::LEFT_TOP, help, egui::FontId::proportional(12.5), MUTED());
+            p.galley(egui::pos2(rect.left() + 16.0, rect.top() + 144.0), wrapped_galley(ui, help, egui::FontId::proportional(12.5), MUTED(), rect.width() - 28.0, 3), MUTED());
         }
     });
 }

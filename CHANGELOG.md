@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.33.1
+
+Found by running the whole desktop (compositor, shell, Settings, lock screen, menus) in a test sandbox on a server and looking at every page:
+
+* Settings: descriptions on the style, layout and window-manager cards, and the second line of every row, were cut off at the edge of the window or ran under the buttons (Phone, Config); they wrap now and end in "…" after two lines. The Mods page has the same header as the others.
+* The untested snap layouts overlay is not loaded by the shell yet (a QML error in an optional part must not be able to take the whole shell down).
+
 ## 0.33.0
 
 From a round of research on what people want from a window manager (docs/RESEARCH.md):
