@@ -292,7 +292,7 @@ fn photo_grid(ui: &mut Ui, current: &mut String) {
 fn style_cards(ui: &mut Ui, theme: &oxide_config::theme::ThemeCfg, style: &mut String) {
     use eframe::egui::{vec2, Pos2, Rect, Sense, Stroke};
     let gap = 12.0;
-    let w = ((ui.available_width() - gap) / 2.0).floor();
+    let w = ((ui.available_width() - 12.0 - gap) / 2.0).floor();
     let h = 190.0;
     let hex = |s: &str| crate::widgets::parse_hex(s);
     ui.horizontal(|ui| {
