@@ -293,7 +293,7 @@ fn style_cards(ui: &mut Ui, theme: &oxide_config::theme::ThemeCfg, style: &mut S
     use eframe::egui::{vec2, Pos2, Rect, Sense, Stroke};
     let gap = 12.0;
     let w = ((ui.available_width() - gap) / 2.0).floor();
-    let h = 176.0;
+    let h = 190.0;
     let hex = |s: &str| crate::widgets::parse_hex(s);
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = gap;
@@ -348,7 +348,7 @@ fn style_cards(ui: &mut Ui, theme: &oxide_config::theme::ThemeCfg, style: &mut S
             p.rect_filled(sw, rr(7.0), hex(&pal.accent));
             p.circle_filled(Pos2::new(sw.right() - 7.0, sw.center().y), if round { 5.0 } else { 4.0 }, hex(&pal.ink));
             p.text(Pos2::new(rect.left() + 16.0, rect.top() + 126.0), eframe::egui::Align2::LEFT_TOP, name, eframe::egui::FontId::new(14.0, crate::theme::medium()), TEXT());
-            p.text(Pos2::new(rect.left() + 16.0, rect.top() + 148.0), eframe::egui::Align2::LEFT_TOP, help, eframe::egui::FontId::proportional(12.5), MUTED());
+            p.galley(Pos2::new(rect.left() + 16.0, rect.top() + 148.0), crate::widgets::wrapped_galley(ui, help, eframe::egui::FontId::proportional(12.5), MUTED(), rect.width() - 28.0, 2), MUTED());
         }
     });
 }
