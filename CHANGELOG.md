@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.33.2
+
+More from running everything in the sandbox:
+
+* Fixed: the assistant and the mascot did not start at all with Qt 6.8 (a QML parse error: an item was called `char`, which newer parsers read as a reserved word). It is called `figure` now, so it loads on every Qt version.
+* Settings: the command for the accounts helper no longer depends on which folder you are in (the installer puts the files in `~/.local/share/oxide/accounts`); a long explanation on the Window manager page is a normal note instead of capital letters.
+* Checked with a tall window (no scrolling needed): every Settings page, the bar, menus, lock screen and editor, floating, tiling and scrolling layouts, the Alt+Tab switcher, the mascot with its bubble and the chat panel. No other overlaps found.
+
 ## 0.33.1
 
 Found by running the whole desktop (compositor, shell, Settings, lock screen, menus) in a test sandbox on a server and looking at every page:

@@ -154,7 +154,7 @@ pub fn wm_mode(app: &mut App, ui: &mut Ui) {
             row_sub(ui, "keyboard-variant", "Keyboard first", "Move focus and windows with the keys; workspaces for everything else.", true, |_| {});
         }
     });
-    section_label(ui, "The settings in the sidebar follow your choice: the Layout page becomes Floating when windows float.");
+    note(ui, "The settings in the sidebar follow your choice: the Layout page becomes Floating when windows float.");
 }
 
 fn mode_cards(ui: &mut Ui, floating: &mut bool) {

@@ -43,6 +43,7 @@ echo "The default shell is copied to ~/.config/oxide/shells/oxide and refreshed 
 echo "(the old copy is kept in ~/.config/oxide/shell-backups). To refresh it by hand:"
 echo "    rm -rf ~/.config/oxide/shells/oxide && cp -r ~/.local/share/oxide/shells/oxide ~/.config/oxide/shells/oxide"
 echo "To get a login-manager entry:  sudo install -Dm644 contrib/oxide.desktop /usr/share/wayland-sessions/oxide.desktop"
+mkdir -p "$HOME/.local/share/oxide/accounts"; cp contrib/oxide-accounts contrib/dev.oxide.accounts.policy "$HOME/.local/share/oxide/accounts/"
 echo "For Settings > Accounts (accounts for friends), once, as root (the helper must live where only root can change it):"
-echo "    sudo install -Dm755 contrib/oxide-accounts /usr/local/libexec/oxide-accounts && sudo install -Dm644 contrib/dev.oxide.accounts.policy /usr/share/polkit-1/actions/dev.oxide.accounts.policy"
+echo "    sudo install -Dm755 ~/.local/share/oxide/accounts/oxide-accounts /usr/local/libexec/oxide-accounts && sudo install -Dm644 ~/.local/share/oxide/accounts/dev.oxide.accounts.policy /usr/share/polkit-1/actions/dev.oxide.accounts.policy"
 echo "Or from a TTY just run:        oxide-session"
