@@ -26,3 +26,7 @@ Missing and bigger: `wlr-gamma-control` (night light), `wlr-output-management`, 
 2. Sticky ("pinned") windows, zoom, hot corners, per-app tiling exclusions already exist as window rules; check and document.
 3. Night light and output management.
 4. Everything the audit finds broken.
+
+## Done (0.33.0) and next
+Done: text-input / input-method / virtual-keyboard, keyboard-shortcuts-inhibit, single-pixel-buffer, content-type, xdg-foreign, system bell, pinned windows.
+Next, in this order: foreign-toplevel-list and wlr-foreign-toplevel (task bars), security-context (Flatpak), a screen magnifier, night light (needs a post-processing pass or the DRM gamma LUT), wlr-output-management (kanshi), output power management, `ext-background-effect` (blur for clients), snap layouts, hot corners, session restore, the frozen workspace bar (not reproduced yet), and tests on real hardware (everything DRM) which this server cannot do.

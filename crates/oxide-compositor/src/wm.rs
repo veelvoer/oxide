@@ -166,12 +166,19 @@ impl Oxide {
         let mut ws = self.cur_ws();
         let mut opacity = None;
         let mut blur = None;
+        let mut sticky = false;
         for rule in self.config.rules.iter().filter(|r| rule_matches(r, &app_id, &title)) {
             if let Some(f) = rule.floating {
                 floating = f;
             }
             if let Some(w) = rule.workspace {
                 ws = w.clamp(1, SPECIAL_WS - 1);
+            }
+            if let Some(st) = rule.sticky {
+                sticky = st;
+                if st {
+                    floating = true;
+                }
             }
             if rule.opacity.is_some() {
                 opacity = rule.opacity;
@@ -224,6 +231,7 @@ impl Oxide {
             open: None,
             size_deferred: false,
             auto_float: false,
+            sticky,
             drag_geo: None,
             held: None,
             fade: 1.0,
@@ -900,6 +908,10 @@ impl Oxide {
             return;
         }
         let leaving = self.cur_ws();
+        // pinned windows come along
+        for w in self.wins.iter_mut().filter(|w| w.sticky && w.ws == leaving && leaving != n) {
+            w.ws = n;
+        }
         let fm = self.focused_mon;
         if self.monitors.get(fm).is_some_and(|m| m.overlay == Some(SPECIAL_WS)) {
             self.hide_special(fm);
@@ -1409,6 +1421,20 @@ impl Oxide {
                 if let Some(i) = self.focused_idx() {
                     self.wins[i].floating = !self.wins[i].floating;
                     self.wins[i].float_geo = None;
+                    self.arrange();
+                    if let Some(w) = self.focus.clone() {
+                        self.space.raise_element(&w, false);
+                    }
+                }
+            }
+            Action::TogglePin => {
+                if let Some(i) = self.focused_idx() {
+                    let on = !self.wins[i].sticky;
+                    self.wins[i].sticky = on;
+                    if on && !self.wins[i].floating {
+                        self.wins[i].floating = true;
+                        self.wins[i].float_geo = None;
+                    }
                     self.arrange();
                     if let Some(w) = self.focus.clone() {
                         self.space.raise_element(&w, false);
