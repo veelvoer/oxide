@@ -391,6 +391,8 @@ pub enum Action {
     Close,
     ToggleFloating,
     ToggleFullscreen,
+    /// Pin the focused window: it floats and follows you to every workspace (video call, notes, a player).
+    TogglePin,
     FocusDir(Dir),
     MoveDir(Dir),
     Workspace(u32),
@@ -623,6 +625,8 @@ pub struct WindowRule {
     pub opacity: Option<f32>,
     /// Force background blur on (or off) for matching windows.
     pub blur: Option<bool>,
+    /// Pin matching windows: they float and are on every workspace.
+    pub sticky: Option<bool>,
 }
 
 impl Default for General {
@@ -794,6 +798,7 @@ impl Default for Config {
             b("SUPER", "i", FocusDir(Dir::Up)),
             b("SUPER", "k", FocusDir(Dir::Down)),
             // move windows
+            b("SUPER+CTRL", "p", TogglePin),
             b("SUPER+CTRL", "j", MoveDir(Dir::Left)),
             b("SUPER+CTRL", "l", MoveDir(Dir::Right)),
             b("SUPER+CTRL", "i", MoveDir(Dir::Up)),

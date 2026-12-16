@@ -126,6 +126,8 @@ existing file automatically, unless the key is already used by one of yours. Oth
 
 Window rules; see [WINDOW-OPTIONS.md](WINDOW-OPTIONS.md).
 
+`sticky = true` in a `[[rule]]` pins matching windows (floating, on every workspace); the `toggle_pin` action (Super+Ctrl+P) does it for the focused window.
+
 ## `[[scratchpad]]`
 
 Groups of apps summoned and dismissed together with one key (`toggle_scratchpad` action); see

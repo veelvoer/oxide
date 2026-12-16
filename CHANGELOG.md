@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.33.0
+
+From a round of research on what people want from a window manager (docs/RESEARCH.md):
+
+* Input methods: typing Chinese, Japanese, Korean and accented letters (fcitx5, ibus) and on-screen keyboards work now: Oxide speaks `text-input-v3`, `input-method-v2` and `virtual-keyboard`, and draws the input method's candidate window under the text cursor.
+* Virtual machines, remote desktop viewers and games can take every key (`keyboard-shortcuts-inhibit`); Super+Escape takes the keys back (and gives them again). The VT-switch keys always work.
+* Pinned windows: Super+Ctrl+P (or `sticky = true` in a window rule) pins the focused window: it floats and follows you to every workspace (a video call, notes, a player).
+* Also advertised now: single pixel buffers, content type hints, xdg-foreign (dialogs of other processes), the system bell.
+* Accounts: Settings starts a password dialog (a polkit agent) itself when the session has none, gives up after three minutes and says what it is waiting for.
+
 ## 0.32.0
 
 * Settings > Accounts: make accounts for friends. A guest account (random password you read out, only sound and screen, expires after the hours you choose and its files are removed), or an account with a name and password and the permissions you pick (sound, graphics, printers, USB drives; "Administrator" is a separate switch with a warning). Removing an account removes its files after a second click. Only accounts made here can be removed here; the account you are using never can. New homes are private (mode 0700).

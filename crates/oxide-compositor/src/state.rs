@@ -79,6 +79,8 @@ pub struct Win {
     pub size_deferred: bool,
     /// a floating window that chooses its own size: placed at that size after its first frame
     pub auto_float: bool,
+    /// pinned: on every workspace (it moves along when you switch)
+    pub sticky: bool,
     /// where a tiled window being moved is drawn (it follows the pointer); its tile is kept
     pub drag_geo: Option<Rectangle<i32, Logical>>,
     pub held: Option<std::time::Instant>,
