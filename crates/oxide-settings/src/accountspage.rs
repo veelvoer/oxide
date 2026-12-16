@@ -163,9 +163,9 @@ pub fn page(_app: &mut App, ui: &mut Ui) {
     let ctx = ui.ctx().clone();
     if !helper_ready() {
         card(ui, "Set up once", |ui| {
-            crate::pages::note(ui, "Making accounts needs administrator rights. The helper must live where only the administrator can change it, so it is installed once by hand (from the Oxide folder):");
+            crate::pages::note(ui, "Making accounts needs administrator rights. The helper must live where only the administrator can change it, so it is installed once by hand:");
             ui.add_space(6.0);
-            let cmd = "sudo install -Dm755 contrib/oxide-accounts /usr/local/libexec/oxide-accounts && sudo install -Dm644 contrib/dev.oxide.accounts.policy /usr/share/polkit-1/actions/dev.oxide.accounts.policy";
+            let cmd = "sudo install -Dm755 ~/.local/share/oxide/accounts/oxide-accounts /usr/local/libexec/oxide-accounts && sudo install -Dm644 ~/.local/share/oxide/accounts/dev.oxide.accounts.policy /usr/share/polkit-1/actions/dev.oxide.accounts.policy";
             ui.add(egui::Label::new(egui::RichText::new(cmd).monospace()).wrap());
             if ghost_button(ui, "Copy the command").clicked() {
                 ctx.copy_text(cmd.to_string());

@@ -419,7 +419,7 @@ Scope {
     PanelWindow {
         id: win
         screen: root.screenObj
-        visible: root.shown || char.appear > 0.02
+        visible: root.shown || figure.appear > 0.02
         color: "transparent"
         anchors { top: true; bottom: true; left: true; right: true }
         exclusionMode: ExclusionMode.Ignore
@@ -464,7 +464,7 @@ Scope {
 
         // ---- the character
         Item {
-            id: char
+            id: figure
             width: body.width; height: body.height
             // the position is simulated (root.walkStep, root.dynStep): it walks, or it is held, thrown and falls
             x: root.wx
@@ -473,7 +473,7 @@ Scope {
             property real appear: root.shown ? 1 : 0
             Behavior on appear { NumberAnimation { duration: root.shown ? Theme.spatial : Theme.normal; easing.type: root.shown ? Easing.OutBack : Easing.OutCubic; easing.overshoot: 1.2 } }
             transform: [
-                Scale { origin.x: char.width / 2; origin.y: char.height; xScale: 0.6 + 0.4 * char.appear; yScale: 0.6 + 0.4 * char.appear },
+                Scale { origin.x: figure.width / 2; origin.y: figure.height; xScale: 0.6 + 0.4 * figure.appear; yScale: 0.6 + 0.4 * figure.appear },
                 Rotation { origin.x: 60 * root.unit; origin.y: 81 * root.unit; angle: root.ang * 180 / Math.PI }
             ]
 
@@ -544,7 +544,7 @@ Scope {
         // ---- the bubble: what it says (it stays until you close it or say something else), what it is doing, a question for you
         Rectangle {
             id: bubble
-            readonly property bool toLeft: char.x > win.width / 2           // it opens toward the middle of the screen
+            readonly property bool toLeft: figure.x > win.width / 2           // it opens toward the middle of the screen
             readonly property string line: root.bubbleText
             readonly property real maxW: Math.min(640, Math.max(360, win.width * 0.38))
             visible: root.shown && opacity > 0.01
@@ -556,9 +556,9 @@ Scope {
             radius: Theme.rPop
             color: Theme.surface
             border.color: root.confirming ? Theme.alpha(Theme.warn, 0.7) : Theme.line
-            x: toLeft ? Math.max(8, char.x - width + body.width * 0.2) : Math.min(win.width - width - 8, char.x + body.width * 0.8)
+            x: toLeft ? Math.max(8, figure.x - width + body.width * 0.2) : Math.min(win.width - width - 8, figure.x + body.width * 0.8)
             // above the character, and above the box you type in while that is open
-            y: Math.max(8, (input.open ? input.y - 10 : char.y + 10) - height)
+            y: Math.max(8, (input.open ? input.y - 10 : figure.y + 10) - height)
             // it grows out of the character
             transformOrigin: toLeft ? Item.BottomRight : Item.BottomLeft
             scale: 0.9 + 0.1 * opacity
@@ -622,8 +622,8 @@ Scope {
             Behavior on opacity { NumberAnimation { duration: Theme.fast; easing.type: Easing.OutCubic } }
             width: 360; height: 46; radius: height / 2
             color: Theme.surface; border.color: Theme.alpha(Theme.accent, 0.55)
-            x: Math.max(8, Math.min(win.width - width - 8, char.x + body.width / 2 - width / 2))
-            y: Math.max(8, char.y - height - 8)
+            x: Math.max(8, Math.min(win.width - width - 8, figure.x + body.width / 2 - width / 2))
+            y: Math.max(8, figure.y - height - 8)
             scale: 0.92 + 0.08 * opacity
             transformOrigin: Item.Bottom
             onOpenChanged: if (open) { field.text = ""; field.forceActiveFocus(); root.poke(); }
@@ -653,8 +653,8 @@ Scope {
             Behavior on opacity { NumberAnimation { duration: Theme.fast } }
             width: 220; height: items.implicitHeight + 12; radius: Theme.rBox
             color: Theme.surface; border.color: Theme.line
-            x: Math.max(8, Math.min(win.width - width - 8, char.x + body.width / 2 - width / 2))
-            y: Math.max(8, char.y - height - 6)
+            x: Math.max(8, Math.min(win.width - width - 8, figure.x + body.width / 2 - width / 2))
+            y: Math.max(8, figure.y - height - 6)
             scale: 0.94 + 0.06 * opacity; transformOrigin: Item.Bottom
             Column {
                 id: items
@@ -798,10 +798,10 @@ Scope {
             const n = panelIds.length;
             if (n >= 4) closePanel(panelIds[0]);
             const k = panelIds.length;
-            const left = char.x > win.width / 2;
+            const left = figure.x > win.width / 2;
             const pos = Object.assign({}, panelPos);
             const colW = 356;
-            pos[spec.id] = { x: Math.max(12, Math.min(win.width - colW, left ? char.x - (k % 3 + 1) * colW + 24 : char.x + body.width + 16 + (k % 3) * colW)), y: Math.max(40, char.y + body.height - 440 - Math.floor(k / 3) * 40) };
+            pos[spec.id] = { x: Math.max(12, Math.min(win.width - colW, left ? figure.x - (k % 3 + 1) * colW + 24 : figure.x + body.width + 16 + (k % 3) * colW)), y: Math.max(40, figure.y + body.height - 440 - Math.floor(k / 3) * 40) };
             panelPos = pos;
             panelIds = panelIds.concat([spec.id]);
         }
@@ -955,7 +955,7 @@ Scope {
         target: OxideState
         function onWindowsChanged() {
             const n = OxideState.windows.length;
-            if (root.lastWindows >= 0 && root.shown && !root.sleepy && root.mood === "idle") { body.blinkNow(); const f = OxideState.windows.find(w => w.focused); if (f && root.screenObj) { const cx = f.geometry[0] + f.geometry[2] / 2 - root.screenObj.x; body.gx = Math.max(-1, Math.min(1, (cx - char.x) / 600)); glanceBack.restart(); } }
+            if (root.lastWindows >= 0 && root.shown && !root.sleepy && root.mood === "idle") { body.blinkNow(); const f = OxideState.windows.find(w => w.focused); if (f && root.screenObj) { const cx = f.geometry[0] + f.geometry[2] / 2 - root.screenObj.x; body.gx = Math.max(-1, Math.min(1, (cx - figure.x) / 600)); glanceBack.restart(); } }
             root.lastWindows = n;
         }
     }
