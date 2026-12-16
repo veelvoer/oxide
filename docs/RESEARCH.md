@@ -34,3 +34,5 @@ Next, in this order: foreign-toplevel-list and wlr-foreign-toplevel (task bars),
 ## Round 3 (0.33.0)
 Done: foreign-toplevel-list, hot corners, night light (tint), remembered places, security-context, the frozen-bar fix.
 Still open: screen magnifier and a true color-temperature night light (both need an offscreen pass over the whole frame: needs testing on the real DRM backend), wlr-output-management / output-power (kanshi), `ext-background-effect`, snap layouts overlay, pointer gestures forwarded to apps, presentation-time feedback, a screencast portal backend.
+
+Round 4: pointer gestures forwarded, snap layouts overlay (QML, untested). Not done and why: magnifier / color-temperature night light (offscreen pass, needs the DRM backend to test), output management and `ext-background-effect` (no smithay support: protocols would be written by hand), presentation-time feedback (needs per-backend frame hooks), screencast portal backend.

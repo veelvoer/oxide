@@ -319,6 +319,7 @@ pub struct Oxide {
     pub night_level: f32,
     pub night_target: f32,
     pub security_context_state: smithay::wayland::security_context::SecurityContextState,
+    pub pointer_gestures_state: smithay::wayland::pointer_gestures::PointerGesturesState,
     pub text_input_state: smithay::wayland::text_input::TextInputManagerState,
     pub input_method_state: smithay::wayland::input_method::InputMethodManagerState,
     pub virtual_keyboard_state: smithay::wayland::virtual_keyboard::VirtualKeyboardManagerState,
@@ -516,6 +517,7 @@ impl Oxide {
             night_level: 0.0,
             night_target: 0.0,
             security_context_state: smithay::wayland::security_context::SecurityContextState::new::<Self, _>(&dh, trusted),
+            pointer_gestures_state: smithay::wayland::pointer_gestures::PointerGesturesState::new::<Self>(&dh),
             text_input_state: smithay::wayland::text_input::TextInputManagerState::new::<Self>(&dh),
             input_method_state: smithay::wayland::input_method::InputMethodManagerState::new::<Self, _>(&dh, trusted),
             virtual_keyboard_state: smithay::wayland::virtual_keyboard::VirtualKeyboardManagerState::new::<Self, _>(&dh, trusted),
@@ -626,6 +628,11 @@ impl Oxide {
             let tab = xkb::keysym_from_name("Tab", xkb::KEYSYM_CASE_INSENSITIVE);
             if !self.binds.iter().any(|b| b.sym == tab && b.mods == MOD_ALT | MOD_SHIFT) {
                 self.binds.push(CompiledBind { mods: MOD_ALT | MOD_SHIFT, sym: tab, action: Action::CycleWindows(-1) });
+            }
+            // Super+Z: the snap layouts (a picture of the places a window can snap to)
+            let z = xkb::keysym_from_name("z", xkb::KEYSYM_CASE_INSENSITIVE);
+            if !self.binds.iter().any(|b| b.sym == z && b.mods == MOD_LOGO) {
+                self.binds.push(CompiledBind { mods: MOD_LOGO, sym: z, action: Action::Exec("oxide-ctl ipc shell snapLayouts".into()) });
             }
             if self.config.floating.keyboard_snap {
                 for (name, act) in [("Left", "left"), ("Right", "right"), ("Up", "max"), ("Down", "restore")] {

@@ -34,10 +34,23 @@ impl Oxide {
             InputEvent::GestureSwipeBegin { event } => {
                 use smithay::backend::input::GestureBeginEvent;
                 self.swipe = Some((event.fingers(), 0.0));
+                // swipes with another number of fingers than the workspace swipe belong to the program under the pointer
+                if event.fingers() != self.config.input.swipe_fingers {
+                    let ev = smithay::input::pointer::GestureSwipeBeginEvent { serial: SERIAL_COUNTER.next_serial(), time: Event::time_msec(&event), fingers: event.fingers() };
+                    let p = self.pointer.clone();
+                    p.gesture_swipe_begin(self, &ev);
+                    p.frame(self);
+                }
             }
             InputEvent::GestureSwipeUpdate { event } => {
                 use smithay::backend::input::GestureSwipeUpdateEvent;
                 let (want, dist, invert) = (self.config.input.swipe_fingers, self.config.input.swipe_distance.max(10.0), self.config.input.swipe_invert);
+                if self.swipe.is_some_and(|(f, _)| f != 0 && f != want) {
+                    let ev = smithay::input::pointer::GestureSwipeUpdateEvent { time: Event::time_msec(&event), delta: (event.delta_x(), event.delta_y()).into() };
+                    let p = self.pointer.clone();
+                    p.gesture_swipe_update(self, &ev);
+                    p.frame(self);
+                }
                 let step = match &mut self.swipe {
                     Some((fingers, dx)) if want > 0 && *fingers == want => {
                         *dx += event.delta_x();
@@ -58,7 +71,53 @@ impl Oxide {
                     self.dispatch_action(&oxide_config::Action::WorkspaceExisting(d));
                 }
             }
-            InputEvent::GestureSwipeEnd { .. } => self.swipe = None,
+            InputEvent::GestureSwipeEnd { event } => {
+                use smithay::backend::input::GestureEndEvent;
+                if self.swipe.is_some_and(|(f, _)| f != 0 && f != self.config.input.swipe_fingers) {
+                    let ev = smithay::input::pointer::GestureSwipeEndEvent { serial: SERIAL_COUNTER.next_serial(), time: Event::time_msec(&event), cancelled: event.cancelled() };
+                    let p = self.pointer.clone();
+                    p.gesture_swipe_end(self, &ev);
+                    p.frame(self);
+                }
+                self.swipe = None;
+            }
+            // pinch (zoom, rotate) and hold (a finger resting) go to the program under the pointer
+            InputEvent::GesturePinchBegin { event } => {
+                use smithay::backend::input::GestureBeginEvent;
+                let ev = smithay::input::pointer::GesturePinchBeginEvent { serial: SERIAL_COUNTER.next_serial(), time: Event::time_msec(&event), fingers: event.fingers() };
+                let p = self.pointer.clone();
+                p.gesture_pinch_begin(self, &ev);
+                p.frame(self);
+            }
+            InputEvent::GesturePinchUpdate { event } => {
+                use smithay::backend::input::GesturePinchUpdateEvent as _;
+                use smithay::backend::input::GestureSwipeUpdateEvent as _;
+                let ev = smithay::input::pointer::GesturePinchUpdateEvent { time: Event::time_msec(&event), delta: (event.delta_x(), event.delta_y()).into(), scale: event.scale(), rotation: event.rotation() };
+                let p = self.pointer.clone();
+                p.gesture_pinch_update(self, &ev);
+                p.frame(self);
+            }
+            InputEvent::GesturePinchEnd { event } => {
+                use smithay::backend::input::GestureEndEvent;
+                let ev = smithay::input::pointer::GesturePinchEndEvent { serial: SERIAL_COUNTER.next_serial(), time: Event::time_msec(&event), cancelled: event.cancelled() };
+                let p = self.pointer.clone();
+                p.gesture_pinch_end(self, &ev);
+                p.frame(self);
+            }
+            InputEvent::GestureHoldBegin { event } => {
+                use smithay::backend::input::GestureBeginEvent;
+                let ev = smithay::input::pointer::GestureHoldBeginEvent { serial: SERIAL_COUNTER.next_serial(), time: Event::time_msec(&event), fingers: event.fingers() };
+                let p = self.pointer.clone();
+                p.gesture_hold_begin(self, &ev);
+                p.frame(self);
+            }
+            InputEvent::GestureHoldEnd { event } => {
+                use smithay::backend::input::GestureEndEvent;
+                let ev = smithay::input::pointer::GestureHoldEndEvent { serial: SERIAL_COUNTER.next_serial(), time: Event::time_msec(&event), cancelled: event.cancelled() };
+                let p = self.pointer.clone();
+                p.gesture_hold_end(self, &ev);
+                p.frame(self);
+            }
             InputEvent::SwitchToggle { event } => {
                 use smithay::backend::input::{Switch, SwitchState, SwitchToggleEvent};
                 if event.switch() == Some(Switch::Lid) {
