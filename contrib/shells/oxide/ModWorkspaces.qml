@@ -189,6 +189,22 @@ Item {
                 Component.onCompleted: opacity = 1
                 Behavior on opacity { NumberAnimation { duration: root.hl > 0 ? 200 : 0 } }
 
+                // an app on this workspace asked for attention (Super+U goes to it)
+                readonly property bool urgent: OxideState.windows.some(w => w.workspace === ws.modelData.id && w.urgent === true)
+                Rectangle {
+                    visible: ws.urgent && !ws.current
+                    width: 7; height: 7; radius: 3.5
+                    color: Theme.bad
+                    anchors.top: parent.top; anchors.right: parent.right
+                    anchors.topMargin: 3; anchors.rightMargin: 1
+                    SequentialAnimation on opacity {
+                        running: ws.urgent && !ws.current && Theme.motionScale > 0
+                        loops: Animation.Infinite
+                        NumberAnimation { to: 0.35; duration: 700; easing.type: Easing.InOutSine }
+                        NumberAnimation { to: 1; duration: 700; easing.type: Easing.InOutSine }
+                    }
+                }
+
                 // buttons: a rounded square behind the digit (the highlight slides over the current one)
                 Rectangle {
                     visible: root.kind === "buttons"
