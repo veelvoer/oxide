@@ -44,6 +44,10 @@ pub fn is_risky_command(cmd: &str) -> bool {
 pub fn needs_confirmation(mode: &str, name: &str, input: &Value) -> (bool, &'static str) {
     let risky = name == "shell" && is_risky_command(input["command"].as_str().unwrap_or(""));
     let risk = if risky { "high" } else { "low" };
+    // changing Oxide itself is always the user's decision, in every mode
+    if name == "extend_oxide" {
+        return (!matches!(input["op"].as_str(), Some("status" | "list")), "high");
+    }
     match mode {
         "full" => (false, risk),
         "ask" => {
@@ -81,6 +85,7 @@ pub fn summarize(name: &str, input: &Value) -> String {
     match name {
         "shell" => input["command"].as_str().unwrap_or("").to_string(),
         "oxide_dispatch" => format!("Oxide action: {}", input["action"]),
+        "extend_oxide" => format!("Change Oxide itself ({}): {} {}", input["op"].as_str().unwrap_or(""), input["title"].as_str().or(input["id"].as_str()).unwrap_or(""), input["why"].as_str().unwrap_or("")),
         "oxide_config" => format!("Change Oxide settings: {}", input["patch"]),
         "input" => format!("Control mouse/keyboard: {}", input),
         "window" => format!("{} window {}", input["op"].as_str().unwrap_or("change"), input["uid"]),
@@ -129,5 +134,20 @@ mod newline_tests {
         assert!(is_risky_command("ls\nrm -rf ~"));
         assert!(is_risky_command("ls\r\nrm -rf ~"));
         assert!(is_safe_command("ls -la"));
+    }
+}
+
+#[cfg(test)]
+mod extend_tests {
+    use super::*;
+
+    #[test]
+    fn changing_oxide_is_always_asked() {
+        let p = serde_json::json!({"op": "apply"});
+        let s = serde_json::json!({"op": "status"});
+        for mode in ["safe", "ask", "full"] {
+            assert!(needs_confirmation(mode, "extend_oxide", &p).0);
+            assert!(!needs_confirmation(mode, "extend_oxide", &s).0);
+        }
     }
 }

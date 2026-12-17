@@ -9,6 +9,7 @@
 //!                        tool_start, confirm, tool_result, usage, done, error  (one JSON object per line)
 mod api;
 mod desktop;
+mod extend;
 mod memory;
 mod safety;
 mod voice;
