@@ -40,7 +40,7 @@ impl Oxide {
         None
     }
 
-    fn tap_key(&mut self, name: &str, mods: &[String]) -> Result<(), String> {
+    pub(crate) fn tap_key(&mut self, name: &str, mods: &[String]) -> Result<(), String> {
         let sym = xkb::keysym_from_name(name, xkb::KEYSYM_CASE_INSENSITIVE);
         if sym.raw() == 0 {
             return Err(format!("unknown key {name:?}"));

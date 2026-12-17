@@ -22,6 +22,7 @@ Bar Bar.qml
 ControlCenter ControlCenter.qml
 Calendar Calendar.qml
 Notifications Notifications.qml
+Console Console.qml
 Launcher Launcher.qml
 AIClient AIClient.qml
 AIPanel AIPanel.qml

@@ -1,9 +1,11 @@
 # Changelog
 
-## 0.38.1 (not built yet)
+## 0.39.0 (not built yet)
 
-* Games first: console mode, the pointer jump of "cursor follows focus" and the controller buttons now stay out of the way whenever a game has the focus (fullscreen, a Steam / Proton game, gamescope, or a program that captured the pointer). The controller belongs to the game then: sticks and buttons do nothing in Oxide. In a game the Guide button is Oxide's only on a long press (0.6 s); a short press stays with Steam.
-* Not tested with a real game yet (one was running when this was written, so nothing was started next to it).
+* The Oxide console: the Guide (Xbox / PlayStation) button opens a full-screen interface made for a controller (Settings > Desktop > Controller turns it on). Tabs: your Steam games (with their covers), all apps, what is running, and System (volume, brightness, Wi-Fi, Bluetooth, settings, lock, sleep, restart, shut down, log out). D-pad or left stick moves, A starts, B goes back, LB / RB change tab, Menu jumps to System, the Guide button closes it. It also opens over a game (the game keeps running).
+* The controller no longer drives the desktop (the pointer / click / shortcut mapping of 0.38.0 is gone): it only drives the console. While the console is open the controller is grabbed, so a game behind it does not also get the presses.
+* Games first: nothing of this touches a game. When a game has the focus (fullscreen, a Steam / Proton game, gamescope, or a program that captured the pointer) a short press of the Guide button stays with Steam; hold it for 0.6 s to open the console. The pointer jump of "cursor follows focus" is off in games too.
+* New action `console` (Settings > Shortcuts: "Oxide console") for a key.
 
 ## 0.38.0
 

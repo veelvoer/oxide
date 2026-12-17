@@ -106,8 +106,8 @@ pub fn desktop(app: &mut App, ui: &mut Ui) {
         ("pin".into(), "Pin window"),
         ("lock".into(), "Lock"),
     ];
-    card(ui, "Console mode", |ui| {
-        toggle_row(ui, "Console mode (game controller)", "Use the desktop with a controller: left stick moves the pointer, right stick scrolls, A clicks, B is Escape, X right-clicks, Y opens the launcher, the D-pad moves focus, LB and RB change workspace, Select shows the overview, Start the quick settings. The Guide button shows the Super overlay, also over a fullscreen game (a fullscreen game keeps all other buttons).", true, &mut d.console);
+    card(ui, "Controller", |ui| {
+        toggle_row(ui, "Oxide console (controller)", "Press the Guide (Xbox / PlayStation) button to open the Oxide console: a full-screen interface made for a controller, with your games, apps, running windows, volume and power. The controller does not control the desktop, only the console. In a game a short press stays with the game (Steam); hold the button for 0.6 seconds to open the console over it.", true, &mut d.console);
     });
     card(ui, "Hot corners", |ui| {
         toggle_row(ui, "Use hot corners", "Rest the pointer in a corner of the screen for a moment and something happens. Not while a program is full screen.", !d.hot_corners.enabled, &mut d.hot_corners.enabled);
