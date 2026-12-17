@@ -3,8 +3,8 @@
 //!
 //! Left stick: pointer. Right stick: scroll. A: click. B: Escape. X: right click. Y: launcher. D-pad: focus left/right/up/down.
 //! LB / RB: previous / next workspace. Select: overview. Start: quick settings. L3: fullscreen. Guide (Xbox / PS) button: the
-//! Super overlay, also over a fullscreen program. While a program is fullscreen only the Guide button is ours: the buttons
-//! belong to the game (it reads the controller itself).
+//! Super overlay. While a game has the focus (fullscreen, Steam / Proton, gamescope, or a captured pointer) the controller
+//! belongs to the game: nothing moves, and only a long press (0.6 s) of the Guide button is ours, a short one is Steam's.
 use std::{fs::File, io::Read, os::fd::AsRawFd, os::unix::fs::OpenOptionsExt, time::Instant};
 
 use oxide_config::Action;
@@ -95,6 +95,8 @@ pub struct PadState {
     last_scan: Option<Instant>,
     last_tick: Option<Instant>,
     scroll_acc: f32,
+    /// the Guide button went down while a game had the focus: only a long press is ours (a short one belongs to Steam / the game)
+    guide_down: Option<Instant>,
 }
 
 fn is_gamepad(event: &str) -> bool {
@@ -132,6 +134,22 @@ impl PadState {
 }
 
 impl Oxide {
+    /// A game (or anything that wants every input for itself) has the focus: a fullscreen window, a Steam / Proton game or
+    /// gamescope, or a program that has captured the pointer. Console mode, the pointer warp and the like keep out of its way.
+    pub fn gaming(&self) -> bool {
+        if self.constraint_surface.is_some() {
+            return true;
+        }
+        let Some(i) = self.focus.as_ref().and_then(|w| self.win_idx(w)) else { return false };
+        let w = &self.wins[i];
+        if w.fullscreen {
+            return true;
+        }
+        let (app, _) = crate::wm::window_info(&w.window);
+        let app = app.to_lowercase();
+        app.starts_with("steam_app_") || app.starts_with("gamescope") || app.ends_with(".exe")
+    }
+
     /// Called every 16 ms while console mode is on (slower while there is no controller).
     pub fn pad_tick(&mut self) -> std::time::Duration {
         use std::time::Duration;
@@ -197,6 +215,14 @@ impl Oxide {
                         _ => {}
                     }
                 }
+                EV_KEY if code == BTN_MODE && val == 1 => {
+                    if self.gaming() {
+                        self.pad.guide_down = Some(Instant::now());
+                    } else {
+                        self.pad_button(code);
+                    }
+                }
+                EV_KEY if code == BTN_MODE && val == 0 => self.pad.guide_down = None,
                 EV_KEY if val == 1 => self.pad_button(code),
                 EV_KEY if val == 0 && code == BTN_SOUTH => {
                     let _ = self.inject(InputCmd::Button { button: "left".into(), pressed: false });
@@ -208,10 +234,14 @@ impl Oxide {
             self.pad.devs.remove(n);
             self.pad.axes = [0.0; 4];
         }
+        if self.pad.guide_down.is_some_and(|t| now.duration_since(t) >= Duration::from_millis(600)) {
+            self.pad.guide_down = None;
+            self.pad_button(BTN_MODE);
+        }
         // sticks
         let dt = self.pad.last_tick.map(|t| now.duration_since(t).as_secs_f32()).unwrap_or(0.016).min(0.1);
         self.pad.last_tick = Some(now);
-        let fullscreen = self.focus.as_ref().and_then(|w| self.win_idx(w)).is_some_and(|i| self.wins[i].fullscreen);
+        let fullscreen = self.gaming();
         if !fullscreen {
             let [lx, ly, rx, ry] = self.pad.axes;
             let (dx, dy) = (stick_speed(lx) * dt, stick_speed(ly) * dt);
@@ -232,7 +262,7 @@ impl Oxide {
 
     fn pad_button(&mut self, code: u16) {
         self.idle_notifier_state.notify_activity(&self.seat);
-        let fullscreen = self.focus.as_ref().and_then(|w| self.win_idx(w)).is_some_and(|i| self.wins[i].fullscreen);
+        let fullscreen = self.gaming();
         match button_act(code, fullscreen) {
             Some(PadAct::Act(a)) => self.dispatch_action(&a),
             Some(PadAct::Click(b)) => {

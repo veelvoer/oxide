@@ -413,7 +413,7 @@ impl Oxide {
     /// "Cursor follows focus": when the focus moves (keyboard, shortcut, a new window) and the pointer is not over the focused
     /// window, the pointer goes to its middle, so a click or a scroll lands where you are looking.
     fn warp_to_focus(&mut self) {
-        if !self.config.general.cursor_follows_focus || self.drag.is_some() || self.overview.is_some() || self.layer_focus.is_some() {
+        if !self.config.general.cursor_follows_focus || self.gaming() || self.drag.is_some() || self.overview.is_some() || self.layer_focus.is_some() {
             return;
         }
         let Some(i) = self.focus.as_ref().and_then(|w| self.win_idx(w)) else { return };
