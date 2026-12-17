@@ -230,7 +230,7 @@ impl Oxide {
             window: window.clone(),
             ws,
             floating,
-            fullscreen: false,
+            fullscreen: self.console_session && !floating,
             float_geo: popup_geo.or(recalled_geo.map(|g| Rectangle::new((g[0], g[1]).into(), (g[2], g[3]).into()))),
             free: false,
             snap: None,

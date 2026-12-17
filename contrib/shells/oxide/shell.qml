@@ -27,7 +27,10 @@ ShellRoot {
     property bool clipboardShown: false
     property bool notifShown: false
     // the console: the full-screen interface for a controller (the Guide button opens it)
-    property bool consoleShown: false
+    // "Oxide Console" session: the console is the whole desktop (no bar, programs open fullscreen)
+    readonly property bool consoleSession: Quickshell.env("OXIDE_CONSOLE") === "1"
+    property bool consoleShown: consoleSession
+    property bool consoleSplashed: false      // the logo of a console session is shown once
     // opened by clicking in the bar (not by a key): the panel then closes once the pointer is away from it
     property bool openedByMouse: false
 
@@ -39,10 +42,13 @@ ShellRoot {
     function closeMenus() { windowShown = false; controlShown = false; calendarShown = false; launcherShown = false; clipboardShown = false; notifShown = false; }
     function toggleControl(mouse) { const v = !controlShown; closeMenus(); controlShown = v; openedByMouse = mouse === true; }
     function toggleCalendar(mouse) { const v = !calendarShown; closeMenus(); calendarShown = v; openedByMouse = mouse === true; }
+    readonly property bool consoleHasWindows: OxideState.windows.some(w => w.workspace < 100 && w.app_id !== "" && w.app_id !== "oxide-console")
     function openConsole() { closeMenus(); consoleShown = true; }
     function closeConsole() { consoleShown = false; }
     // closed from inside (B, or an app was started): the compositor must know, the controller is the desktop's again
-    function consoleDismissed() { consoleShown = false; Quickshell.execDetached(["oxide-ctl", "dispatch", '{"type":"console_open","arg":false}']); }
+    function consoleDismissed() {
+        // the console session has nothing behind the console: it stays (until a program is open)
+        if (consoleSession && !consoleHasWindows) return; consoleShown = false; Quickshell.execDetached(["oxide-ctl", "dispatch", '{"type":"console_open","arg":false}']); }
     function toggleLauncher() { const v = !launcherShown; closeMenus(); launcherShown = v; }
     function toggleNotifications(mouse) { const v = !notifShown; closeMenus(); notifShown = v; openedByMouse = mouse === true; }
     function toggleWindow() { const v = !windowShown; closeMenus(); windowShown = v; }
@@ -59,7 +65,7 @@ ShellRoot {
     Process { running: true; command: ["oxide-ctl", "clip", "watch"] }
 
     Variants {
-        model: Quickshell.screens
+        model: root.consoleSession ? [] : Quickshell.screens
         Bar {
             required property var modelData
             screen: modelData
@@ -71,8 +77,8 @@ ShellRoot {
     PopLoader { want: root.calendarShown; component: Component { Calendar { mouseOpened: root.openedByMouse; shown: root.calendarShown; onDismissed: root.calendarShown = false } } }
     PopLoader { want: root.launcherShown; component: Component { Launcher { shown: root.launcherShown; onDismissed: root.launcherShown = false } } }
     PopLoader { want: root.notifShown; component: Component { NotificationCenter { shell: root; mouseOpened: root.openedByMouse; shown: root.notifShown; onDismissed: root.notifShown = false } } }
-    PopLoader { want: root.consoleShown; component: Component { Console { shown: root.consoleShown; onDismissed: root.consoleDismissed() } } }
-    Hud {}
+    PopLoader { want: root.consoleShown; component: Component { Console { shell: root; shown: root.consoleShown; onDismissed: root.consoleDismissed() } } }
+    Loader { active: !root.consoleSession; sourceComponent: Hud {} }
     ConfigError {}
     WhatsNew {}
     UpdateOffer {}

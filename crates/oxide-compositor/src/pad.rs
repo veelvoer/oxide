@@ -32,7 +32,7 @@ extern "C" {
 }
 
 /// The key the console interface gets for a controller button (pure, so it can be tested without a controller).
-/// A: Return, B: Escape, X: F1, Y: F2, LB / RB: Page Up / Page Down (previous / next tab), Start: F10, Select: F9.
+/// A: Return, B: Escape, X: F1, Y: F2, LB / RB: Page Up / Page Down (previous / next page), Start: F10 (Settings), Select: F9 (Home); Guide: F12 (quick menu).
 pub fn button_key(code: u16) -> Option<&'static str> {
     Some(match code {
         BTN_SOUTH => "Return",
@@ -112,6 +112,10 @@ impl PadState {
     }
 
     fn scan(&mut self) {
+        // tests on a PC with a live session: leave the real controller alone
+        if std::env::var_os("OXIDE_NO_PAD").is_some() {
+            return;
+        }
         self.devs.retain(|d| std::path::Path::new(&d.path).exists());
         let Ok(rd) = std::fs::read_dir("/sys/class/input") else { return };
         for e in rd.flatten() {
@@ -227,8 +231,9 @@ impl Oxide {
                 },
                 EV_KEY if code == BTN_MODE && val == 1 => {
                     if self.console_open {
-                        self.set_console(false);
-                    } else if self.gaming() {
+                        // inside the console the Guide button is its quick menu (B on the home page leaves)
+                        let _ = self.tap_key("F12", &[]);
+                    } else if self.gaming() && !self.console_session {
                         self.pad.guide_down = Some(Instant::now());
                     } else {
                         self.set_console(true);

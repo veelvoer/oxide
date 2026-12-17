@@ -108,6 +108,11 @@ pub fn desktop(app: &mut App, ui: &mut Ui) {
     ];
     card(ui, "Controller", |ui| {
         toggle_row(ui, "Oxide console (controller)", "Press the Guide (Xbox / PlayStation) button to open the Oxide console: a full-screen interface made for a controller, with your games, apps, running windows, volume and power. The controller does not control the desktop, only the console. In a game a short press stays with the game (Steam); hold the button for 0.6 seconds to open the console over it.", true, &mut d.console);
+        ui.add_space(6.0);
+        if ghost_button(ui, "Restart as a console").clicked() {
+            let _ = std::process::Command::new("oxide-ctl").args(["session", "console"]).spawn();
+        }
+        ui.add(egui::Label::new("Closes your programs and starts Oxide as a game console. You can also pick \"Oxide Console\" at the login screen. Back to the desktop: Settings in the console.").wrap());
     });
     card(ui, "Hot corners", |ui| {
         toggle_row(ui, "Use hot corners", "Rest the pointer in a corner of the screen for a moment and something happens. Not while a program is full screen.", !d.hot_corners.enabled, &mut d.hot_corners.enabled);
