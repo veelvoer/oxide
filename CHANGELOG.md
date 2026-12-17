@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.38.1 (not built yet)
+
+* Games first: console mode, the pointer jump of "cursor follows focus" and the controller buttons now stay out of the way whenever a game has the focus (fullscreen, a Steam / Proton game, gamescope, or a program that captured the pointer). The controller belongs to the game then: sticks and buttons do nothing in Oxide. In a game the Guide button is Oxide's only on a long press (0.6 s); a short press stays with Steam.
+* Not tested with a real game yet (one was running when this was written, so nothing was started next to it).
+
 ## 0.38.0
 
 * Dialogs stay in front: in the tiling layout a window an app opens as a dialog (it has a parent window, or cannot change size) now stays in front of the tiles when you click another window, like an always-on-top window.
