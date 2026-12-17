@@ -26,10 +26,10 @@ pub fn definitions(cfg: &AiConfig) -> Vec<Value> {
     if cfg.allow_shell {
         t.push(json!({
             "name": "shell",
-            "description": "Run a bash command (Linux, Wayland; no sudo). For anything the other tools do not cover: Wi-Fi (nmcli), Bluetooth (bluetoothctl), files, packages, power. Start GUI apps with open_app instead. Working directory is home.",
+            "description": "Run a bash command (Linux, Wayland; use pkexec for root, the user is asked). For anything the other tools do not cover: Wi-Fi (nmcli), Bluetooth (bluetoothctl), files, packages, power. Start GUI apps with open_app instead. Working directory is home.",
             "input_schema": {"type": "object", "properties": {
                 "command": {"type": "string", "description": "The bash command line."},
-                "timeout_secs": {"type": "integer", "description": "Give up after this many seconds (default 30, max 300)."}
+                "timeout_secs": {"type": "integer", "description": "Give up after this many seconds (default 30, max 3600; for long jobs raise it)."}
             }, "required": ["command"], "additionalProperties": false}
         }));
     }
@@ -130,7 +130,7 @@ fn cap(mut s: String) -> String {
 
 fn shell(input: &Value) -> ToolOutput {
     let Some(cmd) = input["command"].as_str() else { return ToolOutput::err("missing command") };
-    let secs = input["timeout_secs"].as_u64().unwrap_or(30).clamp(1, 300);
+    let secs = input["timeout_secs"].as_u64().unwrap_or(30).clamp(1, 3600);
     let home = std::env::var("HOME").unwrap_or_else(|_| "/".into());
     let out = Command::new("timeout")
         .arg(format!("{secs}s"))

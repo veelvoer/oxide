@@ -44,7 +44,7 @@ impl Default for AiConfig {
             model: "claude-haiku-5-5".into(),
             permission: "safe".into(),
             base_url: "https://api.anthropic.com".into(),
-            max_tokens: 4000,
+            max_tokens: 16000,
             effort: "low".into(),
             fallbacks: false,
             instructions: String::new(),
@@ -56,7 +56,7 @@ impl Default for AiConfig {
             history_turns: 8,
             cost_cap: 0.5,
             learn: true,
-            defaults_version: 2,
+            defaults_version: 3,
         }
     }
 }
@@ -75,6 +75,14 @@ impl AiConfig {
             c.fallbacks = false;
             c.max_tokens = 4000;
             c.defaults_version = 2;
+            let _ = c.save();
+        }
+        // version 3: replies and long jobs are not cut short (4000 tokens ended big answers and scripts)
+        if c.defaults_version < 3 {
+            if c.max_tokens <= 4000 {
+                c.max_tokens = 16000;
+            }
+            c.defaults_version = 3;
             let _ = c.save();
         }
         c
