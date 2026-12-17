@@ -48,6 +48,7 @@ PanelWindow {
                 }
                 out.sort((a, b) => a.title.localeCompare(b.title));
                 win.games = out;
+                if (out.length === 0 && win.tab === 0) win.tab = 1;
             }
         }
     }
@@ -89,7 +90,6 @@ PanelWindow {
     }
     function goTab(n) { tab = (n + tabs.length) % tabs.length; list.currentIndex = 0; }
     onShownChanged: if (shown) { tab = 0; list.currentIndex = 0; keys.forceActiveFocus(); }
-    onGamesChanged: if (shown && tab === 0 && games.length === 0) tab = 1
 
     // ------------------------------------------------------------------ look
     Rectangle {
@@ -100,15 +100,6 @@ PanelWindow {
             GradientStop { position: 1; color: Qt.rgba(Theme.surface.r, Theme.surface.g, Theme.surface.b, 0.97) }
         }
     }
-    // a soft accent glow behind the selection
-    Rectangle {
-        width: parent.width * 0.9; height: width
-        radius: width / 2
-        x: (parent.width - width) / 2; y: parent.height * 0.18
-        color: Theme.accent
-        opacity: 0.07 * win.t
-    }
-
     Item {
         id: keys
         anchors.fill: parent
@@ -231,9 +222,16 @@ PanelWindow {
                             GradientStop { position: 0; color: Theme.container }
                             GradientStop { position: 1; color: Theme.surface }
                         }
-                        Txt { anchors.centerIn: parent; text: (card.modelData.title || "?").charAt(0).toUpperCase(); font { pixelSize: 110; weight: Font.Bold }; color: Theme.accentSoft }
+                        Txt { anchors.centerIn: parent; text: (card.modelData.title || "?").charAt(0).toUpperCase(); font.pixelSize: 110; font.weight: Font.Bold; color: Theme.accentSoft }
                     }
-                    // an app or a system entry: its icon
+                    // an app or a system entry: its icon (the first letter shows when the app has none)
+                    Txt {
+                        visible: win.tab === 1
+                        anchors { horizontalCenter: parent.horizontalCenter; top: parent.top; topMargin: 40 }
+                        text: (card.modelData.title || "?").charAt(0).toUpperCase()
+                        font.pixelSize: 96; font.weight: Font.Bold
+                        color: Theme.container
+                    }
                     Image {
                         visible: win.tab === 1
                         anchors { horizontalCenter: parent.horizontalCenter; top: parent.top; topMargin: 48 }
