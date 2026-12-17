@@ -244,6 +244,7 @@ impl Oxide {
             auto_float: false,
             sticky,
             urgent: false,
+            above: false,
             foreign: None,
             drag_geo: None,
             held: None,
@@ -396,6 +397,7 @@ impl Oxide {
                     self.space.raise_element(w, false);
                 }
             }
+            self.raise_above();
         }
         let kb = self.seat.get_keyboard().unwrap();
         kb.set_focus(self, window.as_ref().and_then(surface_of), serial);
@@ -441,6 +443,15 @@ impl Oxide {
         let fresh: Vec<Window> = after.iter().filter(|w| !before.contains(w)).cloned().collect();
         for w in before.iter().filter(|w| after.contains(w)).chain(fresh.iter()) {
             self.space.raise_element(w, false);
+        }
+        self.raise_above();
+    }
+
+    /// Always-on-top windows go in front again (after the stacking changed).
+    pub fn raise_above(&mut self) {
+        let up: Vec<Window> = self.wins.iter().filter(|w| w.above).map(|w| w.window.clone()).collect();
+        for w in up {
+            self.space.raise_element(&w, false);
         }
     }
 
@@ -1454,6 +1465,18 @@ impl Oxide {
                     if let Some(w) = self.focus.clone() {
                         self.space.raise_element(&w, false);
                     }
+                }
+            }
+            Action::ToggleAbove => {
+                if let Some(i) = self.focused_idx() {
+                    let on = !self.wins[i].above;
+                    self.wins[i].above = on;
+                    // in front of the others means it floats (a tile cannot cover another tile)
+                    if on && !self.wins[i].floating {
+                        self.wins[i].floating = true;
+                        self.wins[i].float_geo = None;
+                    }
+                    self.arrange();
                 }
             }
             Action::FocusUrgent => {

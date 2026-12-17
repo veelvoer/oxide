@@ -397,6 +397,8 @@ pub enum Action {
     TogglePin,
     /// go to the window that asked for attention (it is marked on the bar)
     FocusUrgent,
+    /// keep the window in front of the others (it floats)
+    ToggleAbove,
     /// hide every window to look at the desktop; again to bring them back
     ShowDesktop,
     FocusDir(Dir),
@@ -855,6 +857,7 @@ impl Default for Config {
             // move windows
             b("SUPER+CTRL", "p", TogglePin),
             b("SUPER", "u", FocusUrgent),
+            b("SUPER+CTRL", "t", ToggleAbove),
             b("SUPER+ALT", "d", ShowDesktop),
             b("SUPER+CTRL", "j", MoveDir(Dir::Left)),
             b("SUPER+CTRL", "l", MoveDir(Dir::Right)),
