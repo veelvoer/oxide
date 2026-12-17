@@ -106,6 +106,9 @@ pub fn desktop(app: &mut App, ui: &mut Ui) {
         ("pin".into(), "Pin window"),
         ("lock".into(), "Lock"),
     ];
+    card(ui, "Console mode", |ui| {
+        toggle_row(ui, "Console mode (game controller)", "Use the desktop with a controller: left stick moves the pointer, right stick scrolls, A clicks, B is Escape, X right-clicks, Y opens the launcher, the D-pad moves focus, LB and RB change workspace, Select shows the overview, Start the quick settings. The Guide button shows the Super overlay, also over a fullscreen game (a fullscreen game keeps all other buttons).", true, &mut d.console);
+    });
     card(ui, "Hot corners", |ui| {
         toggle_row(ui, "Use hot corners", "Rest the pointer in a corner of the screen for a moment and something happens. Not while a program is full screen.", !d.hot_corners.enabled, &mut d.hot_corners.enabled);
         if d.hot_corners.enabled {
@@ -232,6 +235,7 @@ pub fn floating(app: &mut App, ui: &mut Ui) {
     let g = &mut app.cfg.general;
     card(ui, "Focus", |ui| {
         toggle_row(ui, "Focus follows mouse", "Hovering a window focuses it.", false, &mut g.focus_follows_mouse);
+        toggle_row(ui, "Cursor follows focus", "The pointer jumps to the window you switch to with the keyboard.", false, &mut g.cursor_follows_focus);
         toggle_row(ui, "Scroll to change workspace", "Hold Super and use the mouse wheel.", true, &mut g.scroll_workspaces);
     });
 }
@@ -266,6 +270,7 @@ pub fn layout(app: &mut App, ui: &mut Ui) {
     let g = &mut app.cfg.general;
     card(ui, "Windows and focus", |ui| {
         toggle_row(ui, "Focus follows mouse", "Hovering a window focuses it.", false, &mut g.focus_follows_mouse);
+        toggle_row(ui, "Cursor follows focus", "The pointer jumps to the window you switch to with the keyboard.", false, &mut g.cursor_follows_focus);
         toggle_row(ui, "Scroll to change workspace", "Hold Super and use the mouse wheel.", !adv, &mut g.scroll_workspaces);
         if adv {
             slider_row(ui, "Floating window size", "Size of new floating windows, as a share of the screen.", true, &mut g.float_size, 0.2..=1.0, "");

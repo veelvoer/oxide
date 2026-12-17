@@ -37,6 +37,8 @@ impl Oxide {
             state.night_tick();
             TimeoutAction::ToDuration(Duration::from_millis(50))
         });
+        // the controller (console mode): 16 ms while one is connected, every 3 s otherwise
+        let _ = self.loop_handle.insert_source(Timer::from_duration(Duration::from_secs(3)), |_, _, state| TimeoutAction::ToDuration(state.pad_tick()));
         // every 20 s: is it evening?
         let _ = self.loop_handle.insert_source(Timer::from_duration(Duration::from_secs(1)), |_, _, state| {
             state.night_target = state.night_wanted();
@@ -93,6 +95,10 @@ impl Oxide {
     }
 
     fn hot_corner_tick(&mut self) {
+        if self.overlay_until.is_some_and(|t| t <= std::time::Instant::now()) {
+            self.overlay_until = None;
+            self.broadcast_state();
+        }
         let hc = self.config.desktop.hot_corners.clone();
         if !hc.enabled || self.locked() || self.drag.is_some() {
             self.corner_since = None;

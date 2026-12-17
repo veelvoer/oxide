@@ -134,6 +134,8 @@ pub struct General {
     pub inactive_border: String,
     pub layout: LayoutKind,
     pub focus_follows_mouse: bool,
+    /// the pointer goes to the window that gets the focus (when it is not over it already)
+    pub cursor_follows_focus: bool,
     pub cursor_theme: String,
     pub cursor_size: u32,
     /// Fraction used for the default floating window size.
@@ -399,6 +401,8 @@ pub enum Action {
     FocusUrgent,
     /// keep the window in front of the others (it floats)
     ToggleAbove,
+    /// show the overlay that holding Super shows (also over a fullscreen window) for a few seconds; again hides it
+    ShowOverlay,
     /// hide every window to look at the desktop; again to bring them back
     ShowDesktop,
     FocusDir(Dir),
@@ -606,6 +610,8 @@ pub struct DesktopCfg {
     pub night: NightLight,
     /// A program opens where it was the last time you used it (workspace, and floating size and place). Off: it opens where the layout puts it.
     pub restore_places: bool,
+    /// Console mode: a game controller moves the pointer, clicks and switches windows (see pad.rs for the buttons).
+    pub console: bool,
 }
 
 /// The pointer rests in a corner of the screen for a moment: something happens. Each corner is "" (nothing), "overview",
@@ -697,6 +703,7 @@ impl Default for General {
             inactive_border: "#4c566aaa".into(),
             layout: LayoutKind::Dwindle,
             focus_follows_mouse: true,
+            cursor_follows_focus: false,
             cursor_theme: "default".into(),
             cursor_size: 24,
             float_size: 0.6,

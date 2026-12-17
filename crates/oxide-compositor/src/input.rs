@@ -775,7 +775,7 @@ impl Oxide {
             }
         }
 
-        if self.config.general.focus_follows_mouse && !pointer.is_grabbed() && self.layer_focus.is_none() && !self.locked() {
+        if self.config.general.focus_follows_mouse && !self.no_ffm && !pointer.is_grabbed() && self.layer_focus.is_none() && !self.locked() {
             if let Some((w, _)) = self.space.element_under(pos).map(|(w, l)| (w.clone(), l)) {
                 if self.focus.as_ref() != Some(&w) && self.win_idx(&w).is_some() {
                     self.focus_window(Some(w));
