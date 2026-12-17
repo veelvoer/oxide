@@ -245,6 +245,10 @@ pub struct Oxide {
     pub pad: crate::pad::PadState,
     /// the console interface (the controller-first shell screen) is open
     pub console_open: bool,
+    /// the "Oxide Console" session: the console is the desktop (programs open fullscreen, the Guide button always opens it)
+    pub console_session: bool,
+    /// since when no program is open while the console is closed (the console session then brings the console back)
+    pub empty_since: Option<std::time::Instant>,
     /// the Super overlay (bar, workspaces, hints) was asked for with a button and shows until then
     pub overlay_until: Option<std::time::Instant>,
     pub desk_hidden: Vec<(smithay::desktop::Window, u32)>,
@@ -475,7 +479,9 @@ impl Oxide {
             mru: vec![],
             no_ffm: false,
             pad: Default::default(),
-            console_open: false,
+            console_open: std::env::var_os("OXIDE_CONSOLE").is_some(),
+            console_session: std::env::var_os("OXIDE_CONSOLE").is_some(),
+            empty_since: None,
             overlay_until: None,
             desk_hidden: vec![],
             cycle: None,

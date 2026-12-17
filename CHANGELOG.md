@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.40.0
+
+The Oxide console, redone as a real console environment.
+
+* Home: your Steam games, newest played first, with their own artwork as a full-screen background that cross-fades as you move, the game's logo, when you last played it and its size, a big Play (or Resume) button, and a row of covers that slides under the selection. After the games come doors to Library, Apps and Settings. Soft colour blobs tinted by the selected game move behind everything.
+* Pages (LB / RB): Home, Library (every game, a cover grid), Apps (a grid with icons), Running (what is open: A goes there), Settings (volume, mute, brightness, do not disturb, console sounds, Wi-Fi, Bluetooth, all settings) and Power (lock, sleep, restart, shut down, log out; the dangerous ones need A twice).
+* The Guide button inside the console opens the quick menu (a side panel with volume, mute, brightness, do not disturb, sounds, close). Start jumps to Settings, Select to Home.
+* Starting a game shows a "Starting ..." screen with its cover, and the console gets out of the way when the game's window appears. A game that is already running is resumed, and its tile says "Playing".
+* Sounds (freedesktop theme: opening, starting, warnings), switch them off in Settings. Everything scales with the screen size.
+* Oxide Console session: pick "Oxide Console" at the login screen (or Settings > Desktop > Restart as a console, or `oxide-ctl session console`) and Oxide starts as a game console: a logo, then the console; no bar; programs open fullscreen; the console comes back when you close the last program; the Guide button always opens it (in a game too). Power > Desktop (or Settings > Console session) goes back to the normal desktop. `oxide-ctl session desktop|console` chooses the next start. `make install` installs the login entry (contrib/oxide-console.desktop).
+* Tested here on a real PC (nested in a live session; Steam, systemctl and brightness were stubbed): all pages, the quick menu, the starting screen, the console session (fullscreen programs, the console coming back, the logo shown once), switching sessions. Not tested: the login entry and oxide-session's restart loop on a real login, the console on the real display backend, the 0.6 s Guide press in a game, sounds on real speakers.
+
 ## 0.39.0
 
 * The Oxide console: the Guide (Xbox / PlayStation) button opens a full-screen interface made for a controller (Settings > Desktop > Controller turns it on). Tabs: your Steam games (with their covers), all apps, what is running, and System (volume, brightness, Wi-Fi, Bluetooth, settings, lock, sleep, restart, shut down, log out). D-pad or left stick moves, A starts, B goes back, LB / RB change tab, Menu jumps to System, the Guide button closes it. It also opens over a game (the game keeps running).

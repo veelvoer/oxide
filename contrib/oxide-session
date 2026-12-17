@@ -17,12 +17,21 @@ if [ -z "$OXIDE_SESSION_INNER" ]; then
     OXIDE_SESSION_INNER=1 exec "$0" "$@"
 fi
 crashes=0
+# which session this is: `oxide-session --console` (the "Oxide Console" login entry), or what `oxide-ctl session console|desktop` chose
+mode_file="${XDG_CONFIG_HOME:-$HOME/.config}/oxide/session-mode"
 while :; do
     started=$(date +%s)
+    rm -f "${XDG_RUNTIME_DIR:-/tmp}/oxide-restart"
+    extra=""
+    case " $* " in *" --console "*) ;; *) [ "$(cat "$mode_file" 2>/dev/null)" = "console" ] && extra="--console" ;; esac
     # after two crashes in a row it comes up in safe mode (default settings, nothing saved) so you can get to Settings
-    if [ "$crashes" -ge 2 ]; then oxide --safe-mode "$@"; else oxide "$@"; fi
+    if [ "$crashes" -ge 2 ]; then oxide --safe-mode $extra "$@"; else oxide $extra "$@"; fi
     rc=$?
-    [ "$rc" -eq 0 ] && exit 0
+    if [ "$rc" -eq 0 ]; then
+        # `oxide-ctl session ...` asks for a fresh start in the other mode
+        [ -f "${XDG_RUNTIME_DIR:-/tmp}/oxide-restart" ] && continue
+        exit 0
+    fi
     echo "$(date '+%F %T') oxide exited with status $rc" >> "${XDG_CACHE_HOME:-$HOME/.cache}/oxide/crashes.log"
     if [ $(( $(date +%s) - started )) -lt 30 ]; then crashes=$((crashes + 1)); else crashes=0; fi
     [ "$crashes" -ge 3 ] && exit "$rc"

@@ -7,7 +7,7 @@ use oxide_config::Action;
 use oxide_ipc::{call, Request, Response};
 
 fn usage() -> ! {
-    eprintln!("usage: oxide-ctl <input ...|restart-shell|subscribe|get-config|reload|unlock|lock|state|set <config.toml>|import-hyprland [file] [--write]|dispatch <json-action>|exec <cmd>|workspace <n>|rule <app> k=v..|terminal [cmd]|files|ipc <target> <fn>|mods [list|enable|disable|remove] |preset <list|save|use|delete> [name]|layout <list|save|load|delete> [name]|doctor|edit-config [line]|signal <busy|error|ok|clear> [--pid N]|default-config|quit>");
+    eprintln!("usage: oxide-ctl <input ...|restart-shell|subscribe|get-config|reload|unlock|lock|state|set <config.toml>|import-hyprland [file] [--write]|dispatch <json-action>|exec <cmd>|workspace <n>|rule <app> k=v..|terminal [cmd]|files|ipc <target> <fn>|mods [list|enable|disable|remove] |preset <list|save|use|delete> [name]|session <console|desktop> [--no-restart]|layout <list|save|load|delete> [name]|doctor|edit-config [line]|signal <busy|error|ok|clear> [--pid N]|default-config|quit>");
     std::process::exit(2)
 }
 
@@ -169,6 +169,30 @@ fn main() {
                 std::process::exit(1)
             }
         },
+        // `oxide-ctl session console|desktop`: which session this login comes back as; the session wrapper starts again at once
+        Some("session") => {
+            let mode = a.get(1).map(String::as_str).unwrap_or("");
+            if mode != "console" && mode != "desktop" {
+                eprintln!("usage: oxide-ctl session console | desktop");
+                std::process::exit(2)
+            }
+            let dir = oxide_config::Config::path().with_file_name("");
+            let _ = std::fs::create_dir_all(&dir);
+            if let Err(e) = std::fs::write(dir.join("session-mode"), mode) {
+                eprintln!("cannot save the mode: {e}");
+                std::process::exit(1)
+            }
+            // only a session started by oxide-session restarts; a nested one just ends
+            if let Some(rt) = std::env::var_os("XDG_RUNTIME_DIR") {
+                let _ = std::fs::write(std::path::Path::new(&rt).join("oxide-restart"), "");
+            }
+            if std::env::args().any(|x| x == "--no-restart") {
+                println!("next session: {mode}");
+                std::process::exit(0)
+            }
+            let _ = call(&Request::Dispatch { action: Action::Quit });
+            std::process::exit(0)
+        }
         Some("preset") => {
             use oxide_config::presets;
             let say = |m: String| {

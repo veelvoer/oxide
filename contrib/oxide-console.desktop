@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=Oxide Console
+Comment=Oxide as a game console: a full-screen interface made for a controller
+Exec=oxide-session --console
+Type=Application
+DesktopNames=oxide

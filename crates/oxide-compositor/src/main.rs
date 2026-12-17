@@ -56,11 +56,18 @@ fn main() {
         std::env::set_var("OXIDE_SAFE", "1");
         warn!("safe mode: default settings, nothing is saved");
     }
-    let config = oxide_config::Config::load().unwrap_or_else(|e| {
+    // `oxide --console` (the "Oxide Console" login session): the console is the desktop, programs open fullscreen
+    if std::env::args().any(|a| a == "--console") {
+        std::env::set_var("OXIDE_CONSOLE", "1");
+    }
+    let mut config = oxide_config::Config::load().unwrap_or_else(|e| {
         warn!("cannot load config ({e}); using defaults");
         oxide_config::Config::default()
     });
 
+    if std::env::var_os("OXIDE_CONSOLE").is_some() {
+        config.desktop.console = true;
+    }
     let nested = std::env::args().any(|a| a == "--winit")
         || (!std::env::args().any(|a| a == "--drm")
             && (std::env::var_os("WAYLAND_DISPLAY").is_some() || std::env::var_os("DISPLAY").is_some()));
