@@ -178,6 +178,9 @@ pub struct WindowInfo {
     /// Where it is going: the place the layout gave it (x, y, width, height), the same once the animation is over.
     #[serde(default)]
     pub target: [i32; 4],
+    /// the app asked for attention and has not got it yet
+    #[serde(default)]
+    pub urgent: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

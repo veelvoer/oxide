@@ -243,6 +243,7 @@ impl Oxide {
             size_deferred: false,
             auto_float: false,
             sticky,
+            urgent: false,
             foreign: None,
             drag_geo: None,
             held: None,
@@ -383,6 +384,7 @@ impl Oxide {
             self.mru.insert(0, w.clone());
             self.mru.truncate(64);
             if let Some(i) = self.win_idx(w) {
+                self.wins[i].urgent = false;
                 let ws = self.wins[i].ws;
                 self.last_focus.insert(ws, w.clone());
                 // the scrolling layout slides to the window that has the focus now (done after the event, see after_dispatch)
@@ -1454,6 +1456,38 @@ impl Oxide {
                     }
                 }
             }
+            Action::FocusUrgent => {
+                if let Some(w) = self.wins.iter().find(|w| w.urgent).map(|w| (w.window.clone(), w.ws)) {
+                    if self.shown_on(w.1).is_none() {
+                        self.switch_workspace(w.1);
+                    }
+                    self.focus_window(Some(w.0));
+                }
+            }
+            Action::ShowDesktop => {
+                if self.desk_hidden.is_empty() {
+                    let ws = self.cur_ws();
+                    let hide: Vec<_> = self.wins.iter().filter(|w| (w.ws == ws || w.sticky) && w.ws != SPECIAL_WS).map(|w| (w.window.clone(), w.ws)).collect();
+                    for (win, from) in &hide {
+                        if let Some(i) = self.win_idx(win) {
+                            self.wins[i].ws = SPECIAL_WS;
+                        }
+                        let _ = from;
+                    }
+                    self.focus = None;
+                    self.desk_hidden = hide;
+                } else {
+                    for (win, from) in std::mem::take(&mut self.desk_hidden) {
+                        if let Some(i) = self.win_idx(&win) {
+                            if self.wins[i].ws == SPECIAL_WS {
+                                self.wins[i].ws = from;
+                            }
+                        }
+                    }
+                }
+                self.arrange();
+                self.refocus();
+            }
             Action::TogglePin => {
                 if let Some(i) = self.focused_idx() {
                     let on = !self.wins[i].sticky;
@@ -1626,6 +1660,7 @@ impl Oxide {
                             [r.loc.x, r.loc.y, r.size.w, r.size.h]
                         },
                         target: [w.rect.loc.x, w.rect.loc.y, w.rect.size.w, w.rect.size.h],
+                        urgent: w.urgent,
                     }
                 })
                 .collect(),

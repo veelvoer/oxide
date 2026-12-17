@@ -513,7 +513,13 @@ impl XdgActivationHandler for Oxide {
             }
             if self.shown_on(self.wins[i].ws).is_some() {
                 self.focus_window(Some(w));
+                return;
             }
+        }
+        // not given the focus: mark it so the bar shows it (Super+U goes to the oldest one)
+        if self.focus.as_ref() != Some(&w) {
+            self.wins[i].urgent = true;
+            self.broadcast_state();
         }
     }
 }

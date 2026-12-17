@@ -81,6 +81,8 @@ pub struct Win {
     pub auto_float: bool,
     /// pinned: on every workspace (it moves along when you switch)
     pub sticky: bool,
+    /// an app asked for attention and did not get the focus (shown on the bar; Super+U goes to it)
+    pub urgent: bool,
     /// how it is announced to task bars (ext-foreign-toplevel-list) and the title and app id last told
     pub foreign: Option<(smithay::wayland::foreign_toplevel_list::ForeignToplevelHandle, String, String)>,
     /// where a tiled window being moved is drawn (it follows the pointer); its tile is kept
@@ -235,6 +237,8 @@ pub struct Oxide {
     pub alt_pending: Option<(smithay::input::keyboard::Keycode, u32)>,
     /// windows, most recently focused first (Alt+Tab goes through this)
     pub mru: Vec<smithay::desktop::Window>,
+    /// Show desktop: the windows that were hidden and the workspace each came from
+    pub desk_hidden: Vec<(smithay::desktop::Window, u32)>,
     /// an Alt+Tab in progress: the windows in the order they are visited and where it is now (it ends when Alt is let go)
     pub cycle: Option<(Vec<smithay::desktop::Window>, usize)>,
     /// Alt was let go while the switcher was open (handled right after the key, outside the keyboard's lock)
@@ -460,6 +464,7 @@ impl Oxide {
             suppressed: vec![],
             alt_pending: None,
             mru: vec![],
+            desk_hidden: vec![],
             cycle: None,
             cycle_commit: false,
             snap_preview: None,

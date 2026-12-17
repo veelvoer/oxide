@@ -395,6 +395,10 @@ pub enum Action {
     ToggleFullscreen,
     /// Pin the focused window: it floats and follows you to every workspace (video call, notes, a player).
     TogglePin,
+    /// go to the window that asked for attention (it is marked on the bar)
+    FocusUrgent,
+    /// hide every window to look at the desktop; again to bring them back
+    ShowDesktop,
     FocusDir(Dir),
     MoveDir(Dir),
     Workspace(u32),
@@ -850,6 +854,8 @@ impl Default for Config {
             b("SUPER", "k", FocusDir(Dir::Down)),
             // move windows
             b("SUPER+CTRL", "p", TogglePin),
+            b("SUPER", "u", FocusUrgent),
+            b("SUPER+ALT", "d", ShowDesktop),
             b("SUPER+CTRL", "j", MoveDir(Dir::Left)),
             b("SUPER+CTRL", "l", MoveDir(Dir::Right)),
             b("SUPER+CTRL", "i", MoveDir(Dir::Up)),

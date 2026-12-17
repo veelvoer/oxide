@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.36.0
+
+* Urgent windows: an app that asks for attention (a message, a finished job) and is not given the focus is marked with a pulsing dot on its workspace in the bar; `Super+U` goes to it. (Shown for the number, dot and button styles of the workspace module; the carousel styles do not show it yet.)
+* Show desktop: `Super+Alt+D` hides every window on the screen, again brings them back where they were. Both are in Settings > Shortcuts.
+* Tested: show desktop in a nested session (hide, bring back, hide again). Not tested: the urgent dot (needs an app that sends an activation request while unfocused).
+* Research notes for this round are in docs/RESEARCH.md.
+
 ## 0.35.1
 
 * The assistant is less boxed in: up to 100 steps per request (was 25), replies up to 16000 tokens (4000 cut big answers and scripts off), shell commands may run up to an hour, root work through `pkexec` (you are asked), and its instructions now say it is a general agent that works things out itself (scripts, the web, screenshots, input) and keeps going until the job is done. The cost limit per request and the confirmation rules still apply. The model is unchanged (Haiku 5.5, low effort by default): pick a bigger model and effort in Settings > Assistant for hard jobs.
