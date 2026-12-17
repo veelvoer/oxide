@@ -403,6 +403,10 @@ pub enum Action {
     ToggleAbove,
     /// show the overlay that holding Super shows (also over a fullscreen window) for a few seconds; again hides it
     ShowOverlay,
+    /// open or close the Oxide console (the full-screen interface for a controller)
+    Console,
+    /// the shell tells the compositor the console was closed or opened (so the controller follows)
+    ConsoleOpen(bool),
     /// hide every window to look at the desktop; again to bring them back
     ShowDesktop,
     FocusDir(Dir),

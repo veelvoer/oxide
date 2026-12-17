@@ -26,6 +26,8 @@ ShellRoot {
     property bool windowShown: false
     property bool clipboardShown: false
     property bool notifShown: false
+    // the console: the full-screen interface for a controller (the Guide button opens it)
+    property bool consoleShown: false
     // opened by clicking in the bar (not by a key): the panel then closes once the pointer is away from it
     property bool openedByMouse: false
 
@@ -37,6 +39,10 @@ ShellRoot {
     function closeMenus() { windowShown = false; controlShown = false; calendarShown = false; launcherShown = false; clipboardShown = false; notifShown = false; }
     function toggleControl(mouse) { const v = !controlShown; closeMenus(); controlShown = v; openedByMouse = mouse === true; }
     function toggleCalendar(mouse) { const v = !calendarShown; closeMenus(); calendarShown = v; openedByMouse = mouse === true; }
+    function openConsole() { closeMenus(); consoleShown = true; }
+    function closeConsole() { consoleShown = false; }
+    // closed from inside (B, or an app was started): the compositor must know, the controller is the desktop's again
+    function consoleDismissed() { consoleShown = false; Quickshell.execDetached(["oxide-ctl", "dispatch", '{"type":"console_open","arg":false}']); }
     function toggleLauncher() { const v = !launcherShown; closeMenus(); launcherShown = v; }
     function toggleNotifications(mouse) { const v = !notifShown; closeMenus(); notifShown = v; openedByMouse = mouse === true; }
     function toggleWindow() { const v = !windowShown; closeMenus(); windowShown = v; }
@@ -65,6 +71,7 @@ ShellRoot {
     PopLoader { want: root.calendarShown; component: Component { Calendar { mouseOpened: root.openedByMouse; shown: root.calendarShown; onDismissed: root.calendarShown = false } } }
     PopLoader { want: root.launcherShown; component: Component { Launcher { shown: root.launcherShown; onDismissed: root.launcherShown = false } } }
     PopLoader { want: root.notifShown; component: Component { NotificationCenter { shell: root; mouseOpened: root.openedByMouse; shown: root.notifShown; onDismissed: root.notifShown = false } } }
+    PopLoader { want: root.consoleShown; component: Component { Console { shown: root.consoleShown; onDismissed: root.consoleDismissed() } } }
     Hud {}
     ConfigError {}
     WhatsNew {}
@@ -89,6 +96,8 @@ ShellRoot {
         function toggleWindow(): void { root.toggleWindow(); }
         function toggleNotifications(): void { root.toggleNotifications(); }
         function closeMenus(): void { root.closeMenus(); }
+        function openConsole(): void { root.openConsole(); }
+        function closeConsole(): void { root.closeConsole(); }
         function lock(): void { root.closeMenus(); lockScreen.lock(); }
         function unlock(): void { lockScreen.unlocked(); }
         function editLock(): void { root.closeMenus(); lockEditor.open(); }

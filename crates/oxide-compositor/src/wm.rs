@@ -1497,6 +1497,12 @@ impl Oxide {
                     }
                 }
             }
+            Action::Console => self.set_console(!self.console_open),
+            Action::ConsoleOpen(on) => {
+                // the shell closed (or opened) it by itself: only the state follows, the shell is not told again
+                self.console_open = *on;
+                self.pad.release();
+            }
             Action::ShowOverlay => {
                 self.overlay_until = if self.overlay_until.is_some() { None } else { Some(std::time::Instant::now() + std::time::Duration::from_secs(6)) };
                 self.broadcast_state();

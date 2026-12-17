@@ -243,6 +243,8 @@ pub struct Oxide {
     /// set while the compositor itself moves the pointer (focus must not follow that move)
     pub no_ffm: bool,
     pub pad: crate::pad::PadState,
+    /// the console interface (the controller-first shell screen) is open
+    pub console_open: bool,
     /// the Super overlay (bar, workspaces, hints) was asked for with a button and shows until then
     pub overlay_until: Option<std::time::Instant>,
     pub desk_hidden: Vec<(smithay::desktop::Window, u32)>,
@@ -473,6 +475,7 @@ impl Oxide {
             mru: vec![],
             no_ffm: false,
             pad: Default::default(),
+            console_open: false,
             overlay_until: None,
             desk_hidden: vec![],
             cycle: None,
