@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.38.0
+
+* Dialogs stay in front: in the tiling layout a window an app opens as a dialog (it has a parent window, or cannot change size) now stays in front of the tiles when you click another window, like an always-on-top window.
+* Cursor follows focus (Settings > Layout / Window manager, off by default): when the focus moves by keyboard, shortcut or a new window and the pointer is not over that window, the pointer jumps to its middle.
+* Super overlay by button: a new action `show_overlay` (Settings > Shortcuts, "Show the Super overlay") shows the overlay you get by holding Super (bar, workspaces, hints) for 6 seconds, also over a fullscreen window; again hides it.
+* Console mode (Settings > Desktop, off by default): the desktop with a game controller. Left stick moves the pointer, right stick scrolls, A clicks, B is Escape, X right-clicks, Y opens the launcher, D-pad moves focus, LB / RB change workspace, Select shows the overview, Start the quick settings, L3 toggles fullscreen, and the Guide button shows the Super overlay. While a program is fullscreen only the Guide button is Oxide's; every other button stays with the game.
+* Tested: cursor follows focus and the overlay in a nested session; the button map and stick curve with unit tests. NOT tested: console mode with a real controller (this server has none and no uinput), dialogs staying in front (needs an app that opens a dialog while tiled). Controllers are read from /dev/input; if yours is not found, run `oxide-ctl doctor` and tell me what `ls -l /dev/input/event*` shows.
+
 ## 0.37.0
 
 * Always on top: `Super+Ctrl+T` keeps the focused window in front of the others (it floats); again to let it go. Different from pinning, which only puts a window on every workspace. Also in Settings > Shortcuts.

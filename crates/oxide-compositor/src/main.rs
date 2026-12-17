@@ -11,6 +11,7 @@ mod telemetry;
 mod blur;
 mod cursor;
 mod desktop;
+mod pad;
 mod drm;
 mod handlers;
 mod inject;

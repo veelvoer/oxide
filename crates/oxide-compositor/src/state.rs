@@ -240,6 +240,11 @@ pub struct Oxide {
     /// windows, most recently focused first (Alt+Tab goes through this)
     pub mru: Vec<smithay::desktop::Window>,
     /// Show desktop: the windows that were hidden and the workspace each came from
+    /// set while the compositor itself moves the pointer (focus must not follow that move)
+    pub no_ffm: bool,
+    pub pad: crate::pad::PadState,
+    /// the Super overlay (bar, workspaces, hints) was asked for with a button and shows until then
+    pub overlay_until: Option<std::time::Instant>,
     pub desk_hidden: Vec<(smithay::desktop::Window, u32)>,
     /// an Alt+Tab in progress: the windows in the order they are visited and where it is now (it ends when Alt is let go)
     pub cycle: Option<(Vec<smithay::desktop::Window>, usize)>,
@@ -466,6 +471,9 @@ impl Oxide {
             suppressed: vec![],
             alt_pending: None,
             mru: vec![],
+            no_ffm: false,
+            pad: Default::default(),
+            overlay_until: None,
             desk_hidden: vec![],
             cycle: None,
             cycle_commit: false,

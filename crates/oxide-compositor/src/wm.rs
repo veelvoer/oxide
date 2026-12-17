@@ -407,6 +407,29 @@ impl Oxide {
         self.focus = window;
         self.update_borders();
         self.dirty = true;
+        self.warp_to_focus();
+    }
+
+    /// "Cursor follows focus": when the focus moves (keyboard, shortcut, a new window) and the pointer is not over the focused
+    /// window, the pointer goes to its middle, so a click or a scroll lands where you are looking.
+    fn warp_to_focus(&mut self) {
+        if !self.config.general.cursor_follows_focus || self.drag.is_some() || self.overview.is_some() || self.layer_focus.is_some() {
+            return;
+        }
+        let Some(i) = self.focus.as_ref().and_then(|w| self.win_idx(w)) else { return };
+        if self.shown_on(self.wins[i].ws).is_none() {
+            return;
+        }
+        let r = self.wins[i].rect;
+        let pos = self.pointer.current_location();
+        if r.size.w <= 0 || r.to_f64().contains(pos) {
+            return;
+        }
+        let to = (r.loc.x as f64 + r.size.w as f64 / 2.0, r.loc.y as f64 + r.size.h as f64 / 2.0).into();
+        let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u32).unwrap_or(0);
+        self.no_ffm = true;
+        self.pointer_motion(to, t);
+        self.no_ffm = false;
     }
 
     /// Focus a layer-shell surface (launcher, lock screen, ...).
@@ -449,7 +472,14 @@ impl Oxide {
 
     /// Always-on-top windows go in front again (after the stacking changed).
     pub fn raise_above(&mut self) {
-        let up: Vec<Window> = self.wins.iter().filter(|w| w.above).map(|w| w.window.clone()).collect();
+        // always-on-top windows, and the dialogs an app opens (a window with a parent, or one that cannot change size): in a tiled
+        // layout they would otherwise sink behind the tiles when you click one
+        let up: Vec<Window> = self
+            .wins
+            .iter()
+            .filter(|w| w.above || (w.floating && !w.fullscreen && (w.fixed.is_some() || w.window.toplevel().is_some_and(|t| t.parent().is_some()))))
+            .map(|w| w.window.clone())
+            .collect();
         for w in up {
             self.space.raise_element(&w, false);
         }
@@ -1467,6 +1497,10 @@ impl Oxide {
                     }
                 }
             }
+            Action::ShowOverlay => {
+                self.overlay_until = if self.overlay_until.is_some() { None } else { Some(std::time::Instant::now() + std::time::Duration::from_secs(6)) };
+                self.broadcast_state();
+            }
             Action::ToggleAbove => {
                 if let Some(i) = self.focused_idx() {
                     let on = !self.wins[i].above;
@@ -1709,7 +1743,7 @@ impl Oxide {
                 .collect(),
             config_error: self.config_error.clone(),
             whats_new: self.whats_new.clone(),
-            super_held: self.super_held,
+            super_held: self.super_held || self.overlay_until.is_some(),
             switcher: self.cycle.as_ref().filter(|_| self.config.floating.switcher).map(|(list, idx)| oxide_ipc::Switcher {
                 uids: list.iter().filter_map(|w| self.win_idx(w)).map(|i| self.wins[i].uid).collect(),
                 index: *idx,
