@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.35.1
+
+* The assistant is less boxed in: up to 100 steps per request (was 25), replies up to 16000 tokens (4000 cut big answers and scripts off), shell commands may run up to an hour, root work through `pkexec` (you are asked), and its instructions now say it is a general agent that works things out itself (scripts, the web, screenshots, input) and keeps going until the job is done. The cost limit per request and the confirmation rules still apply. The model is unchanged (Haiku 5.5, low effort by default): pick a bigger model and effort in Settings > Assistant for hard jobs.
+
 ## 0.35.0
 
 * The assistant is no longer stuck at "I can't do that": new tool `extend_oxide`. When nothing it has (tools, shell, mods) can do the job, it says the thing needs a change to Oxide itself, and you approve: propose (it gets the source on a branch `ai/<name>`), it makes the change, build (cargo build and test in the background), apply (runs `contrib/install.sh`, the old version is kept) and `oxide-rollback` to undo. You are asked at every step, also in "full" permission mode. Needs git and cargo on the computer. Only the proposal and the safety rules are tested; the whole loop (clone, build, install) has not been run end to end yet.
