@@ -84,6 +84,7 @@ impl Oxide {
             "lock" => Action::Lock,
             "scratchpad" => Action::ToggleSpecial,
             "pin" => Action::TogglePin,
+            "above" => Action::ToggleAbove,
             "launcher" => Action::Exec("oxide-ctl ipc shell toggleLauncher".into()),
             "control" => Action::Exec("oxide-ctl ipc shell toggleControl".into()),
             "notifications" => Action::Exec("oxide-ctl ipc shell toggleNotifications".into()),

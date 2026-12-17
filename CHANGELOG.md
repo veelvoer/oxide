@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.37.0
+
+* Always on top: `Super+Ctrl+T` keeps the focused window in front of the others (it floats); again to let it go. Different from pinning, which only puts a window on every workspace. Also in Settings > Shortcuts.
+* Saved layouts: `oxide-ctl layout save <name>` remembers, per app, the workspace and whether it floats (and where); `oxide-ctl layout load <name>` puts the windows that are open now back there (apps that are closed are skipped); also `list` and `delete`. The assistant can run these too.
+* Tested in a nested session: always on top (a floating window stays in front when another window gets the focus) and a layout saved, scrambled and loaded back. Not done: type-to-search in the Alt+Tab switcher (the compositor owns the keys while Alt is held, so it needs its own key handling and a test on real hardware).
+
 ## 0.36.0
 
 * Urgent windows: an app that asks for attention (a message, a finished job) and is not given the focus is marked with a pulsing dot on its workspace in the bar; `Super+U` goes to it. (Shown for the number, dot and button styles of the workspace module; the carousel styles do not show it yet.)

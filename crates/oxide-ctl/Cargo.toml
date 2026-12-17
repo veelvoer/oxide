@@ -7,4 +7,5 @@ version.workspace = true
 [dependencies]
 oxide-ipc = { path = "../oxide-ipc" }
 serde_json.workspace = true
+serde.workspace = true
 oxide-config = { path = "../oxide-config" }

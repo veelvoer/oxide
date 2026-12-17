@@ -83,6 +83,8 @@ pub struct Win {
     pub sticky: bool,
     /// an app asked for attention and did not get the focus (shown on the bar; Super+U goes to it)
     pub urgent: bool,
+    /// always on top: kept in front of the other windows of its workspace
+    pub above: bool,
     /// how it is announced to task bars (ext-foreign-toplevel-list) and the title and app id last told
     pub foreign: Option<(smithay::wayland::foreign_toplevel_list::ForeignToplevelHandle, String, String)>,
     /// where a tiled window being moved is drawn (it follows the pointer); its tile is kept
