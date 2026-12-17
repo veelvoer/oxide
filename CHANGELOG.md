@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.35.0
+
+* The assistant is no longer stuck at "I can't do that": new tool `extend_oxide`. When nothing it has (tools, shell, mods) can do the job, it says the thing needs a change to Oxide itself, and you approve: propose (it gets the source on a branch `ai/<name>`), it makes the change, build (cargo build and test in the background), apply (runs `contrib/install.sh`, the old version is kept) and `oxide-rollback` to undo. You are asked at every step, also in "full" permission mode. Needs git and cargo on the computer. Only the proposal and the safety rules are tested; the whole loop (clone, build, install) has not been run end to end yet.
+
 ## 0.34.0
 
 Memory (numbers from a test sandbox with software graphics, so only the proportions count):

@@ -13,10 +13,10 @@ pub struct ToolOutput {
 }
 
 impl ToolOutput {
-    fn ok(text: impl Into<String>) -> Self {
+    pub(crate) fn ok(text: impl Into<String>) -> Self {
         Self { ok: true, text: text.into(), image_b64: None }
     }
-    fn err(text: impl Into<String>) -> Self {
+    pub(crate) fn err(text: impl Into<String>) -> Self {
         Self { ok: false, text: text.into(), image_b64: None }
     }
 }
@@ -32,6 +32,9 @@ pub fn definitions(cfg: &AiConfig) -> Vec<Value> {
                 "timeout_secs": {"type": "integer", "description": "Give up after this many seconds (default 30, max 300)."}
             }, "required": ["command"], "additionalProperties": false}
         }));
+    }
+    if cfg.allow_shell {
+        t.push(crate::extend::definition());
     }
     let small = |name: &str, desc: &str, props: Value, req: &[&str]| {
         json!({"name": name, "description": desc, "input_schema": {"type": "object", "properties": props, "required": req, "additionalProperties": false}})
@@ -500,6 +503,7 @@ pub fn execute(name: &str, input: &Value) -> ToolOutput {
         "remember" => ToolOutput::ok(if crate::memory::add(input["fact"].as_str().unwrap_or("")) { "remembered" } else { "not stored (duplicate or too short)" }),
         "forget" => ToolOutput::ok(format!("{} fact(s) forgotten", crate::memory::forget(input["text"].as_str().unwrap_or("")))),
         "shell" => shell(input),
+        "extend_oxide" => crate::extend::execute(input),
         "oxide_dispatch" => dispatch(input),
         "oxide_state" => state(),
         "window" => crate::desktop::window(input),
