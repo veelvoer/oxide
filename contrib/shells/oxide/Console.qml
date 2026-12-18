@@ -424,7 +424,7 @@ PanelWindow {
         // ---- the pages
         Item {
             id: pagesBox
-            anchors { fill: parent; topMargin: 130 * win.u; bottomMargin: 110 * win.u }
+            anchors { fill: parent; topMargin: 130 * win.u; bottomMargin: 130 * win.u }
             opacity: 1
             NumberAnimation on opacity { id: pageSwap; from: 0; to: 1; duration: 320 * Theme.motionScale; easing.type: Easing.OutCubic }
 
@@ -622,19 +622,19 @@ PanelWindow {
 
         // ---- bottom: what the buttons do
         Row {
-            anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 36 * win.u }
-            spacing: 44 * win.u
+            anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 30 * win.u }
+            spacing: 54 * win.u
             component Hint: Row {
                 property string pad: ""
                 property string what: ""
                 spacing: 10 * win.u
                 Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
-                    width: Math.max(38 * win.u, g.implicitWidth + 20 * win.u); height: 38 * win.u; radius: height / 2
+                    width: Math.max(52 * win.u, g.implicitWidth + 26 * win.u); height: 52 * win.u; radius: height / 2
                     color: Qt.rgba(1, 1, 1, 0.14)
-                    Txt { id: g; anchors.centerIn: parent; text: parent.parent.pad; font { pixelSize: 17 * win.u; weight: Font.Bold } }
+                    Txt { id: g; anchors.centerIn: parent; text: parent.parent.pad; font { pixelSize: 24 * win.u; weight: Font.Bold } }
                 }
-                Txt { anchors.verticalCenter: parent.verticalCenter; text: parent.what; color: "#b9bfcc"; font.pixelSize: 21 * win.u }
+                Txt { anchors.verticalCenter: parent.verticalCenter; text: parent.what; color: "#d3d8e2"; font.pixelSize: 30 * win.u; font.weight: Font.Medium }
             }
             Hint { pad: "A"; what: win.page === 4 || win.page === 5 ? "Choose" : "Select" }
             Hint { pad: "B"; what: win.page === 0 && !win.quick ? "Back to the desktop" : "Back" }
@@ -651,7 +651,10 @@ PanelWindow {
         y: 130 * win.u
         x: win.quick ? parent.width - width - 50 * win.u : parent.width + 20 * win.u
         Behavior on x { NumberAnimation { duration: 320 * Theme.motionScale; easing.type: Easing.OutCubic } }
-        visible: x < parent.width
+        // not shown until asked for (at the first open the window has no width yet, which put the panel at the left edge for a moment)
+        opacity: win.quick ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration: 160 * Theme.motionScale } }
+        visible: opacity > 0.01 && x < parent.width
         radius: 36 * win.u
         color: Qt.rgba(0.08, 0.09, 0.12, 0.94)
         border { width: 1; color: Qt.rgba(1, 1, 1, 0.1) }
@@ -797,7 +800,7 @@ PanelWindow {
                 visible: !tile.game
                 anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 18 * win.u }
                 spacing: 2 * win.u
-                Txt { width: parent.width; text: tile.m ? tile.m.title : ""; font.pixelSize: 24 * win.u; font.weight: Font.DemiBold; elide: Text.ElideRight; horizontalAlignment: Text.AlignHCenter }
+                Txt { width: parent.width; text: tile.m ? tile.m.title : ""; font.pixelSize: 27 * win.u; font.weight: Font.DemiBold; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight; horizontalAlignment: Text.AlignHCenter }
                 Txt { width: parent.width; visible: tile.m && !!tile.m.sub; text: tile.m && tile.m.sub ? tile.m.sub : ""; font.pixelSize: 17 * win.u; color: "#b9bfcc"; elide: Text.ElideRight; horizontalAlignment: Text.AlignHCenter }
             }
         }
