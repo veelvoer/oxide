@@ -47,6 +47,15 @@ Pick **Oxide** in your login manager, or run `oxide-session` from a TTY. Full in
 
 ![Settings: theme](docs/screenshots/settings-theme.jpg)
 
+### The console
+
+![Oxide console: home](docs/screenshots/console-home.jpg)
+
+| | |
+|---|---|
+| ![Library](docs/screenshots/console-library.jpg) | ![Quick menu](docs/screenshots/console-quick-menu.jpg) |
+| Your library, every game as a cover | The Guide button opens the quick menu |
+
 ## Documentation
 
 | | |
