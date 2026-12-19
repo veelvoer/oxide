@@ -17,6 +17,7 @@ whole session that stays far below 1 GB of RAM (about 300 MB with the shell runn
 | **Overview and scratchpads** | `Super+Tab` zooms out to a live map of all workspaces where you drag windows around. Scratchpads summon a whole group of apps (music player + system monitor, say) with one key. |
 | **Zero-bar mode** | Hide the bar and hold `Super` for a HUD with time, workspaces, battery and shortcuts. |
 | **Tiling that pays attention** | A window with a compiler error or a video call grows on its own; borders pulse while something builds and turn red after an error. |
+| **A console mode** | Press the Guide button on a controller (or pick **Oxide Console** at the login screen) for a full-screen interface made for a gamepad: your Steam games with their artwork, a library, apps, what is running, settings and power. Games first: in a game a short Guide press stays with Steam, hold it for 0.6 s to open the console. |
 | **Your phone as a remote** | The Android app (in Rust) shows the screen live (also full screen), PC stats, a touchpad, keyboard and media keys, and wakes PCs with Wake-on-LAN, at home and away. It follows your phone's colors. Pair as many PCs as you like. |
 | **Updates itself** | New versions are built and installed in the background; after the next login Oxide shows what changed. |
 | **A theme that follows you** | Eight palettes, dark and light, or **From wallpaper**: Oxide reads the colors of your wallpaper (a photo, or whatever your own shell draws) and re-colors the shell, the terminal and GTK apps. |
@@ -61,6 +62,11 @@ Pick **Oxide** in your login manager, or run `oxide-session` from a TTY. Full in
 | [Oxide Remote for Windows](docs/WINDOWS.md) | The phone app with a Windows PC (no Oxide needed) |
 | [Theming](docs/THEMING.md) | Palettes, light/dark, wallpapers, the theme that follows your wallpaper |
 | [Configuration reference](docs/CONFIG.md) | Every key of `oxide.toml` |
+| [Mods](docs/MODS.md) | Small QML add-ons for the shell, made by the assistant or by hand |
+| [Presets](docs/PRESETS.md) | Save your whole setup under a name and bring it back |
+| [Desktop companion](docs/COMPANION.md) | The small animated assistant on your desktop |
+| [Wear OS](docs/WEAR.md) | Your PCs on your wrist, over Bluetooth through the phone |
+| [`import Oxide` for QML](docs/QML.md) | The Quickshell module for your own shell |
 | [Own shells](docs/SHELLS.md) | Use your own Quickshell config, theme tokens, integration points |
 | [Animations](docs/ANIMATIONS.md) | Curves, springs, styles and presets |
 | [Assistant](docs/ASSISTANT.md) | The AI assistant and what it may do |
@@ -71,7 +77,7 @@ Pick **Oxide** in your login manager, or run `oxide-session` from a TTY. Full in
 
 ## Status
 
-Oxide is used daily on real hardware (DRM backend, libinput, XWayland). It is young software: expect rough
+The current version is **0.40.0** (see the [changelog](CHANGELOG.md)). The console is new: it was tested nested in a live session, but not yet the login entry on a real login or the console on the real display backend. Oxide is used daily on real hardware (DRM backend, libinput, XWayland). It is young software: expect rough
 edges on unusual hardware (multi-GPU laptops, exotic input devices) and please report them with the output of
 `oxide-ctl doctor` and `~/.cache/oxide/oxide.log`.
 
