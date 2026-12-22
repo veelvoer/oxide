@@ -193,32 +193,27 @@ pub enum PairEvent {
     Done(Result<Pc, String>),
 }
 
-/// Pair with the PC at host:port. Events come back on the returned receiver; send the code on the sender.
-pub fn pair(host: String, port: u16, phone_id: String, phone_name: String) -> (Receiver<PairEvent>, Sender<String>) {
+/// Pair with the PC at host:port (pairing v2, see `oxide_remote_proto::cpace`). With the 6-digit code: `NeedCode` comes
+/// at once and the code goes on the returned sender; only then the phone connects, so the PC's 20 s limit for the
+/// proof is never in the way. With a QR code (`qr` = (secret, pc_id)) it starts right away. Events come back on the
+/// returned receiver; the PC is only returned (and stored by the caller) after it proved it knows the same code.
+pub fn pair(host: String, port: u16, pc_name: String, phone_id: String, phone_name: String, qr: Option<(String, String)>) -> (Receiver<PairEvent>, Sender<String>) {
     let (ev_tx, ev_rx) = channel();
     let (code_tx, code_rx) = channel::<String>();
     std::thread::spawn(move || {
         let r = (|| -> Result<Pc, String> {
-            let mut c = connect(&host, port, Duration::from_secs(4)).map_err(|e| format!("Cannot reach the PC: {e}"))?;
-            let key = PairKey::new();
-            write_hello(&mut c, &Hello::PairHello { phone_id, phone_name, epk: hex(&key.public) }).map_err(|e| e.to_string())?;
-            let (pc_id, pc_name, pc_epk, macs) = match read_hello(&mut c).map_err(|e| e.to_string())? {
-                Hello::PairChallenge { pc_id, pc_name, epk, macs } => (pc_id, pc_name, epk, macs),
-                Hello::Refused { reason } => return Err(reason),
-                _ => return Err("unexpected answer".into()),
+            let secret = match qr {
+                Some((secret, pc_id)) => handshake::PairSecret::Qr { secret, pc_id },
+                None => {
+                    let _ = ev_tx.send(PairEvent::NeedCode { pc_name });
+                    let code = code_rx.recv_timeout(Duration::from_secs(115)).map_err(|_| "No code entered in time.".to_string())?;
+                    handshake::PairSecret::Code(code)
+                }
             };
-            let pc_epk: [u8; 32] = unhex(&pc_epk).and_then(|v| v.try_into().ok()).ok_or("bad key")?;
-            let _ = ev_tx.send(PairEvent::NeedCode { pc_name: pc_name.clone() });
-            let code = code_rx.recv_timeout(Duration::from_secs(115)).map_err(|_| "No code entered in time.".to_string())?;
-            let shared = key.shared(&pc_epk);
-            let (confirm, ltk) = pair_keys(&shared, code.trim(), &key.public, &pc_epk);
-            write_hello(&mut c, &Hello::PairProof { mac: proof(&confirm, "phone") }).map_err(|e| e.to_string())?;
-            match read_hello(&mut c).map_err(|e| e.to_string())? {
-                Hello::PairOk { mac } if check_proof(&confirm, "pc", &mac) => Ok(Pc { id: pc_id, name: pc_name, host, port, macs, ltk: hex(&ltk), ..Default::default() }),
-                Hello::PairOk { .. } => Err("The PC could not prove it knows the code.".into()),
-                Hello::Refused { reason } => Err(reason),
-                _ => Err("unexpected answer".into()),
-            }
+            let mut c = connect(&host, port, Duration::from_secs(4)).map_err(|e| format!("Cannot reach the PC: {e}"))?;
+            let _ = c.set_read_timeout(Some(Duration::from_secs(25)));
+            let p = handshake::pair_client(&mut c, &phone_id, &phone_name, &secret)?;
+            Ok(Pc { id: p.pc_id, name: p.pc_name, host, port, macs: p.macs, ltk: hex(&p.ltk), ..Default::default() })
         })();
         let _ = ev_tx.send(PairEvent::Done(r));
     });

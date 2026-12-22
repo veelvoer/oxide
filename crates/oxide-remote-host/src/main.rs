@@ -106,7 +106,7 @@ impl eframe::App for App {
         }
         let st = self.shared.store.lock().map(|s| s.clone()).unwrap_or_default();
         let reach = self.shared.reach.lock().map(|r| r.clone()).unwrap_or_default();
-        let code = self.shared.pairing.lock().ok().and_then(|p| p.code.clone()).filter(|(_, until)| Instant::now() < *until);
+        let (code, note) = self.shared.pairing.lock().map(|mut p| (p.current(), p.note.clone())).unwrap_or_default();
         let problem = self.listening.lock().ok().and_then(|l| l.clone());
 
         egui::CentralPanel::default().show_inside(ui, |ui| {
@@ -150,30 +150,42 @@ impl eframe::App for App {
                 }
 
                 heading(ui, "Pair a phone");
-                card(ui, |ui| match &code {
-                    Some((c, until)) => {
-                        ui.vertical_centered(|ui| {
-                            ui.label(RichText::new("In the app: Add PC, pick this PC, type").color(Color32::GRAY));
-                            ui.label(RichText::new(format!("{} {}", &c[..3], &c[3..])).size(46.0).color(ACCENT).monospace());
-                            ui.label(RichText::new(format!("valid for {} s", until.saturating_duration_since(Instant::now()).as_secs())).size(13.0).color(Color32::GRAY));
-                            if ui.button("Cancel").clicked() {
+                card(ui, |ui| {
+                    match &code {
+                        Some(c) => {
+                            ui.vertical_centered(|ui| {
+                                ui.label(RichText::new("In the app: Add PC, then scan this code or pick this PC and type").color(Color32::GRAY));
+                                if let Some(ip) = oxide_remote_proto::handshake::local_ip() {
+                                    let addr = std::net::SocketAddr::new(ip, server::tcp_port()).to_string();
+                                    qr(ui, &oxide_remote_proto::handshake::pair_link(&addr, &st.pc_id, &c.secret), 170.0);
+                                }
+                                ui.label(RichText::new(format!("{} {}", &c.code[..3], &c.code[3..])).size(46.0).color(ACCENT).monospace());
+                                ui.label(RichText::new(format!("valid for {} s", c.until.saturating_duration_since(Instant::now()).as_secs())).size(13.0).color(Color32::GRAY));
+                                if ui.button("Cancel").clicked() {
+                                    if let Ok(mut p) = self.shared.pairing.lock() {
+                                        p.cancel();
+                                    }
+                                }
+                            });
+                        }
+                        None => {
+                            ui.label("A phone needs a code from here, once. Both must be on the same network.");
+                            if ui.add(egui::Button::new(RichText::new("Show a code").color(Color32::from_rgb(0x0e, 0x1a, 0x3a)).strong()).fill(ACCENT)).clicked() {
                                 if let Ok(mut p) = self.shared.pairing.lock() {
-                                    p.code = None;
+                                    p.start();
                                 }
                             }
-                        });
+                        }
                     }
-                    None => {
-                        ui.label("A phone needs a code from here, once. Both must be on the same network.");
-                        if ui.add(egui::Button::new(RichText::new("Show a code").color(Color32::from_rgb(0x0e, 0x1a, 0x3a)).strong()).fill(ACCENT)).clicked() {
-                            let n = u32::from_be_bytes(oxide_remote_proto::random::<4>()) % 1_000_000;
-                            if std::env::var_os("OXIDE_REMOTE_DEBUG").is_some() {
-                                eprintln!("pairing code {n:06}");
-                            }
-                            if let Ok(mut p) = self.shared.pairing.lock() {
-                                p.code = Some((format!("{n:06}"), Instant::now() + Duration::from_secs(120)));
-                                p.failures = 0;
-                            }
+                    if let Some(n) = &note {
+                        let color = if n.kind == "paired" { Color32::from_rgb(0x7f, 0xd1, 0x8b) } else { Color32::from_rgb(0xe8, 0xb4, 0x6a) };
+                        ui.label(RichText::new(&n.text).size(12.5).color(color));
+                    }
+                    let mut legacy = st.allow_legacy_pairing;
+                    if ui.checkbox(&mut legacy, "Allow pairing from old phone apps (less safe)").changed() {
+                        if let Ok(mut s) = self.shared.store.lock() {
+                            s.allow_legacy_pairing = legacy;
+                            s.save();
                         }
                     }
                 });
@@ -352,6 +364,7 @@ fn main() -> eframe::Result {
         sampler: stats::Sampler::default(),
         reach: Default::default(),
         log: Default::default(),
+        local_handshakes: Default::default(),
         remote_handshakes: Default::default(),
     };
     shared.sampler.start();

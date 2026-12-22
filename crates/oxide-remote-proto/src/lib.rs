@@ -1,15 +1,23 @@
-//! The Oxide Remote protocol, shared by the PC side (`oxide-remoted`) and the phone app.
+//! The Oxide Remote protocol, shared by the PC side (`oxide-remoted`, `oxide-remote-host`) and the phone app.
 //!
 //! * **Discovery**: the phone sends [`DISCOVER`] as a UDP broadcast to port [`DISCOVERY_PORT`]; every PC answers
-//!   with a JSON [`Announce`] (name, id, TCP port, MAC addresses for Wake-on-LAN).
-//! * **Pairing** (once per phone and PC): the PC shows a 6-digit code. Both sides do an X25519 key exchange; the
-//!   code is mixed into the key derivation, and each side proves it knows the code with an HMAC over the
-//!   exchange. Only then a long-term key is stored on both sides. Someone in the middle would have to guess the
-//!   code in a single try.
+//!   with a JSON [`Announce`] (name, id, TCP port, MAC addresses for Wake-on-LAN). Discovery is not authenticated:
+//!   anyone on the network can answer, so nothing below trusts it.
+//! * **Pairing v2** (once per phone and PC, see [`cpace`] and [`handshake`]): the PC shows a 6-digit code and a QR code
+//!   (a 128-bit secret). Phone and PC run CPace, a password-authenticated key exchange, with it: every value on the
+//!   wire is a random point, so a recording cannot be used to test codes offline, and someone in the middle (for
+//!   example a fake discovery answer) can test exactly one guess per run. The PC allows three failed runs per code, a
+//!   code is valid for 120 s and for one phone. The phone proves the key first, the PC checks it, stores the phone and
+//!   answers with its own proof, which the phone checks before it stores the PC.
+//!   v1 (X25519 with the code only in the key derivation) let an active attacker crack the code offline from the
+//!   phone's proof; a PC accepts it only with the setting `allow_legacy_pairing`.
 //! * **Session**: a fresh exchange of random nonces derives one ChaCha20-Poly1305 key per direction from the
 //!   long-term key. Every later frame is encrypted and authenticated; a wrong key fails at the first frame.
 //! * **Framing**: `u32 length (big endian)`, then the (encrypted) body. A body starts with a kind byte:
 //!   [`KIND_JSON`] (a [`ToPc`] / [`ToPhone`] message) or [`KIND_FRAME`] (a JPEG screen frame with a small header).
+//!   Plain hello messages before the session are at most [`MAX_HELLO`] bytes.
+pub mod cpace;
+pub mod handshake;
 pub mod watch;
 
 use std::io::{Read, Write};
@@ -28,6 +36,10 @@ pub const KIND_FRAME: u8 = 2;
 pub mod video;
 /// Frames larger than this are refused (a 4K JPEG is far below).
 pub const MAX_FRAME: usize = 16 * 1024 * 1024;
+/// Hello messages (before the session is encrypted) larger than this are refused.
+pub const MAX_HELLO: usize = 4096;
+/// The protocol version a PC announces (2: pairing v2 with CPace, session key confirmation).
+pub const VERSION: u32 = 2;
 
 /// A PC answering discovery.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -44,7 +56,16 @@ pub struct Announce {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "t", rename_all = "snake_case")]
 pub enum Hello {
-    /// phone → PC: start pairing (the PC must be in pairing mode: "Pair a phone" in its settings)
+    /// phone → PC: start pairing v2 (CPace). `nonce`: 16 random bytes (hex); `mode`: "code" (the 6 digits) or "qr"
+    /// (the secret from the QR code)
+    PairHello2 { phone_id: String, phone_name: String, nonce: String, mode: String },
+    /// PC → phone: its nonce (16 bytes, hex) and its CPace share `y` (a ristretto255 point, hex)
+    PairChallenge2 { pc_id: String, pc_name: String, nonce: String, y: String },
+    /// phone → PC: its CPace share and its proof of the key (HMAC with its confirmation key)
+    PairProof2 { y: String, mac: String },
+    /// PC → phone: paired; the PC's proof of the key, and its MAC addresses for Wake-on-LAN
+    PairOk2 { mac: String, macs: Vec<String> },
+    /// v1 (only with `allow_legacy_pairing` on the PC) phone → PC: start pairing
     PairHello { phone_id: String, phone_name: String, epk: String },
     /// PC → phone: its half of the exchange; the user now types the code shown on the PC
     PairChallenge { pc_id: String, pc_name: String, epk: String, macs: Vec<String> },
@@ -239,10 +260,14 @@ pub fn write_frame(w: &mut impl Write, body: &[u8]) -> std::io::Result<()> {
 }
 
 pub fn read_frame(r: &mut impl Read) -> std::io::Result<Vec<u8>> {
+    read_frame_max(r, MAX_FRAME)
+}
+
+fn read_frame_max(r: &mut impl Read, max: usize) -> std::io::Result<Vec<u8>> {
     let mut len = [0u8; 4];
     r.read_exact(&mut len)?;
     let n = u32::from_be_bytes(len) as usize;
-    if n > MAX_FRAME {
+    if n > max {
         return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "frame too large"));
     }
     let mut v = vec![0u8; n];
@@ -255,7 +280,7 @@ pub fn write_hello(w: &mut impl Write, m: &Hello) -> std::io::Result<()> {
 }
 
 pub fn read_hello(r: &mut impl Read) -> std::io::Result<Hello> {
-    let b = read_frame(r)?;
+    let b = read_frame_max(r, MAX_HELLO)?;
     serde_json::from_slice(&b).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
 }
 

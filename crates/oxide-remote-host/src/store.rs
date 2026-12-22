@@ -20,6 +20,8 @@ pub struct Store {
     pub pc_id: String,
     pub pc_name: String,
     pub phones: Vec<Phone>,
+    /// accept v1 pairing from old phone apps (an attacker in the middle could crack its code offline)
+    pub allow_legacy_pairing: bool,
     /// reachable from the internet (router forwarding, encrypted notes)
     pub anywhere: bool,
     /// leave encrypted notes with this PC's addresses so phones find it on any network
@@ -29,7 +31,7 @@ pub struct Store {
 
 impl Default for Store {
     fn default() -> Self {
-        Self { pc_id: String::new(), pc_name: String::new(), phones: vec![], anywhere: false, notes: true, rendezvous: "https://ntfy.sh".into() }
+        Self { pc_id: String::new(), pc_name: String::new(), phones: vec![], allow_legacy_pairing: false, anywhere: false, notes: true, rendezvous: "https://ntfy.sh".into() }
     }
 }
 

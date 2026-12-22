@@ -1046,14 +1046,15 @@ impl App {
                     }
                 }
             });
-            let mut start: Option<(String, u16)> = None;
+            // (host, port, the PC's name, the QR secret and PC id when it came from a pairing link)
+            let mut start: Option<(String, u16, String, Option<(String, String)>)> = None;
             ui::section(ui, "On this network");
             ui::card(ui, |ui| {
                 for (k, (a, host)) in self.found.clone().into_iter().enumerate() {
                     let paired = self.store.pcs.iter().any(|p| p.id == a.id);
                     ui::row(ui, ic::MONITOR, &a.name, &host, |ui| {
                         if tap(&ui::button(ui, Kind::Tonal, None, if paired { "Pair again" } else { "Pair" }, 0.0)) {
-                            start = Some((host.clone(), a.port));
+                            start = Some((host.clone(), a.port, a.name.clone(), None));
                         }
                     });
                     if k + 1 < self.found.len() {
@@ -1081,16 +1082,31 @@ impl App {
                 ui.horizontal(|ui| {
                     ui::field(ui, &mut self.manual_host, "192.168.1.20", w);
                     if tap(&ui::button(ui, Kind::Filled, None, "Pair", 86.0)) && !self.manual_host.trim().is_empty() {
-                        let (h, port) = match self.manual_host.trim().rsplit_once(':') {
-                            Some((h, p)) if p.parse::<u16>().is_ok() => (h.to_string(), p.parse().unwrap()),
-                            _ => (self.manual_host.trim().to_string(), oxide_remote_proto::TCP_PORT),
-                        };
-                        start = Some((h, port));
+                        let text = self.manual_host.trim().to_string();
+                        if let Some((h, port, id, secret)) = oxide_remote_proto::handshake::parse_pair_link(&text) {
+                            start = Some((h.clone(), port, h, Some((secret, id))));
+                        } else if text.starts_with("oxide-pair:") {
+                            self.pair_error = Some("This pairing link is incomplete or from a newer Oxide. Copy it again.".into());
+                        } else {
+                            let (h, port) = match text.rsplit_once(':') {
+                                Some((h, p)) if p.parse::<u16>().is_ok() => (h.to_string(), p.parse().unwrap()),
+                                _ => (text.clone(), oxide_remote_proto::TCP_PORT),
+                            };
+                            start = Some((h.clone(), port, h, None));
+                        }
                     }
                 });
+                // the QR code on the PC holds a pairing link: a camera app that scanned it can copy it
+                ui.add_space(4.0);
+                if tap(&ui::button(ui, Kind::Text, Some(ic::CLIPBOARD), "Paste a pairing link from the PC's QR code", 0.0)) {
+                    match oxide_remote_proto::handshake::parse_pair_link(&platform::clipboard()) {
+                        Some((h, port, id, secret)) => start = Some((h.clone(), port, h, Some((secret, id)))),
+                        None => self.pair_error = Some("The clipboard holds no pairing link. Scan the QR code in Settings > Phone on the PC and copy its text.".into()),
+                    }
+                }
             });
-            if let Some((host, port)) = start {
-                let (events, code_tx) = net::pair(host.clone(), port, self.store.phone_id.clone(), self.store.phone_name.clone());
+            if let Some((host, port, name, qr)) = start {
+                let (events, code_tx) = net::pair(host.clone(), port, name, self.store.phone_id.clone(), self.store.phone_name.clone(), qr);
                 self.pairing = Some(Pairing { host, events, code_tx, pc_name: None, code: String::new(), sent: false });
                 self.pair_error = None;
             }
