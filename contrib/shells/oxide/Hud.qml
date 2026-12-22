@@ -9,7 +9,7 @@ PanelWindow {
     id: win
     readonly property bool on: BarConfig.hud && OxideState.superHeld
     property real t: on ? 1 : 0
-    Behavior on t { NumberAnimation { duration: win.on ? (Theme.expressive ? 320 * Theme.motionScale : 140) : 90; easing.type: win.on && Theme.expressive ? Easing.OutBack : Easing.OutCubic; easing.overshoot: 1.1 } }
+    Behavior on t { NumberAnimation { duration: (win.on ? (Theme.expressive ? 320 : 140) : 90) * Theme.motionScale; easing.type: win.on && Theme.expressive ? Easing.OutBack : Easing.OutCubic; easing.overshoot: 1.1 } }
 
     screen: Quickshell.screens[0]
     Connections {

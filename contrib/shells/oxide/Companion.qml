@@ -247,7 +247,7 @@ Scope {
     Timer {
         id: wanderTimer
         interval: 30000; repeat: true
-        running: root.shown && root.cfg.wander !== false && !root.sleepy && !root.dyn
+        running: root.shown && root.cfg.wander !== false && !root.sleepy && !root.dyn && Theme.motionScale > 0
         onTriggered: {
             interval = 25000 + Math.random() * 50000;
             if (root.ai.busy || root.listening || input.open || root.bubbleText !== "" || root.spotOn || root.grabPart !== 0 || root.panelIds.length > 0 || Date.now() - root.lastActivity < 15000) return;
@@ -453,7 +453,7 @@ Scope {
                 color: "transparent"; border.width: 8; border.color: Theme.accent
                 property real t: 0
                 opacity: 0.12 + 0.2 * t
-                SequentialAnimation on t { running: root.spotOn; loops: Animation.Infinite; NumberAnimation { to: 1; duration: 700; easing.type: Easing.InOutSine } NumberAnimation { to: 0; duration: 700; easing.type: Easing.InOutSine } }
+                SequentialAnimation on t { running: root.spotOn && Theme.motionScale > 0; loops: Animation.Infinite; NumberAnimation { to: 1; duration: 700 * Theme.motionScale; easing.type: Easing.InOutSine } NumberAnimation { to: 0; duration: 700 * Theme.motionScale; easing.type: Easing.InOutSine } }
             }
             Rectangle {
                 x: root.spotX - 4; y: root.spotY - 4; width: root.spotW + 8; height: root.spotH + 8; radius: 12
@@ -471,7 +471,7 @@ Scope {
             y: root.wy
             // it pops in and out: it grows from its feet (one moving value)
             property real appear: root.shown ? 1 : 0
-            Behavior on appear { NumberAnimation { duration: root.shown ? Theme.spatial : Theme.normal; easing.type: root.shown ? Easing.OutBack : Easing.OutCubic; easing.overshoot: 1.2 } }
+            Behavior on appear { NumberAnimation { duration: root.shown ? Theme.spatial : Theme.normal; easing.type: root.shown ? Theme.spatialType : Easing.OutCubic; easing.overshoot: 1.2 } }
             transform: [
                 Scale { origin.x: figure.width / 2; origin.y: figure.height; xScale: 0.6 + 0.4 * figure.appear; yScale: 0.6 + 0.4 * figure.appear },
                 Rotation { origin.x: 60 * root.unit; origin.y: 81 * root.unit; angle: root.ang * 180 / Math.PI }
@@ -693,7 +693,7 @@ Scope {
     // a greeting: it pops in, looks around, blinks
     SequentialAnimation { id: entrance
         ScriptAction { script: { body.play("wave"); } }
-        PauseAnimation { duration: 1100 }
+        PauseAnimation { duration: 1100 * Theme.motionScale }
         ScriptAction { script: { body.blinkNow(); input.open = true; input.focusField(); } }
     }
 

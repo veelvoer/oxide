@@ -245,7 +245,7 @@ PanelWindow {
 
     // ------------------------------------------------------------------ the background: the selected game's artwork over soft moving colour
     property color tint: Qt.hsla(currentGame ? hue(currentGame.title) : (page === 0 ? 0.04 : 0.06), 0.62, 0.42, 1)
-    Behavior on tint { ColorAnimation { duration: 600 } }
+    Behavior on tint { ColorAnimation { duration: 600 * Theme.motionScale } }
 
     Rectangle { anchors.fill: parent; color: "#08090d"; opacity: win.t }
 
@@ -301,8 +301,8 @@ PanelWindow {
                 sourceSize.width: 1920
                 opacity: mine && status === Image.Ready ? 1 : 0
                 scale: mine ? 1.0 : 1.07
-                Behavior on opacity { NumberAnimation { duration: 600 } }
-                Behavior on scale { NumberAnimation { duration: 1800; easing.type: Easing.OutCubic } }
+                Behavior on opacity { NumberAnimation { duration: 600 * Theme.motionScale } }
+                Behavior on scale { NumberAnimation { duration: 1800 * Theme.motionScale; easing.type: Easing.OutCubic } }
             }
         }
     }
@@ -361,7 +361,7 @@ PanelWindow {
             Rectangle {
                 width: 56 * win.u; height: width; radius: width / 2
                 color: win.tint
-                Behavior on color { ColorAnimation { duration: 600 } }
+                Behavior on color { ColorAnimation { duration: 600 * Theme.motionScale } }
                 Txt { anchors.centerIn: parent; text: (Quickshell.env("USER") || "?").charAt(0).toUpperCase(); font.pixelSize: 28 * win.u; font.weight: Font.Bold; color: "white" }
             }
             Txt { anchors.verticalCenter: parent.verticalCenter; text: Quickshell.env("USER") || ""; font.pixelSize: 24 * win.u; font.weight: Font.Medium }
@@ -384,7 +384,7 @@ PanelWindow {
                         anchors.fill: parent
                         radius: height / 2
                         color: on ? "white" : Qt.rgba(1, 1, 1, 0.08)
-                        Behavior on color { ColorAnimation { duration: 200 } }
+                        Behavior on color { ColorAnimation { duration: 200 * Theme.motionScale } }
                     }
                     Icon { x: 16 * win.u; anchors.verticalCenter: parent.verticalCenter; name: modelData.icon; size: 32 * win.u; color: on ? "#101218" : "#cfd3dc" }
                     Txt {
@@ -392,7 +392,7 @@ PanelWindow {
                         x: 64 * win.u; anchors.verticalCenter: parent.verticalCenter
                         text: modelData.name
                         opacity: on ? 1 : 0
-                        Behavior on opacity { NumberAnimation { duration: 200 } }
+                        Behavior on opacity { NumberAnimation { duration: 200 * Theme.motionScale } }
                         color: "#101218"; font.pixelSize: 24 * win.u; font.weight: Font.DemiBold
                     }
                 }
@@ -609,8 +609,8 @@ PanelWindow {
                             anchors.verticalCenter: parent.verticalCenter
                             color: arm ? Theme.bad : sel ? "white" : Qt.rgba(1, 1, 1, 0.09)
                             scale: sel ? 1.12 : 0.94
-                            Behavior on color { ColorAnimation { duration: 180 } }
-                            Behavior on scale { NumberAnimation { duration: 240 * Theme.motionScale; easing.type: Easing.OutBack; easing.overshoot: 1.4 } }
+                            Behavior on color { ColorAnimation { duration: 180 * Theme.motionScale } }
+                            Behavior on scale { NumberAnimation { duration: 240 * Theme.motionScale; easing.type: Theme.spatialType; easing.overshoot: 1.4 } }
                             Icon { anchors.centerIn: parent; anchors.verticalCenterOffset: -14 * win.u; name: modelData.icon; size: 84 * win.u; color: arm ? "white" : sel ? "#101218" : "#e4e7ee" }
                             Txt { anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 34 * win.u }
                                 text: arm ? "Press A again" : modelData.title; font.pixelSize: 22 * win.u; font.weight: Font.Medium; color: arm ? "white" : sel ? "#101218" : "#e4e7ee" }
@@ -676,12 +676,12 @@ PanelWindow {
         color: "#08090d"
         visible: !win.splashed || opacity > 0.01
         opacity: win.splashed ? 0 : 1
-        Behavior on opacity { NumberAnimation { duration: 700 } }
+        Behavior on opacity { NumberAnimation { duration: 700 * Theme.motionScale } }
         Column {
             anchors.centerIn: parent
             spacing: 18 * win.u
             scale: win.splashed ? 1.15 : 1.0
-            Behavior on scale { NumberAnimation { duration: 900; easing.type: Easing.OutCubic } }
+            Behavior on scale { NumberAnimation { duration: 900 * Theme.motionScale; easing.type: Easing.OutCubic } }
             Rectangle { anchors.horizontalCenter: parent.horizontalCenter; width: 120 * win.u; height: width; radius: 28 * win.u; color: Theme.accent
                 Rectangle { anchors.centerIn: parent; width: parent.width * 0.5; height: width; radius: 8 * win.u; color: "#08090d" } }
             Txt { anchors.horizontalCenter: parent.horizontalCenter; text: "OXIDE"; font.pixelSize: 64 * win.u; font.weight: Font.Bold; font.letterSpacing: 18 * win.u }
@@ -695,7 +695,7 @@ PanelWindow {
         color: "#08090d"
         opacity: win.launching ? 0.94 : 0
         visible: opacity > 0.01
-        Behavior on opacity { NumberAnimation { duration: 260 } }
+        Behavior on opacity { NumberAnimation { duration: 260 * Theme.motionScale } }
         Column {
             anchors.centerIn: parent
             spacing: 26 * win.u
@@ -703,7 +703,7 @@ PanelWindow {
                 width: 260 * win.u; height: 390 * win.u; radius: 24 * win.u; color: win.tint; clip: true
                 anchors.horizontalCenter: parent.horizontalCenter
                 scale: win.launching ? 1.0 : 0.85
-                Behavior on scale { NumberAnimation { duration: 500; easing.type: Easing.OutBack } }
+                Behavior on scale { NumberAnimation { duration: 500 * Theme.motionScale; easing.type: Theme.spatialType } }
                 Image { anchors.fill: parent; source: win.launching && win.launching.cover ? "file://" + win.launching.cover : ""; fillMode: Image.PreserveAspectCrop; asynchronous: true }
             }
             Txt { anchors.horizontalCenter: parent.horizontalCenter; text: win.launching ? win.launching.title : ""; font.pixelSize: 42 * win.u; font.weight: Font.Bold }
@@ -717,8 +717,8 @@ PanelWindow {
                 width: 360 * win.u; height: 6 * win.u; radius: 3 * win.u; color: Qt.rgba(1, 1, 1, 0.12); clip: true
                 Rectangle {
                     width: parent.width * 0.35; height: parent.height; radius: height / 2; color: "white"
-                    SequentialAnimation on x { running: !!win.launching; loops: Animation.Infinite
-                        NumberAnimation { from: -120 * win.u; to: 360 * win.u; duration: 1300; easing.type: Easing.InOutQuad } }
+                    SequentialAnimation on x { running: !!win.launching && Theme.motionScale > 0; loops: Animation.Infinite
+                        NumberAnimation { from: -120 * win.u; to: 360 * win.u; duration: 1300 * Theme.motionScale; easing.type: Easing.InOutQuad } }
                 }
             }
             Txt { anchors.horizontalCenter: parent.horizontalCenter; text: "B  cancel"; color: "#8b92a1"; font.pixelSize: 20 * win.u }
@@ -745,7 +745,7 @@ PanelWindow {
             radius: face.radius + 10 * win.u
             color: win.tint
             opacity: tile.sel ? 0.5 : 0
-            Behavior on opacity { NumberAnimation { duration: 250 } }
+            Behavior on opacity { NumberAnimation { duration: 250 * Theme.motionScale } }
         }
         Rectangle {
             id: face
@@ -820,7 +820,7 @@ PanelWindow {
             anchors.fill: parent
             radius: height / 2
             color: row.sel ? "white" : Qt.rgba(1, 1, 1, 0.07)
-            Behavior on color { ColorAnimation { duration: 160 } }
+            Behavior on color { ColorAnimation { duration: 160 * Theme.motionScale } }
         }
         Icon { x: 30 * win.u; anchors.verticalCenter: parent.verticalCenter; name: row.modelData.icon; size: 34 * win.u; color: row.sel ? "#101218" : "#e4e7ee" }
         Txt { x: 88 * win.u; anchors.verticalCenter: parent.verticalCenter; text: row.modelData.title; font.pixelSize: (compact ? 24 : 28) * win.u; font.weight: Font.Medium; color: row.sel ? "#101218" : "#e4e7ee" }
@@ -836,7 +836,7 @@ PanelWindow {
             width: (compact ? 190 : 380) * win.u; height: 30 * win.u
             Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: 8 * win.u; radius: height / 2; color: row.sel ? "#c9cdd8" : Qt.rgba(1, 1, 1, 0.16) }
             Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width * Math.max(0, Math.min(1, row.slider)); height: 8 * win.u; radius: height / 2; color: row.sel ? "#101218" : "white"
-                Behavior on width { NumberAnimation { duration: 120 } } }
+                Behavior on width { NumberAnimation { duration: 120 * Theme.motionScale } } }
         }
     }
 }

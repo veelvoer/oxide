@@ -38,7 +38,7 @@ Item {
     Behavior on dx { SpringAnimation { spring: ph.active ? 6 : 3.4; damping: ph.active ? 0.62 : 0.2; epsilon: 0.002 } }
     Behavior on dy { SpringAnimation { spring: ph.active ? 6 : 3.4; damping: ph.active ? 0.62 : 0.2; epsilon: 0.002 } }
     Behavior on sq { SpringAnimation { spring: ph.active ? 9 : 3.6; damping: ph.active ? 0.8 : 0.24; epsilon: 0.0005 } }
-    Behavior on glow { NumberAnimation { duration: ph.active ? 120 : 280; easing.type: Easing.OutCubic } }
+    Behavior on glow { NumberAnimation { duration: (ph.active ? 120 : 280) * Theme.motionScale; easing.type: Easing.OutCubic } }
 
     PointHandler {
         id: ph
@@ -116,6 +116,6 @@ Item {
                 GradientStop { position: 1; color: Theme.alpha(e.light, 0) }
             }
         }
-        NumberAnimation { id: anim; target: ring; property: "p"; from: 0; to: 1; duration: 460; easing.type: Easing.OutCubic }
+        NumberAnimation { id: anim; target: ring; property: "p"; from: 0; to: 1; duration: 460 * Theme.motionScale; easing.type: Easing.OutCubic }
     }
 }

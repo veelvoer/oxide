@@ -71,7 +71,7 @@ Pop {
                         color: parent.today ? Theme.accent : Theme.clear(Theme.accent)
                         // today pops in with a spring (Expressive)
                         scale: parent.today ? 1 : 0.6
-                        Behavior on scale { enabled: Theme.expressive; NumberAnimation { duration: Theme.fastMs; easing.type: Easing.OutBack; easing.overshoot: 2 } }
+                        Behavior on scale { enabled: Theme.expressive; NumberAnimation { duration: Theme.fastMs; easing.type: Theme.spatialType; easing.overshoot: 2 } }
                     }
                     Elastic { radius: 17; visible: parent.inMonth }
                     Txt {

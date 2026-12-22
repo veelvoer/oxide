@@ -23,7 +23,7 @@ Rectangle {
     // it grows out of the character: a quick spring from small
     property real arrive: 0
     Component.onCompleted: arrive = 1
-    Behavior on arrive { NumberAnimation { duration: Theme.spatial; easing.type: Easing.OutBack; easing.overshoot: 1.0 } }
+    Behavior on arrive { NumberAnimation { duration: Theme.spatial; easing.type: Theme.spatialType; easing.overshoot: 1.0 } }
     opacity: Math.min(1, arrive * 1.6)
     scale: 0.85 + 0.15 * arrive
     transformOrigin: Item.Bottom
@@ -103,7 +103,7 @@ Rectangle {
                     // the bar; the processor also shows its last minute
                     Rectangle { y: 19; width: parent.width; height: 6; radius: 3; color: Theme.raised
                         visible: row.modelData !== "net"
-                        Rectangle { width: parent.width * row.frac; height: parent.height; radius: 3; color: row.tone; Behavior on width { NumberAnimation { duration: 700; easing.type: Easing.OutCubic } } Behavior on color { ColorAnimation { duration: Theme.normal } } }
+                        Rectangle { width: parent.width * row.frac; height: parent.height; radius: 3; color: row.tone; Behavior on width { NumberAnimation { duration: 700 * Theme.motionScale; easing.type: Easing.OutCubic } } Behavior on color { ColorAnimation { duration: Theme.normal } } }
                     }
                     Canvas {
                         y: 17; width: parent.width; height: 14; visible: row.modelData === "net"

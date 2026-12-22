@@ -91,12 +91,12 @@ PanelWindow {
                        : win.place === "right" ? Item.Right : (win.barOnTop ? Item.TopRight : Item.BottomRight)
         // it rises a little and grows into place, settling softly (Expressive); closing is quick and plain
         scale: win.shown ? 1 : 0.94
-        transform: Translate { y: win.shown ? 0 : (win.barOnTop ? -1 : 1) * (Theme.expressive ? 18 : 8) * (win.place === "center" ? -1 : 1); Behavior on y { NumberAnimation { duration: win.shown ? Theme.enterMs : Theme.fast * 1.4; easing.type: win.shown ? Easing.OutBack : Easing.InCubic; easing.overshoot: Theme.expressive ? Theme.enterOvershoot : 0.4 } } }
+        transform: Translate { y: win.shown ? 0 : (win.barOnTop ? -1 : 1) * (Theme.expressive ? 18 : 8) * (win.place === "center" ? -1 : 1); Behavior on y { NumberAnimation { duration: win.shown ? Theme.enterMs : Theme.fast * 1.4; easing.type: win.shown ? (Theme.expressive ? Easing.OutBack : Easing.OutCubic) : Easing.InCubic; easing.overshoot: Theme.expressive ? Theme.enterOvershoot : 0.4 } } }
         Behavior on opacity { NumberAnimation { duration: win.shown ? Theme.normal : Theme.fast * 1.4; easing.type: Easing.OutCubic } }
         Behavior on scale {
             NumberAnimation {
-                duration: win.shown ? (Theme.expressive ? Theme.enterMs : 280) : Theme.fast * 1.4
-                easing.type: win.shown ? Easing.OutBack : Easing.InCubic
+                duration: win.shown ? (Theme.expressive ? Theme.enterMs : 280 * Theme.motionScale) : Theme.fast * 1.4
+                easing.type: win.shown ? (Theme.expressive ? Easing.OutBack : Easing.OutCubic) : Easing.InCubic
                 easing.overshoot: Theme.expressive ? Theme.enterOvershoot : 0.8
             }
         }

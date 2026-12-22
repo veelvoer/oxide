@@ -65,7 +65,7 @@ Scope {
             // 0 -> 1 when the lock appears: everything arrives one after the other
             property real enter: 0
             Component.onCompleted: enter = 1
-            Behavior on enter { NumberAnimation { duration: 900; easing.type: Easing.OutCubic } }
+            Behavior on enter { NumberAnimation { duration: 900 * Theme.motionScale; easing.type: Easing.OutCubic } }
 
             // 0 -> 1 while the lock opens: the clock flies to the bar
             property real flightT: 0

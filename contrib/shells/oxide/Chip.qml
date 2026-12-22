@@ -14,7 +14,7 @@ Rectangle {
     // Expressive (Material filter chip): 8 px corners that round into a pill when chosen, a tonal fill, a check, and
     // a small pop when it gets chosen
     radius: Theme.expressive ? (on ? height / 2 : 8) : height / 2
-    Behavior on radius { NumberAnimation { duration: Theme.fastMs; easing.type: Easing.OutBack; easing.overshoot: Theme.fastOvershoot } }
+    Behavior on radius { NumberAnimation { duration: Theme.fastMs; easing.type: Theme.spatialType; easing.overshoot: Theme.fastOvershoot } }
     color: Theme.expressive ? (on ? Theme.secondaryContainer : (mouse.containsMouse ? Theme.alpha(Theme.text, 0.06) : Theme.clear(Theme.text)))
          : on ? Theme.alpha(Theme.accent, 0.2) : (mouse.containsMouse ? Theme.raised : Theme.clear(Theme.raised))
     border.color: Theme.expressive ? (on ? Theme.clear(Theme.line) : Theme.line) : on ? Theme.alpha(Theme.accent, 0.5) : Theme.line

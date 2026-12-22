@@ -17,7 +17,7 @@ Rectangle {
     color: active ? (Theme.expressive ? Theme.container : Theme.alpha(Theme.accent, 0.2))
          : (mouse.containsMouse ? (Theme.expressive ? Theme.surfaceHighest : Theme.raised) : Theme.clear(Theme.raised))
     Behavior on color { ColorAnimation { duration: Theme.fast } }
-    Behavior on radius { NumberAnimation { duration: Theme.normal; easing.type: Easing.OutBack; easing.overshoot: 1.6 } }
+    Behavior on radius { NumberAnimation { duration: Theme.normal; easing.type: Theme.spatialType; easing.overshoot: 1.6 } }
 
     Icon {
         anchors.centerIn: parent

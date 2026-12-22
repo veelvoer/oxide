@@ -478,11 +478,11 @@ Item {
             // a wrong password: the field shakes
             SequentialAnimation {
                 id: shakeAnim
-                NumberAnimation { target: fld; property: "shakeX"; to: -12; duration: 50 }
-                NumberAnimation { target: fld; property: "shakeX"; to: 11; duration: 70 }
-                NumberAnimation { target: fld; property: "shakeX"; to: -8; duration: 70 }
-                NumberAnimation { target: fld; property: "shakeX"; to: 5; duration: 60 }
-                NumberAnimation { target: fld; property: "shakeX"; to: 0; duration: 60 }
+                NumberAnimation { target: fld; property: "shakeX"; to: -12; duration: 50 * Theme.motionScale }
+                NumberAnimation { target: fld; property: "shakeX"; to: 11; duration: 70 * Theme.motionScale }
+                NumberAnimation { target: fld; property: "shakeX"; to: -8; duration: 70 * Theme.motionScale }
+                NumberAnimation { target: fld; property: "shakeX"; to: 5; duration: 60 * Theme.motionScale }
+                NumberAnimation { target: fld; property: "shakeX"; to: 0; duration: 60 * Theme.motionScale }
             }
             Connections { target: fld.lk; function onFailureChanged() { if (fld.lk.failure !== "") shakeAnim.restart(); } }
 
@@ -512,7 +512,7 @@ Item {
                         y: (fld.height - height) / 2
                         scale: 0
                         Component.onCompleted: scale = 1
-                        Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutBack; easing.overshoot: 2.4 } }
+                        Behavior on scale { NumberAnimation { duration: 160 * Theme.motionScale; easing.type: Theme.spatialType; easing.overshoot: 2.4 } }
                     }
                 }
             }
@@ -553,7 +553,7 @@ Item {
                 color: Theme.bad
                 font.pixelSize: 13
                 opacity: fld.lk.failure !== "" ? 1 : 0
-                Behavior on opacity { NumberAnimation { duration: 160 } }
+                Behavior on opacity { NumberAnimation { duration: 160 * Theme.motionScale } }
             }
         }
     }

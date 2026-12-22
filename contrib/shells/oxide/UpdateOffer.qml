@@ -17,7 +17,7 @@ PanelWindow {
     readonly property bool newer: !!st.latest && !!st.installed && st.latest !== st.installed && !String(st.installed).endsWith("-dirty")
     readonly property bool on: phase > 0 || (newer && dismissed !== st.latest && !st.running)
     property real t: on ? 1 : 0
-    Behavior on t { NumberAnimation { duration: 260; easing.type: Easing.OutBack; easing.overshoot: 0.8 } }
+    Behavior on t { NumberAnimation { duration: 260 * Theme.motionScale; easing.type: Theme.spatialType; easing.overshoot: 0.8 } }
 
     FileView {
         path: win.stateDir + "/update.json"

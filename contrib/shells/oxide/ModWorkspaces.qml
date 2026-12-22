@@ -187,7 +187,7 @@ Item {
                 // arriving workspaces pop in
                 opacity: 0
                 Component.onCompleted: opacity = 1
-                Behavior on opacity { NumberAnimation { duration: root.hl > 0 ? 200 : 0 } }
+                Behavior on opacity { NumberAnimation { duration: root.hl > 0 ? 200 * Theme.motionScale : 0 } }
 
                 // an app on this workspace asked for attention (Super+U goes to it)
                 readonly property bool urgent: OxideState.windows.some(w => w.workspace === ws.modelData.id && w.urgent === true)
@@ -200,8 +200,8 @@ Item {
                     SequentialAnimation on opacity {
                         running: ws.urgent && !ws.current && Theme.motionScale > 0
                         loops: Animation.Infinite
-                        NumberAnimation { to: 0.35; duration: 700; easing.type: Easing.InOutSine }
-                        NumberAnimation { to: 1; duration: 700; easing.type: Easing.InOutSine }
+                        NumberAnimation { to: 0.35; duration: 700 * Theme.motionScale; easing.type: Easing.InOutSine }
+                        NumberAnimation { to: 1; duration: 700 * Theme.motionScale; easing.type: Easing.InOutSine }
                     }
                 }
 
@@ -274,7 +274,7 @@ Item {
             color: Theme.accent
             x: root.layerOpen ? 0 : parent.width + 6
             opacity: root.layerOpen ? 1 : 0
-            Behavior on x { NumberAnimation { duration: 300 * Theme.motionScale; easing.type: Easing.OutBack; easing.overshoot: 0.7 } }
+            Behavior on x { NumberAnimation { duration: 300 * Theme.motionScale; easing.type: Theme.spatialType; easing.overshoot: 0.7 } }
             Behavior on opacity { NumberAnimation { duration: 180 * Theme.motionScale } }
             Row {
                 anchors.centerIn: parent
@@ -296,7 +296,7 @@ Item {
         id: tab
         visible: root.haveSpecial || opacity > 0.01
         opacity: root.haveSpecial ? 1 : 0
-        Behavior on opacity { NumberAnimation { duration: 160 } }
+        Behavior on opacity { NumberAnimation { duration: 160 * Theme.motionScale } }
         x: root.stripW + 4; y: (parent.height - height) / 2
         width: 24; height: 22; radius: Theme.rControl
         color: root.layerOpen ? Theme.accent : (tabHover.hovered ? Theme.raised : Theme.clear(Theme.raised))

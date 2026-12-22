@@ -65,7 +65,7 @@ Scope {
                                         width: modelData[3] * (parent.width - 8) - 3; height: modelData[4] * (parent.height - 8) - 3
                                         radius: 6
                                         color: zone.containsMouse ? Theme.accent : Theme.alpha(Theme.text, 0.14)
-                                        Behavior on color { ColorAnimation { duration: 120 } }
+                                        Behavior on color { ColorAnimation { duration: 120 * Theme.motionScale } }
                                         MouseArea {
                                             id: zone
                                             anchors.fill: parent

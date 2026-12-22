@@ -12,7 +12,7 @@ Scope {
     onSwChanged: if (sw) last = sw
     readonly property var data: sw || last
     property real shownT: sw ? 1 : 0
-    Behavior on shownT { NumberAnimation { duration: sw ? 200 : 140; easing.type: sw ? Easing.OutBack : Easing.OutCubic; easing.overshoot: 0.8 } }
+    Behavior on shownT { NumberAnimation { duration: (sw ? 200 : 140) * Theme.motionScale; easing.type: sw && Theme.expressive ? Easing.OutBack : Easing.OutCubic; easing.overshoot: 0.8 } }
 
     function info(uid) { return OxideState.windows.find(w => w.uid === uid) || null; }
     function iconOf(appId) {
@@ -52,7 +52,7 @@ Scope {
                 color: Theme.alpha(Theme.accent, 0.18)
                 border.width: 2; border.color: Theme.accent
                 x: 12 + (root.data ? root.data.index : 0) * (panel.cardW + 8)
-                Behavior on x { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                Behavior on x { NumberAnimation { duration: 160 * Theme.motionScale; easing.type: Easing.OutCubic } }
             }
             Row {
                 x: 12; y: 12
