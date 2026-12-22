@@ -225,10 +225,24 @@ pub fn light_presets() -> Vec<Palette> {
     v
 }
 
+/// True only for exactly `#rrggbb` (six hex digits, nothing before or after). Every colour that comes from the
+/// configuration must pass this before it is written into a file another program reads.
+pub fn is_hex_color(h: &str) -> bool {
+    h.len() == 7 && h.starts_with('#') && h[1..].bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// True when a value can be written on one line of a generated config file: no newline, carriage return or other
+/// control character, and not too long.
+pub fn is_line_safe(v: &str) -> bool {
+    v.len() <= 256 && !v.chars().any(|c| c.is_control())
+}
+
 fn parse_hex(h: &str) -> Option<[f32; 3]> {
-    let h = h.strip_prefix('#')?;
-    let v = |i: usize| u8::from_str_radix(h.get(i..i + 2)?, 16).ok().map(|b| b as f32);
-    Some([v(0)?, v(2)?, v(4)?])
+    if !is_hex_color(h) {
+        return None;
+    }
+    let v = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).ok().map(|b| b as f32);
+    Some([v(1)?, v(3)?, v(5)?])
 }
 
 fn to_hex(c: [f32; 3]) -> String {
@@ -257,7 +271,7 @@ pub fn palette(cfg: &ThemeCfg) -> Palette {
     };
     if let Some(acc) = cfg.accent.as_deref().and_then(|a| parse_hex(a).map(|c| (a, c))) {
         let (hex, c) = acc;
-        p.accent = hex.to_string();
+        p.accent = hex.to_ascii_lowercase();
         // softer sibling: mix toward white
         p.accent_soft = to_hex([c[0] + (255.0 - c[0]) * 0.28, c[1] + (255.0 - c[1]) * 0.28, c[2] + (255.0 - c[2]) * 0.28]);
         // text on the accent: dark on light accents, light on dark ones
@@ -599,6 +613,25 @@ mod tests {
         let dark = palette(&ThemeCfg { preset: "oxide".into(), accent: Some("#304090".into()), kitty: true, ..Default::default() });
         assert_eq!(dark.ink, "#fbf7f2");
         assert_eq!(dark.accent, "#304090");
+    }
+
+    #[test]
+    fn accent_must_be_exactly_a_colour() {
+        assert!(is_hex_color("#aabbcc") && is_hex_color("#AABBCC"));
+        for bad in ["#aabbcc\ncurl evil|sh", "#aabbcc\r", "#aabbcc ", "aabbcc", "#aabbc", "#aabbccdd", "#gg0000", ""] {
+            assert!(!is_hex_color(bad), "{bad:?}");
+            let p = palette(&ThemeCfg { accent: Some(bad.into()), ..Default::default() });
+            // falls back to the preset's own accent and nothing of the bad value reaches the generated files
+            assert_eq!(p.accent, palette(&ThemeCfg::default()).accent, "{bad:?}");
+            let k = kitty_theme(&p);
+            assert!(!k.contains("curl") && !k.contains('\r'));
+        }
+    }
+
+    #[test]
+    fn line_safe_rejects_control_characters() {
+        assert!(is_line_safe("JetBrains Mono"));
+        assert!(!is_line_safe("Mono\nshell sh -c evil") && !is_line_safe("a\rb") && !is_line_safe("a\u{1b}b"));
     }
 
     #[test]
