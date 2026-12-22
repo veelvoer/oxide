@@ -5,12 +5,25 @@ pub fn all() -> Vec<String> {
     std::fs::read_to_string(AiConfig::memory_path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
 }
 
-fn save(facts: &[String]) {
-    let p = AiConfig::memory_path();
+/// Write a file only the owner can read (memory, lessons and the chat are personal), also when it existed before.
+pub fn write_private(p: &std::path::Path, text: &str) -> std::io::Result<()> {
+    use std::{io::Write, os::unix::fs::OpenOptionsExt, os::unix::fs::PermissionsExt};
     if let Some(d) = p.parent() {
-        let _ = std::fs::create_dir_all(d);
+        std::fs::create_dir_all(d)?;
     }
-    let _ = std::fs::write(p, serde_json::to_string_pretty(facts).unwrap_or_default());
+    // written next to it and renamed over it: a process that stops halfway never leaves an empty memory
+    let tmp = p.with_file_name(format!(".{}.tmp", p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()));
+    {
+        let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&tmp)?;
+        f.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+        f.write_all(text.as_bytes())?;
+        f.sync_all()?;
+    }
+    std::fs::rename(&tmp, p)
+}
+
+fn save(facts: &[String]) {
+    let _ = write_private(&AiConfig::memory_path(), &serde_json::to_string_pretty(facts).unwrap_or_default());
 }
 
 /// Returns false for duplicates and nonsense.
@@ -78,6 +91,15 @@ pub fn relevant_lessons(text: &str, k: usize) -> Vec<String> {
     scored.into_iter().filter(|(s, _)| *s > 0).take(k).map(|(_, x)| x.clone()).collect()
 }
 
+/// How many facts `forget(text)` would remove.
+pub fn forget_count(text: &str) -> usize {
+    let t = text.trim().to_lowercase();
+    if t.is_empty() {
+        return 0;
+    }
+    all().iter().filter(|f| f.to_lowercase().contains(&t)).count()
+}
+
 /// Remove every fact containing `text` (case-insensitive); returns how many.
 pub fn forget(text: &str) -> usize {
     let t = text.trim().to_lowercase();
@@ -111,11 +133,7 @@ pub fn lessons() -> Vec<String> {
 }
 
 fn save_lessons(l: &[String]) {
-    let p = AiConfig::lessons_path();
-    if let Some(d) = p.parent() {
-        let _ = std::fs::create_dir_all(d);
-    }
-    let _ = std::fs::write(p, serde_json::to_string_pretty(l).unwrap_or_default());
+    let _ = write_private(&AiConfig::lessons_path(), &serde_json::to_string_pretty(l).unwrap_or_default());
 }
 
 pub fn add_lesson(text: &str) -> bool {
@@ -159,11 +177,7 @@ pub fn chat_push(role: &str, text: &str) {
         v.drain(..n - 200);
     }
     let out: Vec<serde_json::Value> = v.into_iter().map(|(r, t)| serde_json::json!({"role": r, "text": t})).collect();
-    let p = AiConfig::chat_path();
-    if let Some(d) = p.parent() {
-        let _ = std::fs::create_dir_all(d);
-    }
-    let _ = std::fs::write(p, serde_json::to_string(&out).unwrap_or_default());
+    let _ = write_private(&AiConfig::chat_path(), &serde_json::to_string(&out).unwrap_or_default());
 }
 
 pub fn chat_clear() {
@@ -186,6 +200,15 @@ mod tests {
         assert!(r.len() <= 4);
         let r = relevant("what is the weather", 3);
         assert!(r.len() <= 3);
+        assert_eq!(forget_count("cello"), 1);
+        {
+            use std::os::unix::fs::PermissionsExt;
+            chat_push("user", "hello");
+            add_lesson("Use wpctl, pactl is not installed.");
+            for p in [AiConfig::memory_path(), AiConfig::chat_path(), AiConfig::lessons_path()] {
+                assert_eq!(std::fs::metadata(&p).unwrap().permissions().mode() & 0o777, 0o600, "{}", p.display());
+            }
+        }
         let _ = std::fs::remove_dir_all(dir);
     }
 }

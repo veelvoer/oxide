@@ -38,20 +38,64 @@ fn have(tool: &str) -> bool {
     Command::new("sh").args(["-c", &format!("command -v {tool}")]).output().map(|o| o.status.success()).unwrap_or(false)
 }
 
-/// Start `cmd` detached (a build takes minutes); it writes its exit code to `<log>.exit` when done.
-fn spawn(dir: &PathBuf, cmd: &str, log: &PathBuf) -> Result<(), String> {
+/// Start `cmd` detached (a build takes minutes); it writes its exit code to `exit` when done.
+fn spawn(dir: &PathBuf, cmd: &str, log: &PathBuf, exit: &PathBuf) -> Result<(), String> {
     if let Some(p) = log.parent() {
         let _ = std::fs::create_dir_all(p);
     }
-    let exit = format!("{}.exit", log.display());
+    let exit = exit.to_string_lossy().to_string();
     let _ = std::fs::remove_file(&exit);
     let script = format!("({cmd}) > {l} 2>&1; echo $? > {e}", l = crate::tools::shell_quote(&log.to_string_lossy()), e = crate::tools::shell_quote(&exit));
-    Command::new("setsid").args(["sh", "-c", &script]).current_dir(dir).spawn().map(|_| ()).map_err(|e| e.to_string())
+    let mut c = Command::new("setsid");
+    c.args(["sh", "-c", &script]).current_dir(dir);
+    crate::tools::scrub_env(&mut c);
+    c.spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
+/// `git diff --stat HEAD` of the checkout (new files included), for the confirmation dialog. Best effort.
+pub fn diff_stat() -> String {
+    let src = src_dir();
+    if !src.join(".git").exists() {
+        return String::new();
+    }
+    let _ = run(&src, "git", &["add", "-A", "--intent-to-add"]);
+    let t = run(&src, "git", &["diff", "--stat", "HEAD"]).unwrap_or_default();
+    t.lines().rev().take(30).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("\n")
+}
+
+/// What exactly would be built and installed: sha256 of HEAD plus `git diff HEAD` (new files included).
+fn tree_hash(src: &PathBuf) -> Result<String, String> {
+    use std::io::Write;
+    let _ = run(src, "git", &["add", "-A", "--intent-to-add"]);
+    let head = run(src, "git", &["rev-parse", "HEAD"])?;
+    let o = Command::new("git").args(["diff", "--binary", "HEAD"]).current_dir(src).output().map_err(|e| e.to_string())?;
+    if !o.status.success() {
+        return Err(String::from_utf8_lossy(&o.stderr).to_string());
+    }
+    let mut c = Command::new("sha256sum").stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn().map_err(|e| format!("sha256sum: {e}"))?;
+    {
+        let mut i = c.stdin.take().ok_or("sha256sum: no stdin")?;
+        i.write_all(head.trim().as_bytes()).and_then(|_| i.write_all(b"\n")).and_then(|_| i.write_all(&o.stdout)).map_err(|e| e.to_string())?;
+    }
+    let out = c.wait_with_output().map_err(|e| e.to_string())?;
+    let h = String::from_utf8_lossy(&out.stdout).split_whitespace().next().unwrap_or("").to_string();
+    if h.len() != 64 {
+        return Err("could not hash the change".into());
+    }
+    Ok(h)
+}
+
+/// The record of a build lives in the state folder (not the cache): what was built and how it ended.
+fn build_record(slug: &str) -> PathBuf {
+    state_dir().join(format!("{slug}.build"))
+}
+fn build_exit(slug: &str) -> PathBuf {
+    state_dir().join(format!("{slug}.build-exit"))
 }
 
 fn progress(slug: &str, what: &str) -> String {
     let log = log_path(slug, what);
-    let exit = std::fs::read_to_string(format!("{}.exit", log.display())).ok();
+    let exit = if what == "build" { std::fs::read_to_string(build_exit(slug)).ok() } else { std::fs::read_to_string(format!("{}.exit", log.display())).ok() };
     let tail: String = std::fs::read_to_string(&log).unwrap_or_default().lines().rev().take(15).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("\n");
     match exit.as_deref().map(str::trim) {
         Some("0") => format!("{what}: finished OK\n{tail}"),
@@ -70,7 +114,7 @@ pub fn execute(input: &Value) -> ToolOutput {
         "list" => {
             let mut out = vec![];
             if let Ok(rd) = std::fs::read_dir(state_dir()) {
-                for e in rd.flatten() {
+                for e in rd.flatten().filter(|e| e.path().extension().is_some_and(|x| x == "json")) {
                     if let Ok(t) = std::fs::read_to_string(e.path()) {
                         out.push(t);
                     }
@@ -113,19 +157,38 @@ pub fn execute(input: &Value) -> ToolOutput {
             if !src.join(".git").exists() {
                 return ToolOutput::err("no source checkout: propose first");
             }
-            match spawn(&src, "cargo build --release -q && cargo test --release -q", &log_path(&slug, "build")) {
+            if slug.is_empty() {
+                return ToolOutput::err("give the id");
+            }
+            // what is built is pinned now: apply installs only this exact change
+            let hash = match tree_hash(&src) {
+                Ok(h) => h,
+                Err(e) => return ToolOutput::err(format!("could not record the change: {e}")),
+            };
+            let _ = std::fs::create_dir_all(state_dir());
+            if let Err(e) = std::fs::write(build_record(&slug), json!({"tree_sha256": hash}).to_string()) {
+                return ToolOutput::err(format!("could not record the build: {e}"));
+            }
+            match spawn(&src, "cargo build --release -q && cargo test --release -q", &log_path(&slug, "build"), &build_exit(&slug)) {
                 Ok(()) => ToolOutput::ok(format!("build started in the background; call extend_oxide op=status id={slug} to follow it")),
                 Err(e) => ToolOutput::err(e),
             }
         }
         "apply" => {
-            if std::fs::read_to_string(format!("{}.exit", log_path(&slug, "build").display())).map(|t| t.trim() == "0").unwrap_or(false) {
-                match spawn(&src, "sh contrib/install.sh", &log_path(&slug, "apply")) {
+            if !std::fs::read_to_string(build_exit(&slug)).map(|t| t.trim() == "0").unwrap_or(false) {
+                return ToolOutput::err("the build has not finished OK: run op=build and wait for it first");
+            }
+            let built = std::fs::read_to_string(build_record(&slug)).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).and_then(|v| v["tree_sha256"].as_str().map(str::to_string));
+            let now = tree_hash(&src).ok();
+            if built.is_none() || built != now {
+                return ToolOutput::err("the source changed after the build (or the build record is missing): run op=build again and wait for it");
+            }
+            {
+                let apply_exit = PathBuf::from(format!("{}.exit", log_path(&slug, "apply").display()));
+                match spawn(&src, "sh contrib/install.sh", &log_path(&slug, "apply"), &apply_exit) {
                     Ok(()) => ToolOutput::ok("installing (the previous version is kept: op=rollback undoes it). When status says finished, tell the user to log out and in (or restart Oxide) to use it."),
                     Err(e) => ToolOutput::err(e),
                 }
-            } else {
-                ToolOutput::err("the build has not finished OK: run op=build and wait for it first")
             }
         }
         "rollback" => match Command::new("oxide-rollback").output() {
@@ -154,5 +217,28 @@ mod tests {
     fn slugs_are_safe() {
         assert_eq!(slug("Blur for clients!"), "blur-for-clients");
         assert_eq!(slug("../../etc"), "etc");
+    }
+
+    #[test]
+    fn the_tree_hash_sees_every_change() {
+        if !have("git") || !have("sha256sum") {
+            return;
+        }
+        let d = std::env::temp_dir().join(format!("oxide-extend-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let g = |a: &[&str]| run(&d, "git", a).unwrap();
+        g(&["init", "-q"]);
+        std::fs::write(d.join("a"), "1").unwrap();
+        g(&["add", "a"]);
+        g(&["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x"]);
+        let h0 = tree_hash(&d).unwrap();
+        assert_eq!(h0, tree_hash(&d).unwrap());
+        std::fs::write(d.join("a"), "2").unwrap();
+        let h1 = tree_hash(&d).unwrap();
+        assert_ne!(h0, h1);
+        std::fs::write(d.join("new.rs"), "x").unwrap();
+        assert_ne!(h1, tree_hash(&d).unwrap(), "a new file counts");
+        let _ = std::fs::remove_dir_all(&d);
     }
 }
