@@ -2,8 +2,10 @@
 //! NetworkManager (`nmcli`), BlueZ (`bluetoothctl`), PipeWire (`wpctl`, `pactl`), `brightnessctl`.
 //! Everything blocking runs on a worker thread through `Bg` or `Jobs`.
 use std::{
-    process::Command,
+    io::{Read, Write},
+    process::{Command, Stdio},
     sync::mpsc::{channel, Receiver},
+    time::{Duration, Instant},
 };
 
 use eframe::egui::Context;
@@ -19,6 +21,67 @@ pub fn run(cmd: &str, args: &[&str]) -> Result<String, String> {
         }
         Err(_) => Err(format!("{cmd} is not installed")),
     }
+}
+
+/// Run a command with optional data on stdin and a time limit; the child is killed when it runs over.
+/// Secrets go through `input`, never through `args`: the command line of every process is visible in `ps`.
+/// Messages are asked for in English (so errors can be recognised); the character set stays as it was.
+pub fn run_input(cmd: &str, args: &[&str], input: Option<&[u8]>, timeout: Duration) -> Result<String, String> {
+    let mut c = Command::new(cmd);
+    c.args(args).stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() }).stdout(Stdio::piped()).stderr(Stdio::piped());
+    if let Some(all) = std::env::var_os("LC_ALL") {
+        c.env_remove("LC_ALL").env("LANG", all);
+    }
+    c.env_remove("LANGUAGE").env("LC_MESSAGES", "C");
+    let mut child = match c.spawn() {
+        Ok(ch) => ch,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(format!("{cmd} is not installed")),
+        Err(e) => return Err(format!("{cmd} could not be started: {e}")),
+    };
+    if let (Some(mut stdin), Some(data)) = (child.stdin.take(), input) {
+        // on its own thread: a child that never reads stdin must not block us
+        let data = data.to_vec();
+        std::thread::spawn(move || {
+            let _ = stdin.write_all(&data);
+        });
+    }
+    let (out, err) = (drain(child.stdout.take()), drain(child.stderr.take()));
+    let deadline = Instant::now() + timeout;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(s)) => break s,
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(15)),
+            other => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(match other {
+                    Err(e) => format!("{cmd}: {e}"),
+                    _ => format!("{cmd} did not answer within {} s", timeout.as_secs()),
+                });
+            }
+        }
+    };
+    // a grandchild could keep the pipes open: wait a moment, not forever
+    let grab = |rx: Receiver<Vec<u8>>| String::from_utf8_lossy(&rx.recv_timeout(Duration::from_secs(1)).unwrap_or_default()).into_owned();
+    let (stdout, stderr) = (grab(out), grab(err));
+    if status.success() {
+        return Ok(stdout);
+    }
+    let (err, out) = (stderr.trim(), stdout.trim());
+    Err(if !err.is_empty() { err.to_string() } else if !out.is_empty() { out.to_string() } else { format!("{cmd} failed") })
+}
+
+/// Read a pipe to the end on a thread.
+fn drain<R: Read + Send + 'static>(pipe: Option<R>) -> Receiver<Vec<u8>> {
+    let (tx, rx) = channel();
+    std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(mut p) = pipe {
+            let _ = p.read_to_end(&mut buf);
+        }
+        let _ = tx.send(buf);
+    });
+    rx
 }
 
 pub fn have(cmd: &str) -> bool {
@@ -106,6 +169,8 @@ impl Jobs {
 #[derive(Clone, Debug, Default)]
 pub struct WifiNet {
     pub ssid: String,
+    /// as nmcli shows it: "WPA2", "WPA1 WPA2", "WPA3", "WEP", "WPA2 802.1X", or empty when open
+    pub security: String,
     pub signal: u8,
     pub secured: bool,
     pub active: bool,
@@ -174,6 +239,7 @@ pub fn wifi_state() -> WifiState {
                     ssid: f[1].clone(),
                     signal: f[2].parse().unwrap_or(0),
                     secured: !f[3].is_empty() && f[3] != "--",
+                    security: if f[3] == "--" { String::new() } else { f[3].clone() },
                     active: f[0] == "*",
                 };
                 // the same network often shows up once per access point: keep the strongest
@@ -212,6 +278,52 @@ pub fn wifi_state() -> WifiState {
         }
     }
     st
+}
+
+/// The first UUID in a text (nmcli prints "Connection 'x' (uuid) successfully added.").
+fn find_uuid(s: &str) -> Option<String> {
+    s.split(|c: char| !(c.is_ascii_hexdigit() || c == '-')).find(|t| t.len() == 36 && t.matches('-').count() == 4).map(str::to_string)
+}
+
+/// Key management and the secret's name for a network's security, as nmcli shows it.
+fn wifi_key_kind(security: &str) -> Result<(&'static str, &'static str), String> {
+    if security.contains("802.1X") {
+        return Err("This network uses a company sign-in (802.1X). Set it up with nmtui or nm-connection-editor.".into());
+    }
+    if security.contains("WEP") {
+        return Ok(("none", "802-11-wireless-security.wep-key0"));
+    }
+    let wpa3_only = security.contains("WPA3") && !security.contains("WPA1") && !security.contains("WPA2");
+    Ok((if wpa3_only { "sae" } else { "wpa-psk" }, "802-11-wireless-security.psk"))
+}
+
+/// Join a network with a password. The password reaches nmcli on stdin (`passwd-file /dev/stdin`), never on
+/// the command line. Without a saved profile one is made first (no secret in it) and removed again when joining
+/// fails, as `nmcli dev wifi connect` does; NetworkManager stores the password once the network accepts it.
+pub fn wifi_join_secret(ssid: &str, security: &str, password: &str, hidden: bool, profile: Option<&str>) -> Result<String, String> {
+    let (uuid, made, secret) = match profile.filter(|p| !p.is_empty()) {
+        Some(uuid) => {
+            let mgmt = run("nmcli", &["-g", "802-11-wireless-security.key-mgmt", "connection", "show", "uuid", uuid]).unwrap_or_default();
+            let secret = if mgmt.trim() == "none" { "802-11-wireless-security.wep-key0" } else { "802-11-wireless-security.psk" };
+            (uuid.to_string(), false, secret)
+        }
+        None => {
+            let (mgmt, secret) = wifi_key_kind(security)?;
+            let mut args = vec!["connection", "add", "type", "wifi", "con-name", ssid, "ssid", ssid, "wifi-sec.key-mgmt", mgmt];
+            if hidden {
+                args.extend(["802-11-wireless.hidden", "yes"]);
+            }
+            let out = run("nmcli", &args)?;
+            let uuid = find_uuid(&out).ok_or_else(|| format!("nmcli made no profile for {ssid}"))?;
+            (uuid, true, secret)
+        }
+    };
+    let file = format!("{secret}:{password}\n");
+    let r = run_input("nmcli", &["--wait", "30", "connection", "up", "uuid", &uuid, "passwd-file", "/dev/stdin"], Some(file.as_bytes()), Duration::from_secs(40));
+    if r.is_err() && made {
+        let _ = run("nmcli", &["connection", "delete", "uuid", &uuid]);
+    }
+    r.map(|_| format!("Connected to {ssid}"))
 }
 
 // ---------------------------------------------------------------- Bluetooth
@@ -432,6 +544,31 @@ mod tests {
     fn terse_split_handles_escapes() {
         assert_eq!(split_terse("*:My\\:Net:77:WPA2"), vec!["*", "My:Net", "77", "WPA2"]);
         assert_eq!(split_terse(":Open::"), vec!["", "Open", "", ""]);
+    }
+
+    #[test]
+    fn uuid_from_nmcli_add() {
+        let out = "Connection 'Cafe (2)' (0b6e2a51-7d4c-4c8e-9a5e-2f3c1d9b8a70) successfully added.\n";
+        assert_eq!(find_uuid(out).as_deref(), Some("0b6e2a51-7d4c-4c8e-9a5e-2f3c1d9b8a70"));
+        assert_eq!(find_uuid("Error: failed"), None);
+    }
+
+    #[test]
+    fn wifi_key_kinds() {
+        assert_eq!(wifi_key_kind("WPA1 WPA2").unwrap().0, "wpa-psk");
+        assert_eq!(wifi_key_kind("WPA2 WPA3").unwrap().0, "wpa-psk");
+        assert_eq!(wifi_key_kind("WPA3").unwrap().0, "sae");
+        assert_eq!(wifi_key_kind("WEP").unwrap().1, "802-11-wireless-security.wep-key0");
+        assert!(wifi_key_kind("WPA2 802.1X").is_err());
+    }
+
+    #[test]
+    fn run_input_passes_stdin_and_times_out() {
+        assert_eq!(run_input("cat", &[], Some(b"secret-on-stdin"), Duration::from_secs(5)).unwrap(), "secret-on-stdin");
+        let t = Instant::now();
+        assert!(run_input("sleep", &["5"], None, Duration::from_millis(200)).unwrap_err().contains("did not answer"));
+        assert!(t.elapsed() < Duration::from_secs(2));
+        assert!(run_input("oxide-no-such-tool", &[], None, Duration::from_secs(1)).unwrap_err().contains("not installed"));
     }
 
     #[test]

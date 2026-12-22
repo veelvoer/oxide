@@ -92,11 +92,10 @@ pub fn wifi(app: &mut App, ui: &mut Ui) {
                         app.wifi_target = None;
                     }
                     if go && !app.wifi_password.is_empty() {
-                        let (ssid, pw) = (net.ssid.clone(), app.wifi_password.clone());
+                        let (ssid, security, pw) = (net.ssid.clone(), net.security.clone(), std::mem::take(&mut app.wifi_password));
                         app.wifi_target = None;
-                        app.jobs.spawn(&ctx, &format!("Connecting to {}", net.ssid), move || {
-                            sys::run("nmcli", &["dev", "wifi", "connect", &ssid, "password", &pw]).map(|_| format!("Connected to {ssid}"))
-                        });
+                        // the password goes to nmcli on stdin, not on its command line
+                        app.jobs.spawn(&ctx, &format!("Connecting to {}", net.ssid), move || sys::wifi_join_secret(&ssid, &security, &pw, false, None));
                     }
                 });
                 ui.add_space(10.0);
@@ -158,14 +157,14 @@ pub fn wifi(app: &mut App, ui: &mut Ui) {
         text_row(ui, "Network name", "For networks that do not show up in the list.", false, &mut app.wifi_hidden_ssid, "SSID");
         row(ui, "Password", "Leave empty for an open network.", true, |ui| {
             if primary_button(ui, "Connect").clicked() && !app.wifi_hidden_ssid.is_empty() {
-                let (ssid, pw) = (app.wifi_hidden_ssid.clone(), app.wifi_hidden_pw.clone());
+                let (ssid, pw) = (app.wifi_hidden_ssid.clone(), std::mem::take(&mut app.wifi_hidden_pw));
                 app.jobs.spawn(&ctx, "Hidden network", move || {
-                    let mut args = vec!["dev", "wifi", "connect", &ssid];
-                    if !pw.is_empty() {
-                        args.extend(["password", &pw]);
+                    if pw.is_empty() {
+                        sys::run("nmcli", &["dev", "wifi", "connect", &ssid, "hidden", "yes"]).map(|_| format!("Connected to {ssid}"))
+                    } else {
+                        // the password goes to nmcli on stdin, not on its command line
+                        sys::wifi_join_secret(&ssid, "", &pw, true, None)
                     }
-                    args.extend(["hidden", "yes"]);
-                    sys::run("nmcli", &args).map(|_| format!("Connected to {ssid}"))
                 });
             }
             ui.add(egui::TextEdit::singleline(&mut app.wifi_hidden_pw).password(true).desired_width(180.0));
