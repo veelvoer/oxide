@@ -12,7 +12,7 @@ PanelWindow {
     property string dismissedFor: ""
     readonly property bool on: !!err && dismissedFor !== err.message + err.line
     property real t: on ? 1 : 0
-    Behavior on t { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
+    Behavior on t { NumberAnimation { duration: 240 * Theme.motionScale; easing.type: Easing.OutCubic } }
 
     screen: OxideState.activeScreen
     visible: on || t > 0.01

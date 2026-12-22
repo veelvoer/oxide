@@ -10,7 +10,7 @@ PanelWindow {
     property bool closed: false
     readonly property bool on: !!notes && !closed
     property real t: on ? 1 : 0
-    Behavior on t { NumberAnimation { duration: 260; easing.type: Easing.OutBack; easing.overshoot: 0.8 } }
+    Behavior on t { NumberAnimation { duration: 260 * Theme.motionScale; easing.type: Theme.spatialType; easing.overshoot: 0.8 } }
 
     function done() {
         closed = true;

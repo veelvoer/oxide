@@ -28,6 +28,9 @@ Singleton {
     property string profile: "normal"
     property string profileChoice: "normal"
     property bool onAc: true
+    // Settings > "Animate things": false turns shell motion off (Theme.motionScale 0); an older Oxide does not send
+    // the field, which means on
+    property bool animations: true
     // the screen new popups open on: the one the pointer / focus is on
     readonly property var activeScreen: {
         const o = outputs.find(o => o.focused);
@@ -90,6 +93,7 @@ Singleton {
                     root.profile = s.profile || "normal";
                     root.profileChoice = s.profile_choice || "normal";
                     root.onAc = s.on_ac !== false;
+                    root.animations = s.animations !== false;
                 } catch (e) {
                     console.log("oxide state: bad line", line);
                 }

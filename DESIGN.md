@@ -38,6 +38,9 @@ Lucide line icons (ISC), single color (muted, text when active). No tinted tiles
 ## Motion
 Short (120-260 ms), one easing curve. Page change is a quick crossfade. Toggles slide. Nothing bounces on hover,
 nothing fades up on a timer.
+Every duration in the shell goes through `Theme.motionScale` (a token like `Theme.normal`, or `ms * Theme.motionScale`):
+it is 0 when Settings > "Animate things" is off and 0.55 on the eco profile. Looping animations stop at 0.
+Overshoot (OutBack, springs) only in the Expressive style.
 
 ## Copy
 Say what the thing does. No hype words. No hero empty states with a big icon and example chips.

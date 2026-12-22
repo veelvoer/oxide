@@ -23,6 +23,8 @@ Item {
     property real unit: 1             // size factor
     property bool active: true        // false while it is away: nothing runs
     readonly property bool alive: visible && active
+    // the idle life (saccades, blinks, sway, breath, loops) stops when motion is off (Settings > "Animate things")
+    readonly property bool lively: alive && Theme.motionScale > 0
     readonly property bool asleep: mood === "sleeping"
 
     width: 120 * unit
@@ -53,8 +55,8 @@ Item {
     // the color of the body (companion.json "color": ask the assistant to change it); the animations are not touched by it
     property color bodyColor: Theme.accent
     property color bodySoft: Theme.accentSoft
-    Behavior on bodyColor { ColorAnimation { duration: 450 } }
-    Behavior on bodySoft { ColorAnimation { duration: 450 } }
+    Behavior on bodyColor { ColorAnimation { duration: 450 * Theme.motionScale } }
+    Behavior on bodySoft { ColorAnimation { duration: 450 * Theme.motionScale } }
     // an avatar the assistant drew for itself (see the `avatar` tool) replaces the robot: avatarInfo is its manifest
     // ({files: {default, mood...}, hands, scale}), the pictures are in ~/.config/oxide/avatars
     property string avatar: ""
@@ -65,8 +67,8 @@ Item {
     // the mouth of an avatar opens and closes unevenly while it talks
     property real avTalk: 0
     SequentialAnimation on avTalk {
-        running: root.speaking && root.wearing; loops: Animation.Infinite
-        NumberAnimation { to: 1; duration: 140 } NumberAnimation { to: 0.25; duration: 120 } NumberAnimation { to: 0.8; duration: 100 } NumberAnimation { to: 0.05; duration: 150 }
+        running: root.speaking && root.wearing && Theme.motionScale > 0; loops: Animation.Infinite
+        NumberAnimation { to: 1; duration: 140 * Theme.motionScale } NumberAnimation { to: 0.25; duration: 120 * Theme.motionScale } NumberAnimation { to: 0.8; duration: 100 * Theme.motionScale } NumberAnimation { to: 0.05; duration: 150 * Theme.motionScale }
     }
     onSpeakingChanged: if (!speaking) avTalk = 0
     readonly property real avatarScale: wearing && avatarInfo.scale ? avatarInfo.scale : 1
@@ -94,8 +96,8 @@ Item {
     property real faceDY: 0
     property real sx: 0                // tiny quick eye movements (saccades): the eyes are never perfectly still
     property real sy: 0
-    Behavior on sx { NumberAnimation { duration: 70 } }
-    Behavior on sy { NumberAnimation { duration: 70 } }
+    Behavior on sx { NumberAnimation { duration: 70 * Theme.motionScale } }
+    Behavior on sy { NumberAnimation { duration: 70 * Theme.motionScale } }
     property real gx: 0
     property real gy: 0
     property real aimX: 0             // set while pointing
@@ -283,10 +285,10 @@ Item {
     // the eyes jump a little now and then (saccades), a blink is sometimes a double blink, a glance blinks, the weight shifts from
     // one side to the other, the antenna twitches, the hands drift with the breath, it leans toward the pointer, and it bobs to music
     property real swayX: 0
-    Behavior on swayX { NumberAnimation { duration: 1700; easing.type: Easing.InOutSine } }
+    Behavior on swayX { NumberAnimation { duration: 1700 * Theme.motionScale; easing.type: Easing.InOutSine } }
     onSwayXChanged: wake()
     Timer {
-        interval: 700; running: root.alive && !root.asleep && !root.pointing; repeat: true
+        interval: 700; running: root.lively && !root.asleep && !root.pointing; repeat: true
         onTriggered: {
             interval = 350 + Math.random() * 1500;
             if (root.busyGesture) return;
@@ -296,11 +298,11 @@ Item {
         }
     }
     Timer {
-        interval: 4200; running: root.alive && !root.asleep && !root.busyGesture && root.mood === "idle" && !root.pointing; repeat: true
+        interval: 4200; running: root.lively && !root.asleep && !root.busyGesture && root.mood === "idle" && !root.pointing; repeat: true
         onTriggered: { interval = 3800 + Math.random() * 5200; root.swayX = (Math.random() - 0.5) * 6; }
     }
     Timer {
-        interval: 2600; running: root.alive && !root.asleep; repeat: true
+        interval: 2600; running: root.lively && !root.asleep; repeat: true
         onTriggered: { interval = 1800 + Math.random() * 3400; root.antv += (Math.random() - 0.5) * 80; root.wake(); }
     }
     // the second blink of a double blink
@@ -309,7 +311,7 @@ Item {
     property bool music: false
     property bool beat: false
     Timer {
-        interval: 480; running: root.alive && root.music && !root.asleep && !root.busyGesture && root.mood === "idle" && !root.pointing; repeat: true
+        interval: 480; running: root.lively && root.music && !root.asleep && !root.busyGesture && root.mood === "idle" && !root.pointing; repeat: true
         onTriggered: {
             root.beat = !root.beat;
             root.tiltv += (root.beat ? 1 : -1) * 36; root.sqv -= 0.8;
@@ -324,8 +326,8 @@ Item {
     property real blink: 0
     function blinkNow() { blinkAnim.restart(); }
     SequentialAnimation { id: blinkAnim
-        NumberAnimation { target: root; property: "blink"; to: 1; duration: 70; easing.type: Easing.OutCubic }
-        NumberAnimation { target: root; property: "blink"; to: 0; duration: 130; easing.type: Easing.OutCubic }
+        NumberAnimation { target: root; property: "blink"; to: 1; duration: 70 * Theme.motionScale; easing.type: Easing.OutCubic }
+        NumberAnimation { target: root; property: "blink"; to: 0; duration: 130 * Theme.motionScale; easing.type: Easing.OutCubic }
     }
     function hopNow() { jump(420); }
     function shake() { play("no"); }
@@ -341,18 +343,18 @@ Item {
     }
     property real breath: 0
     SequentialAnimation { id: breathAnim
-        NumberAnimation { target: root; property: "breath"; to: 1; duration: root.asleep ? 1500 : 900; easing.type: Easing.InOutSine }
-        NumberAnimation { target: root; property: "breath"; to: 0; duration: root.asleep ? 1900 : 1100; easing.type: Easing.InOutSine }
+        NumberAnimation { target: root; property: "breath"; to: 1; duration: (root.asleep ? 1500 : 900) * Theme.motionScale; easing.type: Easing.InOutSine }
+        NumberAnimation { target: root; property: "breath"; to: 0; duration: (root.asleep ? 1900 : 1100) * Theme.motionScale; easing.type: Easing.InOutSine }
     }
-    Timer { interval: root.asleep ? 3400 : 3900; running: root.alive; repeat: true; onTriggered: { breathAnim.restart(); if (!root.asleep) { root.lvy += 6; root.rvy += 6; root.wake(); } } }
+    Timer { interval: root.asleep ? 3400 : 3900; running: root.lively; repeat: true; onTriggered: { breathAnim.restart(); if (!root.asleep) { root.lvy += 6; root.rvy += 6; root.wake(); } } }
     Timer {
-        interval: 2600 + Math.random() * 3200; running: root.alive && !root.asleep; repeat: true
+        interval: 2600 + Math.random() * 3200; running: root.lively && !root.asleep; repeat: true
         onTriggered: { root.blinkNow(); if (Math.random() < 0.2) blink2.restart(); interval = 2200 + Math.random() * 4200; }
     }
     // a look to the side now and then, and back
     Timer {
         id: glance
-        interval: 5200; running: root.alive && root.mood === "idle" && !root.busyGesture; repeat: true
+        interval: 5200; running: root.lively && root.mood === "idle" && !root.busyGesture; repeat: true
         onTriggered: {
             interval = 4500 + Math.random() * 6000;
             root.blinkNow();
@@ -364,11 +366,11 @@ Item {
     // the status light flickers: a quick random flare, only while it is awake
     property real flare: 0
     SequentialAnimation { id: flareAnim
-        NumberAnimation { target: root; property: "flare"; to: 1; duration: 90 }
-        NumberAnimation { target: root; property: "flare"; to: 0; duration: 380; easing.type: Easing.OutCubic }
+        NumberAnimation { target: root; property: "flare"; to: 1; duration: 90 * Theme.motionScale }
+        NumberAnimation { target: root; property: "flare"; to: 0; duration: 380 * Theme.motionScale; easing.type: Easing.OutCubic }
     }
     Timer {
-        interval: root.mood === "thinking" || root.mood === "working" ? 420 : 2800; running: root.alive && !root.asleep; repeat: true
+        interval: root.mood === "thinking" || root.mood === "working" ? 420 : 2800; running: root.lively && !root.asleep; repeat: true
         onTriggered: if (Math.random() < 0.7) flareAnim.restart()
     }
 
@@ -461,7 +463,7 @@ Item {
     // working: the hands tap on an invisible keyboard; thinking: a hand goes to the chin now and then
     property int tapSide: 0
     Timer {
-        interval: 130; running: root.alive && root.mood === "working" && !root.busyGesture; repeat: true
+        interval: 130; running: root.lively && root.mood === "working" && !root.busyGesture; repeat: true
         onTriggered: {
             root.tapSide = 1 - root.tapSide;
             if (root.tapSide === 0) { root.handL(-24, 40 + Math.random() * 4, 0, 1); root.handR(24, 32, 0, 1); } else { root.handR(24, 40 + Math.random() * 4, 0, 1); root.handL(-24, 32, 0, 1); }
@@ -469,11 +471,11 @@ Item {
         }
     }
     Timer {
-        interval: 2600; running: root.alive && root.mood === "thinking" && !root.busyGesture; repeat: true
+        interval: 2600; running: root.lively && root.mood === "thinking" && !root.busyGesture; repeat: true
         onTriggered: { root.handR(16 + Math.random() * 14, -14 - Math.random() * 10, -50 + Math.random() * 20, 1); root.gx = (Math.random() - 0.5); root.wake(); }
     }
     // the sleeper breathes out now and then
-    Timer { interval: 2300; running: root.alive && root.asleep; repeat: true; onTriggered: root.fx("z", 1, 18, -8) }
+    Timer { interval: 2300; running: root.lively && root.asleep; repeat: true; onTriggered: root.fx("z", 1, 18, -8) }
 
     // ------------------------------------------------------------------ pointing: the hand turns toward (px, py), the body leans, the eyes follow
     property bool pointing: false
@@ -752,19 +754,19 @@ Item {
     }
     // spin and flip: the whole body turns once (a number that runs 0 to 360)
     property real turn: 0
-    NumberAnimation { id: spinAnim; target: root; property: "turn"; from: 0; to: 360; duration: 400; easing.type: Easing.InOutCubic; onFinished: root.turn = 0 }
+    NumberAnimation { id: spinAnim; target: root; property: "turn"; from: 0; to: 360; duration: 400 * Theme.motionScale; easing.type: Easing.InOutCubic; onFinished: root.turn = 0 }
     property real flipAngle: 0
-    NumberAnimation { id: flipAnim; target: root; property: "flipAngle"; from: 0; to: -360; duration: 540; easing.type: Easing.InOutCubic; onFinished: root.flipAngle = 0 }
+    NumberAnimation { id: flipAnim; target: root; property: "flipAngle"; from: 0; to: -360; duration: 540 * Theme.motionScale; easing.type: Easing.InOutCubic; onFinished: root.flipAngle = 0 }
     property real wink: 0
     SequentialAnimation { id: winkAnim
-        NumberAnimation { target: root; property: "wink"; to: 1; duration: 110 }
-        PauseAnimation { duration: 450 }
-        NumberAnimation { target: root; property: "wink"; to: 0; duration: 160 }
+        NumberAnimation { target: root; property: "wink"; to: 1; duration: 110 * Theme.motionScale }
+        PauseAnimation { duration: 450 * Theme.motionScale }
+        NumberAnimation { target: root; property: "wink"; to: 0; duration: 160 * Theme.motionScale }
     }
     // little things when it is idle for long: a random gesture now and then (a fidget)
     Timer {
         id: fidget
-        interval: 14000; running: root.alive && root.mood === "idle" && !root.busyGesture; repeat: true
+        interval: 14000; running: root.lively && root.mood === "idle" && !root.busyGesture; repeat: true
         onTriggered: {
             interval = 11000 + Math.random() * 16000;
             const g = ["look", "stretch", "scratch", "whistle", "tilt", "yawn", "nod", "sideeye", "eyeroll", "sigh", "knuckles", "watch", "crossed", "think", "sip", "deadpan",
@@ -794,10 +796,10 @@ Item {
             readonly property real pvy: (modelData.pivot ? modelData.pivot[1] : 64) * k
             property real loopV: 0
             SequentialAnimation on loopV {
-                running: !!pi.lp && root.alive && !root.asleep
+                running: !!pi.lp && root.lively && !root.asleep
                 loops: Animation.Infinite
-                NumberAnimation { to: pi.lp ? pi.lp.to : 0; duration: pi.lp ? pi.lp.ms : 700; easing.type: Easing.InOutSine }
-                NumberAnimation { to: pi.lp ? pi.lp.from : 0; duration: pi.lp ? pi.lp.ms : 700; easing.type: Easing.InOutSine }
+                NumberAnimation { to: pi.lp ? pi.lp.to : 0; duration: (pi.lp ? pi.lp.ms : 700) * Theme.motionScale; easing.type: Easing.InOutSine }
+                NumberAnimation { to: pi.lp ? pi.lp.from : 0; duration: (pi.lp ? pi.lp.ms : 700) * Theme.motionScale; easing.type: Easing.InOutSine }
             }
             readonly property string lprop: lp ? lp.prop : ""
             // what the role asks of it (read from the body's own state, so every gesture moves it)
@@ -902,14 +904,14 @@ Item {
                     property real sway: 0
                     property real bob: 0
                     SequentialAnimation on sway {
-                        running: photoBox.visible && photoBox.moves && root.alive && !root.asleep; loops: Animation.Infinite
-                        NumberAnimation { to: 1.6; duration: 3200; easing.type: Easing.InOutSine }
-                        NumberAnimation { to: -1.6; duration: 3200; easing.type: Easing.InOutSine }
+                        running: photoBox.visible && photoBox.moves && root.lively && !root.asleep; loops: Animation.Infinite
+                        NumberAnimation { to: 1.6; duration: 3200 * Theme.motionScale; easing.type: Easing.InOutSine }
+                        NumberAnimation { to: -1.6; duration: 3200 * Theme.motionScale; easing.type: Easing.InOutSine }
                     }
                     SequentialAnimation on bob {
-                        running: photoBox.visible && photoBox.moves && root.alive && !root.asleep; loops: Animation.Infinite
-                        NumberAnimation { to: 1.6; duration: 2300; easing.type: Easing.InOutSine }
-                        NumberAnimation { to: -0.8; duration: 2500; easing.type: Easing.InOutSine }
+                        running: photoBox.visible && photoBox.moves && root.lively && !root.asleep; loops: Animation.Infinite
+                        NumberAnimation { to: 1.6; duration: 2300 * Theme.motionScale; easing.type: Easing.InOutSine }
+                        NumberAnimation { to: -0.8; duration: 2500 * Theme.motionScale; easing.type: Easing.InOutSine }
                     }
                     Item {
                         id: pic
@@ -1069,7 +1071,7 @@ Item {
                     width: 18; height: 10
                     readonly property real talk: root.speaking ? 0.5 + 0.5 * Math.abs(Math.sin(talkPhase)) * (0.55 + 0.45 * Math.abs(Math.sin(talkPhase * 0.43 + 1))) : 0
                     property real talkPhase: 0
-                    NumberAnimation on talkPhase { running: root.speaking; from: 0; to: 6.2832 * 3; duration: 900; loops: Animation.Infinite }
+                    NumberAnimation on talkPhase { running: root.speaking && Theme.motionScale > 0; from: 0; to: 6.2832 * 3; duration: 900 * Theme.motionScale; loops: Animation.Infinite }
                     ShapePath {
                         strokeColor: Qt.lighter(root.ember, 1.35); strokeWidth: 2.3; capStyle: ShapePath.RoundCap
                         fillColor: (root.mouthOpen + mouth.talk) > 0.25 ? Qt.rgba(root.ember.r, root.ember.g, root.ember.b, 0.25) : "transparent"
@@ -1157,5 +1159,5 @@ Item {
         if (mood === "working" || mood === "thinking") return 0.35 + 0.65 * ((tilePhase + i) % 4 === 0 ? 1 : 0.15);
         return 0.7;
     }
-    Timer { id: tilesTick; interval: root.mood === "working" ? 160 : 260; running: root.alive && (root.mood === "working" || root.mood === "thinking"); repeat: true; onTriggered: root.tilePhase = (root.tilePhase + 1) % 4 }
+    Timer { id: tilesTick; interval: root.mood === "working" ? 160 : 260; running: root.lively && (root.mood === "working" || root.mood === "thinking"); repeat: true; onTriggered: root.tilePhase = (root.tilePhase + 1) % 4 }
 }

@@ -87,7 +87,7 @@ Item {
             width: frac <= 0.001 ? 0 : Math.max(height, parent.width * frac)
             radius: track.radius
             color: root.muted ? Theme.line : root.fill
-            Behavior on width { NumberAnimation { duration: drag.pressed ? 0 : 140; easing.type: Easing.OutCubic } }
+            Behavior on width { NumberAnimation { duration: drag.pressed ? 0 : 140 * Theme.motionScale; easing.type: Easing.OutCubic } }
         }
         MouseArea {
             id: drag

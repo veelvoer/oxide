@@ -80,11 +80,11 @@ Pop {
                 height: Theme.expressive && list.currentItem ? list.currentItem.height : height
                 radius: Theme.expressive ? 28 : Theme.rBox
                 color: Theme.expressive ? Theme.secondaryContainer : Theme.alpha(Theme.accent, 0.2)
-                Behavior on y { enabled: Theme.expressive; NumberAnimation { duration: Theme.fastMs; easing.type: Easing.OutBack; easing.overshoot: 1.0 } }
+                Behavior on y { enabled: Theme.expressive; NumberAnimation { duration: Theme.fastMs; easing.type: Theme.spatialType; easing.overshoot: 1.0 } }
             }
-            highlightMoveDuration: 150
+            highlightMoveDuration: 150 * Theme.motionScale
             highlightMoveVelocity: -1
-            highlightResizeDuration: 150
+            highlightResizeDuration: 150 * Theme.motionScale
             onCurrentIndexChanged: positionViewAtIndex(currentIndex, ListView.Contain)
             delegate: Rectangle {
                 id: row

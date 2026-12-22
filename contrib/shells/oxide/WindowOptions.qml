@@ -181,8 +181,8 @@ Pop {
                     height: root.opacityOn ? 34 : 0
                     opacity: root.opacityOn ? 1 : 0
                     clip: true
-                    Behavior on height { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
-                    Behavior on opacity { NumberAnimation { duration: 180 } }
+                    Behavior on height { NumberAnimation { duration: 240 * Theme.motionScale; easing.type: Easing.OutCubic } }
+                    Behavior on opacity { NumberAnimation { duration: 180 * Theme.motionScale } }
                     PillSlider {
                         showValue: false
                         width: parent.width
@@ -207,8 +207,8 @@ Pop {
                     height: root.rule ? 30 : 0
                     opacity: root.rule ? 1 : 0
                     clip: true
-                    Behavior on height { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
-                    Behavior on opacity { NumberAnimation { duration: 180 } }
+                    Behavior on height { NumberAnimation { duration: 240 * Theme.motionScale; easing.type: Easing.OutCubic } }
+                    Behavior on opacity { NumberAnimation { duration: 180 * Theme.motionScale } }
                     Chip { label: "Forget these settings"; onClicked: root.setRule({ floating: null, workspace: null, opacity: null, blur: null }) }
                 }
                 Txt {

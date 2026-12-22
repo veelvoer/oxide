@@ -37,7 +37,7 @@ Row {
             visible: wanted || width > 0.5
             width: wanted ? slot.implicitWidth * k : 0
             height: slot.implicitHeight
-            Behavior on width { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+            Behavior on width { NumberAnimation { duration: 200 * Theme.motionScale; easing.type: Easing.OutCubic } }
 
             Loader {
                 id: slot

@@ -25,8 +25,8 @@ Rectangle {
         anchors.verticalCenter: parent.verticalCenter
         x: root.checked ? parent.width - (root.height + size) / 2 : (root.height - size) / 2
         color: root.checked ? Theme.ink : (root.m3 ? Theme.outline : Theme.muted)
-        Behavior on x { NumberAnimation { duration: Theme.spatial; easing.type: Easing.OutBack; easing.overshoot: root.m3 ? 1.5 : 1.4 } }
-        Behavior on size { NumberAnimation { duration: Theme.normal; easing.type: Easing.OutBack; easing.overshoot: 2.0 } }
+        Behavior on x { NumberAnimation { duration: Theme.spatial; easing.type: Theme.spatialType; easing.overshoot: root.m3 ? 1.5 : 1.4 } }
+        Behavior on size { NumberAnimation { duration: Theme.normal; easing.type: Theme.spatialType; easing.overshoot: 2.0 } }
         Behavior on color { ColorAnimation { duration: Theme.normal } }
         Icon {
             visible: root.m3
@@ -37,7 +37,7 @@ Rectangle {
             opacity: root.checked ? 1 : 0
             scale: root.checked ? 1 : 0.4
             Behavior on opacity { NumberAnimation { duration: Theme.fast } }
-            Behavior on scale { NumberAnimation { duration: Theme.normal; easing.type: Easing.OutBack; easing.overshoot: 2.2 } }
+            Behavior on scale { NumberAnimation { duration: Theme.normal; easing.type: Theme.spatialType; easing.overshoot: 2.2 } }
         }
     }
     MouseArea {

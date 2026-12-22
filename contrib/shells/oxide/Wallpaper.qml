@@ -51,7 +51,7 @@ Scope {
                 property bool on: root.mode === "color"
                 opacity: on ? 1 : 0
                 visible: opacity > 0.001
-                Behavior on opacity { NumberAnimation { duration: 450; easing.type: Easing.InOutQuad } }
+                Behavior on opacity { NumberAnimation { duration: 450 * Theme.motionScale; easing.type: Easing.InOutQuad } }
                 color: root.opts.color || Theme.bg
             }
 
@@ -99,7 +99,7 @@ Scope {
                         opacity: isFront && want !== "" ? 1 : 0
                         visible: opacity > 0.001
                         z: isFront ? 1 : 0
-                        Behavior on opacity { NumberAnimation { duration: 450; easing.type: Easing.InOutQuad } }
+                        Behavior on opacity { NumberAnimation { duration: 450 * Theme.motionScale; easing.type: Easing.InOutQuad } }
                         // the picture that faded out lets go of its memory
                         onOpacityChanged: if (opacity === 0 && !isFront) { want = ""; }
                     }
@@ -117,7 +117,7 @@ Scope {
                 property bool on: root.mode === "theme" || (root.mode === "image" && !root.opts.path)
                 opacity: on ? 1 : 0
                 visible: opacity > 0.001
-                Behavior on opacity { NumberAnimation { duration: 450; easing.type: Easing.InOutQuad } }
+                Behavior on opacity { NumberAnimation { duration: 450 * Theme.motionScale; easing.type: Easing.InOutQuad } }
                 Rectangle {
                     anchors.fill: parent
                     gradient: Gradient {

@@ -30,7 +30,7 @@ Scope {
 
             property real shownT: 0
             Component.onCompleted: shownT = 1
-            Behavior on shownT { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
+            Behavior on shownT { NumberAnimation { duration: 240 * Theme.motionScale; easing.type: Easing.OutCubic } }
 
             FileView { id: out; path: Theme.configDir + "/lockscreen.json" }
 
@@ -64,7 +64,7 @@ Scope {
                     x: (sl.value - sl.from) / (sl.to - sl.from) * (track.width - width)
                     color: Theme.accent
                     scale: area.pressed ? 1.2 : 1
-                    Behavior on scale { NumberAnimation { duration: 100 } }
+                    Behavior on scale { NumberAnimation { duration: 100 * Theme.motionScale } }
                 }
                 MouseArea {
                     id: area
@@ -223,7 +223,7 @@ Scope {
                     id: panel
                     readonly property string sel: items.selected
                     anchors { top: parent.top; bottom: parent.bottom; right: parent.right; topMargin: 84; bottomMargin: bar.height + 48; rightMargin: 20 + (sel === "" ? -340 : 0) }
-                    Behavior on anchors.rightMargin { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+                    Behavior on anchors.rightMargin { NumberAnimation { duration: 220 * Theme.motionScale; easing.type: Easing.OutCubic } }
                     width: 300
                     radius: 18
                     color: Theme.alpha(Theme.surface, 0.94)
