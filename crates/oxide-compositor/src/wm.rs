@@ -468,6 +468,27 @@ impl Oxide {
             self.space.raise_element(w, false);
         }
         self.raise_above();
+        self.rescale_moved();
+    }
+
+    /// With monitors of different scales: when a window (or its workspace) moved to a monitor with another scale, tell its
+    /// surfaces the new scale (clients only learn it on creation otherwise and draw blurry or too big).
+    fn rescale_moved(&mut self) {
+        use std::hash::{Hash, Hasher};
+        let first = self.monitors.first().map(|m| m.output.current_scale().fractional_scale());
+        if !self.monitors.iter().any(|m| Some(m.output.current_scale().fractional_scale()) != first) {
+            return;
+        }
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        for w in &self.wins {
+            let sc = self.shown_on(w.ws).and_then(|mi| self.monitors.get(mi)).map(|m| m.output.current_scale().fractional_scale());
+            sc.map(f64::to_bits).hash(&mut h);
+        }
+        let sig = h.finish();
+        if sig != self.scale_sig {
+            self.scale_sig = sig;
+            self.notify_scales();
+        }
     }
 
     /// Always-on-top windows go in front again (after the stacking changed).

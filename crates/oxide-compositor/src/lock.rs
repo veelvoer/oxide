@@ -64,8 +64,8 @@ impl SessionLockHandler for Oxide {
             surface.with_pending_state(|s| s.size = Some((geo.size.w as u32, geo.size.h as u32).into()));
             surface.send_configure();
         }
-        let wl = surface.wl_surface().clone();
-        let _ = wl;
+        // its own output's scale (not the focused monitor's)
+        crate::handlers::send_scale(surface.wl_surface(), output.current_scale().fractional_scale());
         info!("lock: new lock surface");
         self.lock.surfaces.push((output, surface));
         self.focus_lock();
