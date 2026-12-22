@@ -403,7 +403,8 @@ pub struct Oxide {
 pub struct ClientState {
     pub compositor_state: CompositorClientState,
     /// connected through a security context (a Flatpak, a sandbox): it does not see the privileged protocols (input methods,
-    /// virtual keyboards, the security context itself)
+    /// virtual keyboards, the security context itself, session lock, layer shell, wlr screencopy, wlr data control,
+    /// the foreign toplevel list)
     pub sandboxed: bool,
 }
 
@@ -534,7 +535,7 @@ impl Oxide {
             single_pixel_state: smithay::wayland::single_pixel_buffer::SinglePixelBufferState::new::<Self>(&dh),
             content_type_state: smithay::wayland::content_type::ContentTypeState::new::<Self>(&dh),
             inhibit_off: false,
-            foreign_toplevel_state: smithay::wayland::foreign_toplevel_list::ForeignToplevelListState::new::<Self>(&dh),
+            foreign_toplevel_state: smithay::wayland::foreign_toplevel_list::ForeignToplevelListState::new_with_filter::<Self>(&dh, trusted),
             corner_since: None,
             corner_fired: false,
             places: None,
@@ -584,7 +585,7 @@ impl Oxide {
             compositor_state: CompositorState::new::<Self>(&dh),
             xdg_shell_state: XdgShellState::new::<Self>(&dh),
             xdg_decoration_state: XdgDecorationState::new::<Self>(&dh),
-            layer_shell_state: WlrLayerShellState::new::<Self>(&dh),
+            layer_shell_state: WlrLayerShellState::new_with_filter::<Self, _>(&dh, trusted),
             shm_state: ShmState::new::<Self>(&dh, vec![]),
             output_manager_state: OutputManagerState::new_with_xdg_output::<Self>(&dh),
             seat_state,
@@ -592,7 +593,7 @@ impl Oxide {
             data_control_state: smithay::wayland::selection::wlr_data_control::DataControlState::new::<Self, _>(
                 &dh,
                 Some(&primary_selection_state),
-                |_| true,
+                trusted,
             ),
             primary_selection_state,
             dmabuf_state: DmabufState::new(),
