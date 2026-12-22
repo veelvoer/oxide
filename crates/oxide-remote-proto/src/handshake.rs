@@ -215,8 +215,9 @@ pub trait PcHost {
 }
 
 pub enum Opened {
-    /// A paired phone opened a session.
-    Session { phone_id: String, from_phone: Cipher, to_phone: Cipher },
+    /// A paired phone opened a session and proved its key. `first`: the first message already read and decrypted (an
+    /// older phone app proves its key with its first encrypted frame instead of `HelloProof`).
+    Session { phone_id: String, from_phone: Cipher, to_phone: Cipher, first: Option<Vec<u8>> },
     /// Pairing ran (or the connection was refused): nothing more on this connection.
     Done,
 }
@@ -370,9 +371,69 @@ fn open_session(c: &mut TcpStream, host: &impl PcHost, phone_id: &str, nonce: &s
     let Some(phone_nonce) = unhex(nonce).filter(|n| (16..=64).contains(&n.len())) else { return refuse(c, "bad nonce") };
     let pc_nonce = random::<16>();
     let (pc_id, pc_name) = host.pc();
-    write_hello(c, &Hello::HelloOk { nonce: hex(&pc_nonce), pc_name, pc_id })?;
-    let (from_phone, to_phone) = crate::session(&ltk, &phone_nonce, &pc_nonce);
-    Ok(Opened::Session { phone_id: phone_id.to_string(), from_phone, to_phone })
+    let kc = crate::session_confirm(&ltk, &phone_nonce, &pc_nonce);
+    write_hello(c, &Hello::HelloOk { nonce: hex(&pc_nonce), pc_name, pc_id, mac: crate::proof(&kc, "pc") })?;
+    let (mut from_phone, to_phone) = crate::session(&ltk, &phone_nonce, &pc_nonce);
+    // the phone's proof (small: an older app's first encrypted message is small too)
+    let b = crate::read_frame_max(c, 64 * 1024)?;
+    let first = match serde_json::from_slice::<Hello>(&b) {
+        Ok(Hello::HelloProof { mac }) if crate::check_proof(&kc, "phone", &mac) => None,
+        Ok(_) => return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "the phone could not prove its key")),
+        Err(_) => match from_phone.open(&b) {
+            Some(body) => Some(body),
+            None => return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "the phone could not prove its key")),
+        },
+    };
+    Ok(Opened::Session { phone_id: phone_id.to_string(), from_phone, to_phone, first })
+}
+
+/// Why the phone could not open a session.
+#[derive(Debug, PartialEq)]
+pub enum SessionError {
+    /// the PC said no (not paired any more, ...): do not try again by itself
+    Refused(String),
+    /// the answer did not prove the long-term key: someone else is at this address (or the PC's Oxide is too old)
+    Impostor,
+    /// the network: worth trying again
+    Io(String),
+}
+
+impl SessionError {
+    pub fn message(&self) -> String {
+        match self {
+            SessionError::Refused(r) => r.clone(),
+            SessionError::Impostor => "Another device answered at this PC's address. (If the PC runs an old Oxide, update it.)".into(),
+            SessionError::Io(e) => format!("Connection lost: {e}"),
+        }
+    }
+}
+
+/// An open session on the phone's side: (phone -> PC cipher, PC -> phone cipher), the PC's name and id.
+pub struct ClientSession {
+    pub seal: Cipher,
+    pub open: Cipher,
+    pub pc_name: String,
+    pub pc_id: String,
+}
+
+/// Open a session with a paired PC over `c`: the PC must prove the long-term key before anything else; then the phone
+/// sends its own proof.
+pub fn session_client(c: &mut (impl Read + Write), phone_id: &str, ltk: &[u8; 32]) -> Result<ClientSession, SessionError> {
+    let io = |e: std::io::Error| SessionError::Io(e.to_string());
+    let nonce = random::<16>();
+    write_hello(c, &Hello::Hello { phone_id: phone_id.into(), nonce: hex(&nonce) }).map_err(io)?;
+    let (pc_nonce, pc_name, pc_id, mac) = match read_hello(c).map_err(io)? {
+        Hello::HelloOk { nonce, pc_name, pc_id, mac } => (unhex(&nonce).ok_or(SessionError::Impostor)?, pc_name, pc_id, mac),
+        Hello::Refused { reason } => return Err(SessionError::Refused(reason)),
+        _ => return Err(SessionError::Impostor),
+    };
+    let kc = crate::session_confirm(ltk, &nonce, &pc_nonce);
+    if !crate::check_proof(&kc, "pc", &mac) {
+        return Err(SessionError::Impostor);
+    }
+    write_hello(c, &Hello::HelloProof { mac: crate::proof(&kc, "phone") }).map_err(io)?;
+    let (seal, open) = crate::session(ltk, &nonce, &pc_nonce);
+    Ok(ClientSession { seal, open, pc_name, pc_id })
 }
 
 // ---------------------------------------------------------------- the phone's side
@@ -526,6 +587,25 @@ mod tests {
         let mut c = TcpStream::connect(("127.0.0.1", port)).unwrap();
         write_hello(&mut c, &Hello::PairHello { phone_id: "old".into(), phone_name: "Old".into(), epk: hex(&[9u8; 32]) }).unwrap();
         assert_eq!(read_hello(&mut c).unwrap(), Hello::Refused { reason: REFUSE_LEGACY.into() });
+    }
+
+    #[test]
+    fn sessions_prove_the_key_both_ways() {
+        let (port, pairing, host) = pc(4, false);
+        let code = pairing.lock().unwrap().start();
+        let p = phone(port, &PairSecret::Code(code.code)).unwrap();
+        // the right key: a session, and the first message gets through
+        let mut c = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        let mut s = session_client(&mut c, "phone1", &p.ltk).expect("session");
+        assert_eq!(s.pc_name, "Desk");
+        crate::write_frame(&mut c, &s.seal.seal(b"hi")).unwrap();
+        // a phone with a wrong key: the PC's proof does not check out
+        let mut c = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        assert_eq!(session_client(&mut c, "phone1", &[7u8; 32]).err(), Some(SessionError::Impostor));
+        // an unknown phone is refused
+        let mut c = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        assert!(matches!(session_client(&mut c, "nobody", &p.ltk).err(), Some(SessionError::Refused(_))));
+        let _ = host;
     }
 
     #[test]
