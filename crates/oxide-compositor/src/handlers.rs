@@ -490,9 +490,40 @@ impl FractionalScaleHandler for Oxide {
     }
 }
 
+/// Mark on an xdg-activation token whose serial was checked against a real input event (see `token_created`).
+struct ByUser;
+
 impl XdgActivationHandler for Oxide {
     fn activation_state(&mut self) -> &mut XdgActivationState {
         &mut self.xdg_activation_state
+    }
+
+    fn token_created(&mut self, _token: XdgActivationToken, data: XdgActivationTokenData) -> bool {
+        // A token counts as "asked for by you" only when its serial is a real, recent input event of this seat and the
+        // client that requested it has the keyboard (or the pointer, for a click on a bar or notification). The serial
+        // alone is made up by the client. Every token stays valid; one without this mark can only make a window urgent.
+        let Some((serial, seat)) = data.serial.as_ref() else { return true };
+        if !self.seat.owns(seat) {
+            return true;
+        }
+        // not from the future (a client can send any number)
+        let now = smithay::utils::SERIAL_COUNTER.next_serial();
+        if !now.is_no_older_than(serial) {
+            return true;
+        }
+        let owner = |focus: Option<WlSurface>| -> bool {
+            focus.and_then(|s| s.client()).map(|c| c.id()) == data.client_id && data.client_id.is_some()
+        };
+        let kb_ok = self.seat.get_keyboard().is_some_and(|kb| {
+            kb.last_enter().is_some_and(|e| serial.is_no_older_than(&e)) && owner(kb.current_focus())
+        });
+        let ptr_ok = self.seat.get_pointer().is_some_and(|p| {
+            p.last_enter().is_some_and(|e| serial.is_no_older_than(&e)) && owner(p.current_focus())
+        });
+        if kb_ok || ptr_ok {
+            data.user_data.insert_if_missing(|| ByUser);
+        }
+        true
     }
 
     fn request_activation(&mut self, _token: XdgActivationToken, data: XdgActivationTokenData, surface: WlSurface) {
@@ -503,7 +534,7 @@ impl XdgActivationHandler for Oxide {
         let Some(w) = self.window_for_surface(&surface) else { return };
         let Some(i) = self.win_idx(&w) else { return };
         let fresh = data.timestamp.elapsed().as_secs() < 10;
-        let by_user = data.serial.is_some();
+        let by_user = data.user_data.get::<ByUser>().is_some();
         let just_opened = self.wins[i].opened.elapsed().as_secs() < 4;
         if fresh && (by_user || just_opened) {
             // an app on another workspace that you asked for: go there
