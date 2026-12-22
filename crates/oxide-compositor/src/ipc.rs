@@ -181,9 +181,19 @@ impl Oxide {
                 Response::Ok
             }
             Request::ForceUnlock => {
-                use smithay::wayland::session_lock::SessionLockHandler;
-                self.unlock();
-                Response::Ok
+                // only a lock whose locker is gone (crashed, killed) is dropped; a living locker keeps the session
+                // locked, otherwise anything that can reach the socket could unlock the screen
+                if !self.locked() {
+                    Response::Ok
+                } else if self.lock_orphaned() {
+                    use smithay::wayland::session_lock::SessionLockHandler;
+                    self.unlock();
+                    Response::Ok
+                } else {
+                    Response::Error {
+                        message: "the screen locker is still running; unlock it with your password (force-unlock only drops a lock whose locker is gone)".into(),
+                    }
+                }
             }
             Request::CancelCapture => {
                 self.capture = None;

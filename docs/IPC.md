@@ -23,7 +23,7 @@ newline-delimited JSON: send one request, read one response (`subscribe` keeps t
 | `oxide-ctl restart-shell` | restart the shell |
 | `oxide-ctl import-hyprland [file] [--write]` | convert a Hyprland config |
 | `oxide-ctl input move X Y \| click X Y [button] \| dclick X Y \| scroll DX DY \| key NAME [mods…] \| type TEXT` | synthesize input (used by automation and the assistant) |
-| `oxide-ctl unlock` | emergency: drop a screen lock whose locker is gone (also from another TTY) |
+| `oxide-ctl unlock` | emergency: drop a screen lock whose locker is gone (crashed or killed; also from another TTY). While the locker still runs it is refused with an error: kill the locker (or the shell) first |
 | `oxide-ctl default-config` | print the complete default config |
 | `oxide-ctl doctor` | check the system for missing tools |
 | `oxide-ctl quit` | quit Oxide |
@@ -45,7 +45,7 @@ newline-delimited JSON: send one request, read one response (`subscribe` keeps t
 | `set_rule` | `app_id`, `rule` (`floating`, `workspace`, `opacity`, `blur`), `clear` (field names) | ok; saved and applied |
 | `capture_key`, `take_capture`, `cancel_capture` | | the shortcut recorder of the settings app |
 | `record` | `dir`, `frames` | test aid: saves rendered frames (see CONTRIBUTING) |
-| `force_unlock` | | emergency unlock |
+| `force_unlock` | | ok when nothing is locked or the lock's client is gone (then the lock is dropped); an error while the locker is alive |
 
 Errors come back as `{"status":"error","message":"…"}`.
 

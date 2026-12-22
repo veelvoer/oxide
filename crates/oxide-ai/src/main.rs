@@ -57,11 +57,16 @@ pub struct Agent {
     pub no_web: bool,
     pub no_effort: bool,
     pub no_thinking: bool,
+    /// this request brought in text from outside (web, clipboard, screen): nothing is learned from it
+    pub tainted: bool,
+    /// dollars spent by background learning, added to the total at the next request
+    pub bg_usd: Arc<std::sync::Mutex<f64>>,
+    learning: Option<std::thread::JoinHandle<()>>,
 }
 
 impl Agent {
     fn new(rx: Receiver<Incoming>, cancel: Arc<AtomicBool>) -> Self {
-        Self { cfg: AiConfig::load(), rx, cancel, messages: vec![], next_id: 1, turn_usd: 0.0, total_usd: 0.0, trace: vec![], no_cache: false, no_web: false, no_effort: false, no_thinking: false }
+        Self { cfg: AiConfig::load(), rx, cancel, messages: vec![], next_id: 1, turn_usd: 0.0, total_usd: 0.0, trace: vec![], no_cache: false, no_web: false, no_effort: false, no_thinking: false, tainted: false, bg_usd: Arc::new(std::sync::Mutex::new(0.0)), learning: None }
     }
 
     pub fn id(&mut self) -> u64 {
@@ -95,21 +100,26 @@ impl Agent {
         }));
     }
 
-    /// Block until the UI answers confirmation `id` (a cancel counts as a refusal).
-    pub fn wait_confirm(&mut self, id: u64) -> bool {
+    /// Block until the UI answers confirmation `id` (a cancel counts as a refusal). None: no answer within
+    /// 2 minutes, which counts as declined.
+    pub fn wait_confirm(&mut self, id: u64) -> Option<bool> {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
         loop {
             if self.cancel.load(Ordering::SeqCst) {
-                return false;
+                return Some(false);
+            }
+            if std::time::Instant::now() > deadline {
+                return None;
             }
             match self.rx.recv_timeout(std::time::Duration::from_millis(200)) {
-                Ok(Incoming::Confirm { id: got, allow }) if got == id => return allow,
+                Ok(Incoming::Confirm { id: got, allow }) if got == id => return Some(allow),
                 Ok(Incoming::Reset) => {
                     self.messages.clear();
-                    return false;
+                    return Some(false);
                 }
                 Ok(_) => {}
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
-                Err(_) => return false,
+                Err(_) => return Some(false),
             }
         }
     }
@@ -125,6 +135,11 @@ impl Agent {
         emit(json!({"type": "turn_start"}));
         self.turn_usd = 0.0;
         self.trace.clear();
+        self.tainted = false;
+        if let Ok(mut s) = self.bg_usd.lock() {
+            self.total_usd += *s;
+            *s = 0.0;
+        }
         api::repair(&mut self.messages);
         self.trim_history();
         let reply_start = self.messages.len() + 1;
@@ -150,14 +165,23 @@ impl Agent {
         self.messages.push(json!({"role": "user", "content": [{"type": "text", "text": sent}]}));
         if let Err(e) = api::run(self) {
             emit(json!({"type": "error", "message": e}));
-            // a half-finished request must not leave dangling tool calls in the history
-            self.messages.truncate(reply_start - 1);
+            // the request and the steps that finished stay (the next request can build on them); only dangling
+            // tool calls are closed
+            api::repair(&mut self.messages);
         }
         emit(json!({"type": "done"}));
-        let reply = api::last_reply_text(&self.messages);
+        let reply = api::last_reply_text(self.messages.get(reply_start - 1..).unwrap_or(&[]));
         memory::chat_push("user", &text);
         memory::chat_push("assistant", &reply);
-        api::learn(self, &text, &reply);
+        // the previous learning call must be done before the next starts (it runs in the background)
+        if let Some(h) = self.learning.take() {
+            if !h.is_finished() {
+                api::log("learning still running; this request is not learned from");
+                self.learning = Some(h);
+                return;
+            }
+        }
+        self.learning = api::learn(self, &text, &reply);
     }
 }
 
@@ -243,5 +267,9 @@ fn main() {
             }
             _ => {}
         }
+    }
+    // let a learning call that is still running finish its writes
+    if let Some(h) = agent.learning.take() {
+        let _ = h.join();
     }
 }

@@ -187,6 +187,8 @@ where
                 // Ensure session is locked.
                 if !data.lock_status.load(Ordering::Relaxed) {
                     lock.post_error(Error::InvalidUnlock, "Session is not locked.");
+                    // Oxide patch: an unconfirmed lock must never unlock the session
+                    return;
                 }
 
                 state.lock_state().locked_outputs.clear();
@@ -196,6 +198,8 @@ where
                 // Ensure session is not locked.
                 if data.lock_status.load(Ordering::Relaxed) {
                     lock.post_error(Error::InvalidDestroy, "Cannot destroy session lock while locked.");
+                    // Oxide patch: stop here as well (nothing follows today, but keep both error paths final)
+                    return;
                 }
             }
             _ => unreachable!(),
