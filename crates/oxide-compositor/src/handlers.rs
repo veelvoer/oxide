@@ -349,6 +349,8 @@ impl WlrLayerShellHandler for Oxide {
             .and_then(Output::from_resource)
             .or_else(|| self.monitors.get(self.focused_mon).map(|m| m.output.clone()));
         let Some(output) = output else { return };
+        // its own output's scale (a fractional-scale object made before this got the focused monitor's)
+        send_scale(surface.wl_surface(), output.current_scale().fractional_scale());
         let mut map = layer_map_for_output(&output);
         if let Err(e) = map.map_layer(&LayerSurface::new(surface, namespace)) {
             warn!("cannot map layer surface: {e}");
@@ -482,9 +484,27 @@ pub fn send_scale(surface: &WlSurface, scale: f64) {
 
 impl FractionalScaleHandler for Oxide {
     fn new_fractional_scale(&mut self, surface: WlSurface) {
+        // the scale of the monitor the surface is on: a layer surface or lock surface has its own output, a window
+        // the monitor showing its workspace; anything else (not placed yet) the focused monitor
+        let mut root = surface.clone();
+        while let Some(parent) = get_parent(&root) {
+            root = parent;
+        }
+        let own = self
+            .monitors
+            .iter()
+            .position(|m| {
+                layer_map_for_output(&m.output).layer_for_surface(&root, WindowSurfaceType::TOPLEVEL).is_some()
+                    || self.lock_surface_for(&m.output).is_some_and(|l| l.wl_surface() == &root)
+            })
+            .or_else(|| {
+                let w = self.window_for_surface(&root)?;
+                let i = self.win_idx(&w)?;
+                self.shown_on(self.wins[i].ws)
+            });
         let scale = self
             .monitors
-            .get(self.focused_mon)
+            .get(own.unwrap_or(self.focused_mon))
             .map_or(1.0, |m| m.output.current_scale().fractional_scale());
         send_scale(&surface, scale);
     }

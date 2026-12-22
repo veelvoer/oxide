@@ -357,6 +357,8 @@ pub struct Oxide {
     pub shaders: Option<Shaders>,
     pub shaders_tried: bool,
     pub ws_anim: Option<WsAnim>,
+    /// which scale each shown window had at the last arrange (a hash), to resend scales after a move between monitors
+    pub scale_sig: u64,
     pub closing: Vec<Closing>,
     pub anim_timer: bool,
 
@@ -559,6 +561,7 @@ impl Oxide {
             shaders: None,
             shaders_tried: false,
             ws_anim: None,
+            scale_sig: 0,
             closing: vec![],
             anim_timer: false,
             config: Config::default(),
