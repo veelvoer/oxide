@@ -12,4 +12,5 @@ for f in "$P"/bin/*; do
 done
 [ -f "$P/version" ] && cp "$P/version" "$HOME/.local/share/oxide/version"
 [ -d "$P/shell" ] && { rm -rf "$HOME/.local/share/oxide/shells/oxide"; cp -r "$P/shell" "$HOME/.local/share/oxide/shells/oxide"; }
+[ -d "$P/qml-Oxide" ] && { rm -rf "$HOME/.local/share/oxide/qml/Oxide"; mkdir -p "$HOME/.local/share/oxide/qml"; cp -r "$P/qml-Oxide" "$HOME/.local/share/oxide/qml/Oxide"; }
 echo "Went back to the earlier version. Log out and in again to run it."

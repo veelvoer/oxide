@@ -568,11 +568,63 @@ pub struct UpdateCfg {
     pub tagged_only: bool,
     /// Also require the release tag to carry a valid signature (`git verify-tag`; the signer's key must be in your keyring).
     pub verify_signatures: bool,
+    /// The fingerprint of the key release tags must be signed with. When set, a tag is only installed if `git verify-tag`
+    /// reports a valid signature by exactly this key (its primary key or a subkey).
+    pub signing_key: String,
 }
 
 impl Default for UpdateCfg {
     fn default() -> Self {
-        Self { auto: false, repo: "https://github.com/veelvoer/oxide".into(), branch: "main".into(), tagged_only: true, verify_signatures: false }
+        Self { auto: false, repo: "https://github.com/veelvoer/oxide".into(), branch: "main".into(), tagged_only: true, verify_signatures: false, signing_key: String::new() }
+    }
+}
+
+impl UpdateCfg {
+    /// The repository may only be an https:// or ssh:// address or `user@host:path` (never a local path, `ext::` or
+    /// another git transport, never something git could read as an option).
+    pub fn repo_ok(repo: &str) -> bool {
+        let r = repo;
+        if r.is_empty() || r.len() > 512 || r.starts_with('-') || r.contains("::") || r.chars().any(|c| c.is_control() || c.is_whitespace()) {
+            return false;
+        }
+        let host_ok = |h: &str| !h.is_empty() && !h.starts_with('-') && h.bytes().all(|b| b.is_ascii_alphanumeric() || b".-:[]@_".contains(&b));
+        if let Some(rest) = r.strip_prefix("https://").or_else(|| r.strip_prefix("ssh://")) {
+            let host = rest.split('/').next().unwrap_or("");
+            return host_ok(host) && rest.len() > host.len() + 1;
+        }
+        // scp-like: git@github.com:owner/repo.git
+        match r.split_once(':') {
+            Some((uh, path)) if !r.contains("://") => {
+                let (user, host) = uh.split_once('@').unwrap_or(("", uh));
+                !user.starts_with('-') && user.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b)) && uh.contains('@') && host_ok(host) && !host.contains(['@', ':']) && !path.is_empty() && !path.starts_with('-')
+            }
+            _ => false,
+        }
+    }
+
+    /// A branch name git accepts (`git check-ref-format` rules), from `A-Z a-z 0-9 . _ / -` only.
+    pub fn branch_ok(b: &str) -> bool {
+        !b.is_empty()
+            && b.len() <= 200
+            && !b.starts_with('-')
+            && b.bytes().all(|c| c.is_ascii_alphanumeric() || b"._/-".contains(&c))
+            && !b.contains("..")
+            && !b.contains("//")
+            && !b.starts_with('/')
+            && !b.ends_with('/')
+            && !b.ends_with('.')
+            && !b.ends_with(".lock")
+            && b.split('/').all(|c| !c.starts_with('.') && !c.ends_with(".lock"))
+    }
+
+    /// The signing key as an upper-case fingerprint (spaces dropped), `None` when unset; `Some("")` when it is not a
+    /// full fingerprint (40 or 64 hex digits; such a key never matches).
+    pub fn signing_fpr(&self) -> Option<String> {
+        let k: String = self.signing_key.chars().filter(|c| !c.is_whitespace()).collect::<String>().trim_start_matches("0x").to_ascii_uppercase();
+        if k.is_empty() {
+            return None;
+        }
+        Some(if (k.len() == 40 || k.len() == 64) && k.bytes().all(|b| b.is_ascii_hexdigit()) { k } else { String::new() })
     }
 }
 
@@ -1143,6 +1195,30 @@ mod tests {
         theirs.general.gaps_in = 3;
         assert_eq!(Config::merge3(&base, &ours, &theirs).general.gaps_in, 17);
     }
+    #[test]
+    fn update_sources_are_checked() {
+        for ok in ["https://github.com/veelvoer/oxide", "ssh://git@github.com/o/r.git", "git@github.com:o/r.git", "https://git.example.org:8443/a/b"] {
+            assert!(UpdateCfg::repo_ok(ok), "{ok}");
+        }
+        for bad in ["--upload-pack=evil", "ext::sh -c evil", "file:///tmp/x", "/tmp/repo", "http://example.com/r", "fd::3", "https://", "git@-oProxy:x", "git@host:-x", "https://a b/c", "https://h/x\n", "host:path"] {
+            assert!(!UpdateCfg::repo_ok(bad), "{bad}");
+        }
+        for ok in ["main", "release/1.2", "v0.40-fixes"] {
+            assert!(UpdateCfg::branch_ok(ok), "{ok}");
+        }
+        for bad in ["-main", "--upload-pack=x", "a..b", "a b", "a/", "/a", "x.lock", ".hidden", "a//b", "a/.b", "a~1", "a^", "a:b", ""] {
+            assert!(!UpdateCfg::branch_ok(bad), "{bad}");
+        }
+        let mut u = UpdateCfg::default();
+        assert_eq!(u.signing_fpr(), None);
+        u.signing_key = "abcd 1234 ABCD 1234 abcd  1234 ABCD 1234 abcd 1234".into();
+        assert_eq!(u.signing_fpr().unwrap(), "ABCD1234ABCD1234ABCD1234ABCD1234ABCD1234");
+        u.signing_key = "ABCD1234ABCD1234".into();
+        assert_eq!(u.signing_fpr().unwrap(), "", "a short key id is not enough");
+        u.signing_key = "not a key".into();
+        assert_eq!(u.signing_fpr().unwrap(), "");
+    }
+
     #[test]
     fn roundtrip() {
         let c = Config::default();

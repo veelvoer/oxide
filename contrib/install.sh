@@ -9,10 +9,11 @@ cargo build --release
 cargo build --profile fast --manifest-path phone/Cargo.toml --bin oxide-remote-desktop --target-dir "${CARGO_TARGET_DIR:-target}/remote-desktop"
 T="${CARGO_TARGET_DIR:-target}/release"
 mkdir -p "$HOME/.local/share/oxide/wallpapers" "$HOME/.local/bin" "$HOME/.local/share/oxide/shells" "$HOME/.config/oxide/shells"
-# which commit this is, for `oxide-ctl update` ("-dirty": local changes, never replaced by an update)
+# which commit this is, for `oxide-ctl update` ("-dirty": local changes, never replaced by an update); written only
+# after the previous install is backed up below, so the backup keeps the old stamp
+V=""
 if V=$(git rev-parse HEAD 2>/dev/null); then
   git diff --quiet HEAD -- 2>/dev/null || V="$V-dirty"
-  echo "$V" > "$HOME/.local/share/oxide/version"
 fi
 # keep what is installed now, so `oxide-rollback` can put it back
 PREV="$HOME/.local/share/oxide/previous"
@@ -23,7 +24,9 @@ if [ -x "$HOME/.local/bin/oxide" ]; then
   done
   [ -f "$HOME/.local/share/oxide/version" ] && cp "$HOME/.local/share/oxide/version" "$PREV/version"
   [ -d "$HOME/.local/share/oxide/shells/oxide" ] && cp -r "$HOME/.local/share/oxide/shells/oxide" "$PREV/shell"
+  [ -d "$HOME/.local/share/oxide/qml/Oxide" ] && cp -r "$HOME/.local/share/oxide/qml/Oxide" "$PREV/qml-Oxide"
 fi
+[ -n "$V" ] && echo "$V" > "$HOME/.local/share/oxide/version"
 install -m755 "$T/oxide" "$T/oxide-ctl" "$T/oxide-settings" "$T/oxide-ai" "$T/oxide-remoted" contrib/oxide-session contrib/oxide-rollback "$HOME/.local/bin/"
 install -m755 "${CARGO_TARGET_DIR:-target}/remote-desktop/fast/oxide-remote-desktop" "$HOME/.local/bin/"
 rm -rf "$HOME/.local/share/oxide/shells/oxide"
