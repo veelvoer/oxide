@@ -5,6 +5,7 @@
 //!   oxide-remoted status       paired phones, as JSON
 //!   oxide-remoted forget ID    unpair a phone
 //!   oxide-remoted rename NAME  the name phones see
+//!   oxide-remoted legacy on|off  accept v1 pairing from old phone apps (off: it can be cracked by an attacker in the middle)
 mod actions;
 mod assistant;
 mod capture;
@@ -18,7 +19,6 @@ use std::{
     os::unix::net::{UnixListener, UnixStream},
     path::PathBuf,
     sync::{Arc, Mutex},
-    time::{Duration, Instant},
 };
 
 fn control_path() -> PathBuf {
@@ -44,18 +44,18 @@ fn control(shared: server::Shared) {
             let mut parts = line.trim().splitn(2, ' ');
             let answer = match (parts.next().unwrap_or(""), parts.next()) {
                 ("pair", _) => {
-                    let code = format!("{:06}", u32::from_be_bytes(oxide_remote_proto::random::<4>()) % 1_000_000);
-                    let mut p = shared.pairing.lock().unwrap();
-                    p.code = Some((code.clone(), Instant::now() + Duration::from_secs(120)));
-                    p.failures = 0;
-                    serde_json::json!({ "code": code, "valid": 120 }).to_string()
+                    let code = shared.pairing.lock().unwrap().start();
+                    let link = qr_addr().map(|a| oxide_remote_proto::handshake::pair_link(&a, &shared.store.lock().unwrap().pc_id, &code.secret));
+                    serde_json::json!({ "code": code.code, "qr": link, "valid": oxide_remote_proto::handshake::PAIR_VALID.as_secs() }).to_string()
                 }
                 ("status", _) => {
-                    let s = shared.store.lock().unwrap();
-                    let waiting = shared.pairing.lock().unwrap().code.as_ref().filter(|(_, u)| Instant::now() < *u).map(|(c, _)| c.clone());
+                    let s = shared.store.lock().unwrap().clone();
+                    let pairing = shared.pairing.lock().unwrap().status(&s.pc_id, qr_addr());
+                    let waiting = pairing["code"].clone();
                     let reach = shared.reach.lock().map(|r| r.clone()).unwrap_or_default();
                     serde_json::json!({
-                        "name": s.pc_name, "id": s.pc_id, "macs": store::macs(), "pairing": waiting, "reach": reach,
+                        "name": s.pc_name, "id": s.pc_id, "macs": store::macs(), "pairing": waiting, "pair": pairing, "reach": reach,
+                        "allow_legacy_pairing": s.allow_legacy_pairing,
                         "phones": s.phones.iter().map(|p| serde_json::json!({"id": p.id, "name": p.name, "paired": p.paired, "last_seen": p.last_seen})).collect::<Vec<_>>(),
                     })
                     .to_string()
@@ -79,7 +79,14 @@ fn control(shared: server::Shared) {
                     std::process::exit(0)
                 }
                 ("cancel", _) => {
-                    shared.pairing.lock().unwrap().code = None;
+                    shared.pairing.lock().unwrap().cancel();
+                    "{\"ok\":true}".into()
+                }
+                // v1 pairing for old phone apps (an attacker in the middle could crack its code offline): off by default
+                ("legacy", Some(v)) if matches!(v.trim(), "on" | "off") => {
+                    let mut s = shared.store.lock().unwrap();
+                    s.allow_legacy_pairing = v.trim() == "on";
+                    s.save();
                     "{\"ok\":true}".into()
                 }
                 _ => "{\"error\":\"unknown command\"}".into(),
@@ -87,6 +94,11 @@ fn control(shared: server::Shared) {
             let _ = writeln!(w, "{answer}");
         }
     });
+}
+
+/// Where phones on this network reach the daemon, for the QR code ("ip:port").
+fn qr_addr() -> Option<String> {
+    oxide_remote_proto::handshake::local_ip().map(|ip| std::net::SocketAddr::new(ip, oxide_remote_proto::TCP_PORT).to_string())
 }
 
 fn ask(cmd: &str) -> ! {
@@ -112,9 +124,10 @@ fn main() {
         Some("status") => ask("status"),
         Some("cancel") => ask("cancel"),
         Some("forget") if args.len() > 1 => ask(&format!("forget {}", args[1])),
+        Some("legacy") if args.len() > 1 => ask(&format!("legacy {}", args[1])),
         Some("rename") if args.len() > 1 => ask(&format!("rename {}", args[1..].join(" "))),
         Some("-h" | "--help" | "help") | Some(_) => {
-            eprintln!("usage: oxide-remoted [pair|status|cancel|forget ID|rename NAME]");
+            eprintln!("usage: oxide-remoted [pair|status|cancel|forget ID|rename NAME|legacy on|off]");
             std::process::exit(if args.is_empty() { 0 } else { 2 })
         }
         None => {}
@@ -129,6 +142,7 @@ fn main() {
         pairing: Arc::new(Mutex::new(server::Pairing::default())),
         sampler: stats::Sampler::default(),
         reach: Default::default(),
+        local_handshakes: Default::default(),
         remote_handshakes: Default::default(),
     };
     reach::start(shared.reach.clone(), shared.store.clone());

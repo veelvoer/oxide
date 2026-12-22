@@ -21,6 +21,8 @@ pub struct Store {
     pub pc_id: String,
     pub pc_name: String,
     pub phones: Vec<Phone>,
+    /// accept v1 pairing from old phone apps (an attacker in the middle could crack its code offline)
+    pub allow_legacy_pairing: bool,
 }
 
 pub fn path() -> PathBuf {

@@ -14,12 +14,8 @@ use oxide_remote_proto::*;
 
 use crate::{actions, capture, stats::Sampler, store::{self, Phone, Store}};
 
-/// Pairing mode: the code and until when it is valid, and the failed tries.
-#[derive(Default)]
-pub struct Pairing {
-    pub code: Option<(String, Instant)>,
-    pub failures: u32,
-}
+pub use oxide_remote_proto::handshake::Pairing;
+use oxide_remote_proto::handshake::{self as hs, Opened, PcHost};
 
 #[derive(Clone)]
 pub struct Shared {
@@ -27,8 +23,9 @@ pub struct Shared {
     pub pairing: Arc<Mutex<Pairing>>,
     pub sampler: Sampler,
     pub reach: Arc<Mutex<crate::reach::Reach>>,
-    /// connections from outside the local network that are still in the handshake
-    pub remote_handshakes: Arc<std::sync::atomic::AtomicUsize>,
+    /// connections that are still in the handshake (from the local network, from outside)
+    pub local_handshakes: hs::Slots,
+    pub remote_handshakes: hs::Slots,
 }
 
 pub fn discovery(shared: Shared) {
@@ -47,7 +44,7 @@ pub fn discovery(shared: Shared) {
                 continue;
             }
             let s = shared.store.lock().map(|s| s.clone()).unwrap_or_default();
-            let a = Announce { id: s.pc_id, name: s.pc_name, port: TCP_PORT, macs: store::macs(), version: 1 };
+            let a = Announce { id: s.pc_id, name: s.pc_name, port: TCP_PORT, macs: store::macs(), version: VERSION };
             let _ = sock.send_to(&serde_json::to_vec(&a).unwrap_or_default(), from);
         }
     });
@@ -67,75 +64,49 @@ pub fn listen(shared: Shared) -> std::io::Result<()> {
     Ok(())
 }
 
-fn refuse(c: &mut TcpStream, reason: &str) -> std::io::Result<()> {
-    write_hello(c, &Hello::Refused { reason: reason.into() })
+/// What the shared handshake needs from this daemon.
+struct Host<'a>(&'a Shared);
+
+impl PcHost for Host<'_> {
+    fn pc(&self) -> (String, String) {
+        self.0.store.lock().map(|s| (s.pc_id.clone(), s.pc_name.clone())).unwrap_or_default()
+    }
+    fn macs(&self) -> Vec<String> {
+        store::macs()
+    }
+    fn ltk(&self, phone_id: &str) -> Option<[u8; 32]> {
+        let s = self.0.store.lock().ok()?;
+        unhex(&s.phone(phone_id)?.ltk).and_then(|v| v.try_into().ok())
+    }
+    fn allow_legacy(&self) -> bool {
+        self.0.store.lock().map(|s| s.allow_legacy_pairing).unwrap_or(false)
+    }
+    fn paired(&self, phone_id: &str, phone_name: &str, ltk: [u8; 32], ip: String) {
+        if let Ok(mut st) = self.0.store.lock() {
+            st.phones.retain(|p| p.id != phone_id);
+            st.phones.push(Phone { id: phone_id.into(), name: phone_name.into(), ltk: hex(&ltk), paired: store::now(), last_seen: store::now(), ip, ..Default::default() });
+            st.save();
+        }
+        let _ = std::process::Command::new("notify-send").args(["-a", "Oxide Remote", "Phone paired", &format!("{phone_name} can now see and control this PC.")]).spawn();
+    }
 }
 
 fn handle(mut c: TcpStream, sh: Shared) -> std::io::Result<()> {
     let local = c.peer_addr().map(|a| is_local(a.ip())).unwrap_or(false);
-    if local {
-        c.set_read_timeout(Some(Duration::from_secs(120)))?;
-        return match read_hello(&mut c)? {
-            Hello::PairHello { phone_id, phone_name, epk } => pair(c, sh, phone_id, phone_name, epk),
-            Hello::Hello { phone_id, nonce } => session(c, sh, phone_id, nonce),
-            _ => refuse(&mut c, "unexpected message"),
-        };
-    }
-    // from the internet: only paired phones, a short handshake, a few at a time, never pairing
-    if !sh.reach.lock().map(|r| r.on).unwrap_or(false) {
+    // from the internet: only with "Reach this PC from anywhere", never pairing (the handshake refuses it)
+    if !local && !sh.reach.lock().map(|r| r.on).unwrap_or(false) {
         return Ok(());
     }
-    use std::sync::atomic::Ordering::SeqCst;
-    if sh.remote_handshakes.fetch_add(1, SeqCst) >= 6 {
-        sh.remote_handshakes.fetch_sub(1, SeqCst);
-        return Ok(());
-    }
-    c.set_read_timeout(Some(Duration::from_secs(8)))?;
-    let hello = read_hello(&mut c);
-    sh.remote_handshakes.fetch_sub(1, SeqCst);
-    match hello? {
-        Hello::Hello { phone_id, nonce } => session(c, sh, phone_id, nonce),
-        Hello::PairHello { .. } => refuse(&mut c, "Pairing works only on the same network as the PC."),
-        _ => Ok(()),
-    }
-}
-
-fn pair(mut c: TcpStream, sh: Shared, phone_id: String, phone_name: String, epk: String) -> std::io::Result<()> {
-    let code = {
-        let p = sh.pairing.lock().unwrap();
-        p.code.as_ref().filter(|(_, until)| Instant::now() < *until).map(|(c, _)| c.clone())
-    };
-    // every guess counts before it is checked: handshakes that run in parallel cannot all get a free try
-    {
-        let mut p = sh.pairing.lock().unwrap();
-        p.failures += 1;
-        if p.failures > 3 {
-            p.code = None;
-            drop(p);
-            return refuse(&mut c, "Too many tries. Press \"Pair a phone\" on the PC again.");
+    // a few handshakes at a time: unauthenticated connections cannot pile up threads
+    let slot = if local { sh.local_handshakes.take(hs::MAX_PENDING_LOCAL) } else { sh.remote_handshakes.take(hs::MAX_PENDING_REMOTE) };
+    let Some(slot) = slot else { return Ok(()) };
+    match hs::accept(&mut c, local, &sh.pairing, &Host(&sh))? {
+        Opened::Session { phone_id, from_phone, to_phone } => {
+            drop(slot);
+            session(c, sh, phone_id, from_phone, to_phone)
         }
+        Opened::Done => Ok(()),
     }
-    let Some(code) = code else { return refuse(&mut c, "This PC is not waiting for a phone. Open Settings > Phone on the PC and press \"Pair a phone\".") };
-    let Some(phone_epk) = unhex(&epk).and_then(|v| <[u8; 32]>::try_from(v).ok()) else { return refuse(&mut c, "bad key") };
-    let key = PairKey::new();
-    let s = sh.store.lock().map(|s| s.clone()).unwrap_or_default();
-    write_hello(&mut c, &Hello::PairChallenge { pc_id: s.pc_id.clone(), pc_name: s.pc_name.clone(), epk: hex(&key.public), macs: store::macs() })?;
-    let Hello::PairProof { mac } = read_hello(&mut c)? else { return refuse(&mut c, "unexpected message") };
-    let shared = key.shared(&phone_epk);
-    let (confirm, ltk) = pair_keys(&shared, &code, &phone_epk, &key.public);
-    if !check_proof(&confirm, "phone", &mac) {
-        return refuse(&mut c, "Wrong code.");
-    }
-    {
-        let mut st = sh.store.lock().unwrap();
-        st.phones.retain(|p| p.id != phone_id);
-        let ip = c.peer_addr().map(|a| a.ip().to_string()).unwrap_or_default();
-        st.phones.push(Phone { id: phone_id, name: phone_name.clone(), ltk: hex(&ltk), paired: store::now(), last_seen: store::now(), ip });
-        st.save();
-        sh.pairing.lock().unwrap().code = None;
-    }
-    let _ = std::process::Command::new("notify-send").args(["-a", "Oxide Remote", "Phone paired", &format!("{phone_name} can now see and control this PC.")]).spawn();
-    write_hello(&mut c, &Hello::PairOk { mac: proof(&confirm, "pc") })
 }
 
 /// Sends encrypted messages; shared by the request loop and the screen thread.
@@ -154,13 +125,8 @@ impl Sender {
     }
 }
 
-fn session(mut c: TcpStream, sh: Shared, phone_id: String, nonce: String) -> std::io::Result<()> {
+fn session(mut c: TcpStream, sh: Shared, phone_id: String, mut from_phone: Cipher, to_phone: Cipher) -> std::io::Result<()> {
     let s = sh.store.lock().map(|s| s.clone()).unwrap_or_default();
-    let Some(phone) = s.phone(&phone_id).cloned() else { return refuse(&mut c, "This phone is not paired with this PC (any more). Pair it again.") };
-    let (Some(ltk), Some(phone_nonce)) = (unhex(&phone.ltk).and_then(|v| <[u8; 32]>::try_from(v).ok()), unhex(&nonce)) else { return refuse(&mut c, "bad key") };
-    let pc_nonce = random::<16>();
-    write_hello(&mut c, &Hello::HelloOk { nonce: hex(&pc_nonce), pc_name: s.pc_name.clone(), pc_id: s.pc_id.clone() })?;
-    let (mut from_phone, to_phone) = oxide_remote_proto::session(&ltk, &phone_nonce, &pc_nonce);
     if let Ok(mut st) = sh.store.lock() {
         if let Some(p) = st.phones.iter_mut().find(|p| p.id == phone_id) {
             p.last_seen = store::now();
