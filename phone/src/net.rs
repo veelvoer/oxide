@@ -255,14 +255,9 @@ pub fn open(pc: &Pc, phone_id: &str, wake: impl Fn() + Send + Sync + 'static) ->
             }
             let (route, host) = (found.route, found.host);
             let ltk: [u8; 32] = unhex(&pc.ltk).and_then(|v| v.try_into().ok()).ok_or("broken pairing; pair again")?;
-            let nonce = random::<16>();
-            write_hello(&mut c, &Hello::Hello { phone_id, nonce: hex(&nonce) }).map_err(|e| e.to_string())?;
-            let (pc_nonce, pc_name) = match read_hello(&mut c).map_err(|e| e.to_string())? {
-                Hello::HelloOk { nonce, pc_name, .. } => (unhex(&nonce).ok_or("bad nonce")?, pc_name),
-                Hello::Refused { reason } => return Err(reason),
-                _ => return Err("unexpected answer".into()),
-            };
-            let (mut seal, mut open) = session(&ltk, &nonce, &pc_nonce);
+            // the PC proves the pairing key before anything is shown as connected
+            let cs = handshake::session_client(&mut c, &phone_id, &ltk).map_err(|e| e.message())?;
+            let (mut seal, mut open, pc_name) = (cs.seal, cs.open, cs.pc_name);
             let _ = ev_tx.send(Event::Connected { pc_name, route, host });
             wake();
             // writer: everything the UI sends
@@ -281,7 +276,7 @@ pub fn open(pc: &Pc, phone_id: &str, wake: impl Fn() + Send + Sync + 'static) ->
             let mut video_seq = 0u64;
             loop {
                 let sealed = read_frame(&mut c).map_err(|e| format!("Connection lost: {e}"))?;
-                let body = open.open(&sealed).ok_or("The PC's key does not match. Pair again.")?;
+                let body = open.open(&sealed).ok_or("A damaged or forged message arrived; the connection was closed.")?;
                 match body.first() {
                     Some(&KIND_JSON) => {
                         if let Ok(m) = serde_json::from_slice::<ToPhone>(&body[1..]) {
@@ -349,14 +344,8 @@ pub fn open(pc: &Pc, phone_id: &str, wake: impl Fn() + Send + Sync + 'static) ->
 pub fn one_shot(pc: &Pc, phone_id: &str, msgs: Vec<ToPc>) -> Result<(), String> {
     let (mut c, _) = connect_any(pc)?;
     let ltk: [u8; 32] = unhex(&pc.ltk).and_then(|v| v.try_into().ok()).ok_or("broken pairing")?;
-    let nonce = random::<16>();
-    write_hello(&mut c, &Hello::Hello { phone_id: phone_id.to_string(), nonce: hex(&nonce) }).map_err(|e| e.to_string())?;
-    let pc_nonce = match read_hello(&mut c).map_err(|e| e.to_string())? {
-        Hello::HelloOk { nonce, .. } => unhex(&nonce).ok_or("bad nonce")?,
-        Hello::Refused { reason } => return Err(reason),
-        _ => return Err("unexpected answer".into()),
-    };
-    let (mut seal, _) = session(&ltk, &nonce, &pc_nonce);
+    let _ = c.set_read_timeout(Some(Duration::from_secs(10)));
+    let mut seal = handshake::session_client(&mut c, phone_id, &ltk).map_err(|e| e.message())?.seal;
     for m in msgs {
         write_frame(&mut c, &seal.seal(&json_body(&m))).map_err(|e| e.to_string())?;
     }

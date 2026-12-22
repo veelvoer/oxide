@@ -116,9 +116,9 @@ fn handle(mut c: TcpStream, sh: Shared) -> std::io::Result<()> {
     let slot = if local { sh.local_handshakes.take(hs::MAX_PENDING_LOCAL) } else { sh.remote_handshakes.take(hs::MAX_PENDING_REMOTE) };
     let Some(slot) = slot else { return Ok(()) };
     match hs::accept(&mut c, local, &sh.pairing, &Host(&sh))? {
-        Opened::Session { phone_id, from_phone, to_phone } => {
+        Opened::Session { phone_id, from_phone, to_phone, first } => {
             drop(slot);
-            session(c, sh, phone_id, from_phone, to_phone)
+            session(c, sh, phone_id, from_phone, to_phone, first)
         }
         Opened::Done => Ok(()),
     }
@@ -140,7 +140,7 @@ impl Sender {
     }
 }
 
-fn session(mut c: TcpStream, sh: Shared, phone_id: String, mut from_phone: Cipher, to_phone: Cipher) -> std::io::Result<()> {
+fn session(mut c: TcpStream, sh: Shared, phone_id: String, mut from_phone: Cipher, to_phone: Cipher, mut first: Option<Vec<u8>>) -> std::io::Result<()> {
     let s = sh.store.lock().map(|s| s.clone()).unwrap_or_default();
     if let Ok(mut st) = sh.store.lock() {
         if let Some(p) = st.phones.iter_mut().find(|p| p.id == phone_id) {
@@ -163,8 +163,13 @@ fn session(mut c: TcpStream, sh: Shared, phone_id: String, mut from_phone: Ciphe
     let mut watching = false;
     let result = (|| -> std::io::Result<()> {
         loop {
-            let sealed = read_frame(&mut c)?;
-            let body = from_phone.open(&sealed).ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData, "bad frame (wrong key?)"))?;
+            let body = match first.take() {
+                Some(b) => b,
+                None => {
+                    let sealed = read_frame(&mut c)?;
+                    from_phone.open(&sealed).ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData, "bad frame (wrong key?)"))?
+                }
+            };
             if body.first() != Some(&KIND_JSON) {
                 continue;
             }

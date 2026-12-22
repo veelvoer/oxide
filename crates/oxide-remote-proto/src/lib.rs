@@ -75,8 +75,18 @@ pub enum Hello {
     PairOk { mac: String },
     /// phone → PC: open a session (already paired)
     Hello { phone_id: String, nonce: String },
-    /// PC → phone: its nonce; the next frames are encrypted
-    HelloOk { nonce: String, pc_name: String, pc_id: String },
+    /// PC → phone: its nonce and its proof of the long-term key (`HMAC(kc, "pc")`, see [`session_confirm`]). The
+    /// phone checks it before it shows "Connected".
+    HelloOk {
+        nonce: String,
+        pc_name: String,
+        pc_id: String,
+        #[serde(default)]
+        mac: String,
+    },
+    /// phone → PC, right after `HelloOk`: its proof of the long-term key (`HMAC(kc, "phone")`). The PC does nothing for
+    /// the phone (no store write, no clipboard, no addresses) before it checked this. The next frames are encrypted.
+    HelloProof { mac: String },
     /// either way: refused, with a reason a person can read
     Refused { reason: String },
 }
@@ -263,7 +273,7 @@ pub fn read_frame(r: &mut impl Read) -> std::io::Result<Vec<u8>> {
     read_frame_max(r, MAX_FRAME)
 }
 
-fn read_frame_max(r: &mut impl Read, max: usize) -> std::io::Result<Vec<u8>> {
+pub(crate) fn read_frame_max(r: &mut impl Read, max: usize) -> std::io::Result<Vec<u8>> {
     let mut len = [0u8; 4];
     r.read_exact(&mut len)?;
     let n = u32::from_be_bytes(len) as usize;
@@ -351,6 +361,14 @@ pub fn check_proof(confirm: &[u8; 32], who: &str, mac_hex: &str) -> bool {
     let mut m = <Hmac<Sha256> as Mac>::new_from_slice(confirm).expect("hmac key");
     m.update(who.as_bytes());
     m.verify_slice(&mac).is_ok()
+}
+
+/// The key both sides prove they have when a session opens: `HKDF(salt = phone_nonce || pc_nonce, ikm = ltk)`.
+pub fn session_confirm(ltk: &[u8; 32], phone_nonce: &[u8], pc_nonce: &[u8]) -> [u8; 32] {
+    let hk = Hkdf::<Sha256>::new(Some(&[phone_nonce, pc_nonce].concat()), ltk);
+    let mut k = [0u8; 32];
+    let _ = hk.expand(b"oxide-remote session confirm", &mut k);
+    k
 }
 
 /// One direction of an encrypted session.
