@@ -41,8 +41,23 @@ Dock {
                 anchors.verticalCenter: parent.verticalCenter
                 Txt { text: root.ai.name !== "" ? root.ai.name : "Assistant"; color: Theme.text; font { pixelSize: 16; weight: Font.DemiBold } }
                 Txt {
-                    text: !root.ai.ready ? "starting..." : (root.ai.model + "  -  " + (root.ai.permission === "full" ? "full control" : root.ai.permission === "ask" ? "asks every time" : "asks for risky actions"))
-                    color: Theme.muted
+                    // the status line below takes its place while the API is being waited for
+                    visible: root.ai.statusText === ""
+                    width: head.width - 44 - 120
+                    elide: Text.ElideRight
+                    text: root.ai.gaveUp ? "assistant program missing"
+                        : !root.ai.ready ? "starting..."
+                        : (root.ai.model + "  -  " + (root.ai.permission === "full" ? "full control" : root.ai.permission === "ask" ? "asks every time" : "asks before it reads files, runs commands or opens anything"))
+                    color: root.ai.gaveUp ? Theme.bad : Theme.muted
+                    font.pixelSize: 11
+                }
+                // waiting for the API: retrying, rate limited or offline
+                Txt {
+                    visible: root.ai.statusText !== ""
+                    width: head.width - 44 - 120
+                    elide: Text.ElideRight
+                    text: root.ai.statusText
+                    color: root.ai.netState === "offline" ? Theme.bad : Theme.warn
                     font.pixelSize: 11
                 }
             }
@@ -208,14 +223,29 @@ Dock {
                                 visible: msg.status === "confirm"
                                 width: parent.width
                                 spacing: 8
-                                Txt {
+                                // the whole action, never shortened: long commands scroll inside the box
+                                Rectangle {
                                     width: parent.width
-                                    text: msg.summary
-                                    wrapMode: Text.Wrap
-                                    maximumLineCount: 4
-                                    elide: Text.ElideRight
-                                    color: Theme.text
-                                    font { pixelSize: 12; family: "monospace" }
+                                    height: Math.min(summaryText.implicitHeight + 12, 220)
+                                    radius: Theme.rControl
+                                    color: Theme.alpha(Theme.text, 0.05)
+                                    Flickable {
+                                        id: summaryScroll
+                                        anchors.fill: parent
+                                        anchors.margins: 6
+                                        contentWidth: width
+                                        contentHeight: summaryText.implicitHeight
+                                        clip: true
+                                        boundsBehavior: Flickable.StopAtBounds
+                                        Txt {
+                                            id: summaryText
+                                            width: summaryScroll.width
+                                            text: msg.summary
+                                            wrapMode: Text.WrapAnywhere
+                                            color: Theme.text
+                                            font { pixelSize: 12; family: "monospace" }
+                                        }
+                                    }
                                 }
                                 Row {
                                     spacing: 8
@@ -287,7 +317,9 @@ Dock {
                 x: 16; y: 16
                 width: parent.width - 32
                 wrapMode: Text.Wrap
-                text: root.ai.hasKey ? "It can change settings, open apps and read your system state. It asks before anything risky."
+                text: root.ai.hasKey ? (root.ai.permission === "full" ? "It can change settings, open apps and run commands without asking (full control)."
+                                      : root.ai.permission === "ask" ? "It can change settings, open apps and read your system state. It asks before every action."
+                                      : "It can change settings, open apps and read your system state. In safe mode it asks before it reads files, runs commands or opens anything.")
                                      : "Add your Anthropic API key in Settings > Assistant to start."
                 color: Theme.muted
                 font.pixelSize: 13
@@ -326,7 +358,7 @@ Dock {
                     font.pixelSize: 14
                     wrapMode: TextEdit.Wrap
                     // the chat never loses the cursor to a click somewhere else in the panel
-                    enabled: root.ai.ready
+                    enabled: root.ai.ready || root.ai.gaveUp
                     onCursorRectangleChanged: scroller.follow()
                     // Enter sends, Shift+Enter is a new line, Escape throws the text away
                     Keys.onPressed: event => {

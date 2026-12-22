@@ -27,6 +27,12 @@ Item {
     property int streaming: -1          // index of the assistant message being written
     property bool lastByVoice: false    // the request being worked on was spoken
     property string lastReply: ""       // the last finished answer (for speaking it)
+    // the connection to the API while a request waits: "" | "retrying" | "rate_limited" | "offline", and a line to show
+    property string netState: ""
+    property string statusText: ""
+    // oxide-ai stopped this many times in a row without becoming ready; after 5 it is not restarted by itself
+    property int failures: 0
+    property bool gaveUp: false
     // the companion (see Companion.qml): panels to draw, mood changes, the to-do list
     signal panel(var spec)
     signal companionCue(var cue)
@@ -37,6 +43,14 @@ Item {
     function send(text, byVoice) {
         const t = text.trim();
         if (t === "" || busy) return;
+        if (gaveUp) {
+            // try once more on demand
+            gaveUp = false; failures = 0;
+            messages.append(blank({ "kind": "error", "text": "Starting the assistant again. Send your message once more when it is ready." }));
+            proc.running = true;
+            startCheck.restart();
+            return;
+        }
         lastByVoice = !!byVoice;
         messages.append(blank({ "kind": "user", "text": t }));
         busy = true;
@@ -61,6 +75,23 @@ Item {
     function blank(o) {
         return Object.assign({ "kind": "", "text": "", "tid": 0, "name": "", "input": "", "status": "", "output": "", "summary": "", "risk": "low" }, o);
     }
+    // oxide-ai stopped (crashed, killed, or could not start): say so, restart it after 2, 4, 8, 16 s, give up after 5
+    function stopped() {
+        if (restart.running || gaveUp) return;
+        ready = false; busy = false; thinking = false; streaming = -1;
+        netState = ""; statusText = "";
+        failures += 1;
+        if (failures >= 5) {
+            gaveUp = true;
+            messages.append(blank({ "kind": "error", "text": "The assistant program (oxide-ai) is missing or keeps stopping. Check that it is installed; send a message to try again. Details: ~/.cache/oxide/ai.log" }));
+            failed("assistant program missing");
+            return;
+        }
+        const secs = Math.min(30, 2 << (failures - 1));
+        messages.append(blank({ "kind": "error", "text": "The assistant process stopped; restarting in " + secs + " s." }));
+        restart.interval = secs * 1000;
+        restart.start();
+    }
     function indexOfTool(id) {
         for (let i = messages.count - 1; i >= 0; i--) if (messages.get(i).kind === "tool" && messages.get(i).tid === id) return i;
         return -1;
@@ -69,7 +100,7 @@ Item {
     function handle(ev) {
         switch (ev.type) {
         case "ready":
-            ready = true; hasKey = ev.has_key; model = ev.model; permission = ev.permission; name = ev.name || "";
+            ready = true; failures = 0; gaveUp = false; hasKey = ev.has_key; model = ev.model; permission = ev.permission; name = ev.name || "";
             break;
         case "restore":
             // the conversation from last time
@@ -78,6 +109,12 @@ Item {
             break;
         case "turn_start":
             busy = true; thinking = true;
+            netState = ""; statusText = "";
+            break;
+        case "status":
+            // waiting for the API (rate limited, busy, offline): one line in the panel, cleared with an empty text
+            netState = ev.state || "";
+            statusText = ev.text || "";
             break;
         case "thinking":
             thinking = true;
@@ -105,7 +142,7 @@ Item {
         case "tool_result": {
             const i = indexOfTool(ev.id);
             if (i >= 0) {
-                if (messages.get(i).status !== "denied") messages.setProperty(i, "status", ev.ok ? "ok" : (ev.output === "Denied" ? "denied" : "failed"));
+                if (messages.get(i).status !== "denied") messages.setProperty(i, "status", ev.ok ? "ok" : (String(ev.output).startsWith("Denied") ? "denied" : "failed"));
                 messages.setProperty(i, "output", ev.output);
             }
             thinking = true;
@@ -127,6 +164,7 @@ Item {
             break;
         case "done": {
             busy = false; thinking = false; streaming = -1;
+            netState = ""; statusText = "";
             let reply = "";
             for (let i = messages.count - 1; i >= 0; i--) { const m = messages.get(i); if (m.kind === "assistant") { reply = m.text; break; } if (m.kind === "user") break; }
             lastReply = reply;
@@ -146,10 +184,17 @@ Item {
                 try { root.handle(JSON.parse(line)); } catch (e) { console.log("oxide-ai: bad line", line); }
             }
         }
-        onExited: {
-            root.ready = false; root.busy = false; root.thinking = false;
-            restart.start();
-        }
+        onRunningChanged: if (!running) root.stopped()
     }
-    Timer { id: restart; interval: 2000; onTriggered: proc.running = true }
+    Timer {
+        id: restart
+        interval: 2000
+        onTriggered: { proc.running = true; startCheck.restart(); }
+    }
+    // a program that cannot start at all may never report running: check a moment later
+    Timer {
+        id: startCheck
+        interval: 1500
+        onTriggered: if (!proc.running) root.stopped()
+    }
 }
