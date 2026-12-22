@@ -7,7 +7,7 @@ use oxide_config::Action;
 use oxide_ipc::{call, Request, Response};
 
 fn usage() -> ! {
-    eprintln!("usage: oxide-ctl <input ...|restart-shell|subscribe|get-config|reload|unlock|lock|state|set <config.toml>|import-hyprland [file] [--write]|dispatch <json-action>|exec <cmd>|workspace <n>|rule <app> k=v..|terminal [cmd]|files|ipc <target> <fn>|mods [list|enable|disable|remove] |preset <list|save|use|delete> [name]|session <console|desktop> [--no-restart]|layout <list|save|load|delete> [name]|doctor|edit-config [line]|signal <busy|error|ok|clear> [--pid N]|default-config|quit>");
+    eprintln!("usage: oxide-ctl <input ...|restart-shell|subscribe|get-config|reload|unlock|lock|state|set <config.toml>|import-hyprland [file] [--write [--yes]]|dispatch <json-action>|exec <cmd>|workspace <n>|rule <app> k=v..|terminal [cmd]|files|ipc <target> <fn>|mods [list|enable|disable|remove] |preset <list|save|show|use|delete> [name] [--yes|--safe]|session <console|desktop> [--no-restart]|layout <list|save|load|delete> [name]|doctor|edit-config [line]|signal <busy|error|ok|clear> [--pid N]|default-config|quit>");
     std::process::exit(2)
 }
 
@@ -26,12 +26,101 @@ fn import_hyprland(args: &[String]) -> ! {
     }
     let toml = imported.config.to_toml().expect("serialize");
     if write {
+        // what the import would run: commands at login, keys bound to commands, environment variables
+        let current = oxide_config::Config::load().unwrap_or_default();
+        let mut rep = oxide_config::risk::RiskReport::default();
+        oxide_config::risk::config_risks(&current, &imported.config, &mut rep);
+        if !rep.is_empty() {
+            eprintln!("The imported configuration would run these:\n{}", rep.to_text());
+            if !(args.iter().any(|a| a == "--yes") || confirm("Write it anyway?")) {
+                eprintln!("nothing written (add --yes to write it)");
+                std::process::exit(1)
+            }
+        }
         imported.config.save().expect("save config");
         eprintln!("written to {}", oxide_config::Config::path().display());
     } else {
         println!("{toml}");
     }
     std::process::exit(0)
+}
+
+/// Ask on the terminal; false when stdin is not a terminal (scripts must pass --yes).
+fn confirm(question: &str) -> bool {
+    use std::io::{BufRead, IsTerminal, Write};
+    if !std::io::stdin().is_terminal() {
+        return false;
+    }
+    eprint!("{question} [y/N] ");
+    let _ = std::io::stderr().flush();
+    let mut line = String::new();
+    let _ = std::io::stdin().lock().read_line(&mut line);
+    matches!(line.trim().to_ascii_lowercase().as_str(), "y" | "yes")
+}
+
+/// `oxide-ctl preset list | save NAME | show NAME | use NAME [--yes|--safe] | delete NAME`
+fn preset_cmd(a: &[String]) -> ! {
+    use oxide_config::presets::{self, ApplyError, ApplyMode};
+    let say = |m: String| -> ! {
+        println!("{m}");
+        std::process::exit(0)
+    };
+    let fail = |m: String| -> ! {
+        eprintln!("{m}");
+        std::process::exit(1)
+    };
+    let flag = |f: &str| a.iter().any(|x| x == f);
+    // the name may hold spaces ("Before 2026-12-22 ..."): everything that is not a flag
+    let name = a.iter().skip(1).filter(|x| !x.starts_with("--")).cloned().collect::<Vec<_>>().join(" ");
+    let named = !name.is_empty();
+    let load = |n: &str| presets::load(n).unwrap_or_else(|| fail(format!("no preset called \"{n}\"")));
+    match a.first().map(String::as_str) {
+        Some("list") | None => say(presets::list().iter().map(|p| p.name.clone()).collect::<Vec<_>>().join("\n")),
+        Some("save") if named => match presets::save_trusted(&presets::capture(&name)) {
+            Ok(()) => say(format!("saved \"{name}\"")),
+            Err(e) => fail(e.to_string()),
+        },
+        Some("show") if named => {
+            let p = load(&name);
+            let (safe, rep) = presets::plan(&p);
+            println!("{} ({}{})", p.name, safe.files.keys().cloned().collect::<Vec<_>>().join(", "), if p.origin == "github" { "; from GitHub, not reviewed" } else { "" });
+            if presets::is_trusted(&p) {
+                println!("made on this computer: applies without asking");
+            }
+            if rep.is_empty() {
+                println!("runs nothing new and does not change the assistant's server");
+            }
+            print!("{}", rep.to_text());
+            std::process::exit(0)
+        }
+        Some("use") if named => {
+            let p = load(&name);
+            let mode = if flag("--safe") { ApplyMode::WithoutRisky } else { ApplyMode::Everything };
+            let done = |extra: &str| -> ! {
+                let _ = call(&Request::Reload);
+                say(format!("\"{name}\" is in use{extra}"))
+            };
+            match presets::apply_checked(&p, None, mode) {
+                Ok(()) => done(if mode == ApplyMode::WithoutRisky { " (without commands, environment or assistant changes)" } else { "" }),
+                Err(ApplyError::NeedsApproval(rep)) => {
+                    eprintln!("\"{name}\" would add:\n{}", rep.to_text());
+                    if flag("--yes") || confirm("Apply everything?") {
+                        match presets::apply_checked(&p, Some(&rep.hash()), ApplyMode::Everything) {
+                            Ok(()) => done(""),
+                            Err(e) => fail(e.to_string()),
+                        }
+                    }
+                    fail("nothing changed. Use --yes to apply everything or --safe to apply without these.".into())
+                }
+                Err(e) => fail(e.to_string()),
+            }
+        }
+        Some("delete") if named => {
+            presets::delete(&name);
+            say(format!("deleted \"{name}\""))
+        }
+        _ => fail("usage: oxide-ctl preset list | save <name> | show <name> | use <name> [--yes | --safe] | delete <name>".into()),
+    }
 }
 
 /// `oxide-ctl input move X Y | click X Y [button] | dclick X Y | scroll DX DY | key NAME [mods..] | type TEXT`
@@ -193,39 +282,7 @@ fn main() {
             let _ = call(&Request::Dispatch { action: Action::Quit });
             std::process::exit(0)
         }
-        Some("preset") => {
-            use oxide_config::presets;
-            let say = |m: String| {
-                println!("{m}");
-                std::process::exit(0)
-            };
-            let fail = |m: String| -> ! {
-                eprintln!("{m}");
-                std::process::exit(1)
-            };
-            match (a.get(1).map(String::as_str), a.get(2)) {
-                (Some("list"), _) | (None, _) => say(presets::list().iter().map(|p| p.name.clone()).collect::<Vec<_>>().join("\n")),
-                (Some("save"), Some(n)) => match presets::save(&presets::capture(n)) {
-                    Ok(()) => say(format!("saved \"{n}\"")),
-                    Err(e) => fail(e.to_string()),
-                },
-                (Some("use"), Some(n)) => match presets::load(n) {
-                    Some(p) => match presets::apply(&p) {
-                        Ok(()) => {
-                            let _ = call(&Request::Reload);
-                            say(format!("\"{n}\" is in use"))
-                        }
-                        Err(e) => fail(e.to_string()),
-                    },
-                    None => fail(format!("no preset called \"{n}\"")),
-                },
-                (Some("delete"), Some(n)) => {
-                    presets::delete(n);
-                    say(format!("deleted \"{n}\""))
-                }
-                _ => fail("usage: oxide-ctl preset list | save <name> | use <name> | delete <name>".into()),
-            }
-        }
+        Some("preset") => preset_cmd(&a[1..]),
         Some("lock") => lock(),
         Some("unlock") => {
             // forget the "locked" markers too, or the shell would lock again when it restarts

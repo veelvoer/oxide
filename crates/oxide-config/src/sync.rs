@@ -256,15 +256,34 @@ pub fn download() -> Result<Bundle, String> {
 
 /// Take the presets from a bundle (what is already here under the same name is replaced) and, when asked, the
 /// configuration itself too.
+/// Downloaded presets are not trusted: they are marked as coming from GitHub, and using one that runs anything new
+/// asks first. The configuration from GitHub is kept as the preset `SETUP` and applied only when it adds nothing risky;
+/// otherwise it waits in the list for you to review it.
 pub fn import(b: &Bundle, with_config: bool) -> Result<String, String> {
+    let mut n = 0;
     for p in &b.presets {
-        if p.name == presets::UNDO {
+        if presets::is_undo(&p.name) || p.name == SETUP {
             continue;
         }
-        presets::save(p).map_err(|e| e.to_string())?;
+        let mut p = p.clone();
+        p.origin = "github".into();
+        presets::save(&p).map_err(|e| e.to_string())?;
+        n += 1;
     }
-    if with_config {
-        presets::apply(&b.config).map_err(|e| e.to_string())?;
+    let got = format!("Got {n} preset{} from GitHub", if n == 1 { "" } else { "s" });
+    if !with_config {
+        return Ok(got);
     }
-    Ok(format!("Got {} preset{} from GitHub{}", b.presets.len(), if b.presets.len() == 1 { "" } else { "s" }, if with_config { " and the configuration" } else { "" }))
+    let mut setup = b.config.clone();
+    setup.name = SETUP.into();
+    setup.origin = "github".into();
+    presets::save(&setup).map_err(|e| e.to_string())?;
+    match presets::apply_checked(&setup, None, presets::ApplyMode::Everything) {
+        Ok(()) => Ok(format!("{got} and the configuration")),
+        Err(presets::ApplyError::NeedsApproval(_)) => Ok(format!("{got}. The setup from GitHub runs commands or changes the assistant: review it under \"{SETUP}\" and press Use.")),
+        Err(e) => Err(e.to_string()),
+    }
 }
+
+/// The name the configuration from GitHub gets in the preset list.
+pub const SETUP: &str = "Setup from GitHub";

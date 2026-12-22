@@ -3,7 +3,8 @@ use std::sync::{Arc, Mutex};
 
 use eframe::egui::{self, RichText, Ui};
 use oxide_config::{
-    presets::{self, Preset},
+    presets::{self, ApplyError, ApplyMode, Preset},
+    risk::{RiskKind, RiskReport},
     sync,
 };
 
@@ -34,6 +35,77 @@ pub struct PresetState {
     /// the GitHub CLI is installed and signed in (looked at once: asking costs a moment)
     gh_ok: Arc<Mutex<Option<bool>>>,
     gh_asked: bool,
+    /// a preset that would run commands or change the assistant: shown for review before it is used
+    review: Option<(Preset, RiskReport)>,
+}
+
+/// What was chosen in the review.
+#[derive(Clone, Copy, PartialEq)]
+enum Choice {
+    Everything,
+    WithoutRisky,
+    Cancel,
+}
+
+/// The review of a risky preset: every command in full, the environment and the assistant's server.
+fn review_card(ui: &mut Ui, p: &Preset, rep: &RiskReport) -> Option<Choice> {
+    let mut choice = None;
+    card(ui, &format!("Check \"{}\" before using it", p.name), |ui| {
+        ui.add_space(10.0);
+        if p.origin == "github" {
+            tag(ui, "from GitHub, not reviewed", WARN());
+            ui.add_space(6.0);
+        }
+        ui.label(RichText::new("This preset adds things that run by themselves or send data. Only apply them if you know what they do.").color(MUTED()));
+        for kind in RiskKind::ALL {
+            let items: Vec<_> = rep.of(kind).collect();
+            if items.is_empty() {
+                continue;
+            }
+            let heading = match (kind, &rep.ai_host) {
+                (RiskKind::Ai, Some(host)) => format!("The assistant will send your key to {host}"),
+                _ => kind.heading().to_string(),
+            };
+            ui.add_space(10.0);
+            ui.label(RichText::new(heading).strong().color(TEXT()));
+            ui.add_space(2.0);
+            for i in items {
+                let color = if i.dangerous { BAD() } else { TEXT() };
+                let line = match kind {
+                    RiskKind::ExecOnce => i.detail.clone(),
+                    RiskKind::Env => format!("{}={}", i.label, i.detail),
+                    _ => format!("{}: {}", i.label, i.detail),
+                };
+                // monospace and in full: nothing is shortened
+                ui.add(egui::Label::new(RichText::new(line).monospace().color(color)).wrap());
+                if i.dangerous && kind == RiskKind::Env {
+                    ui.label(RichText::new("This variable can make every program run other code.").color(BAD()).small());
+                }
+                ui.add_space(2.0);
+            }
+        }
+        if !rep.notes.is_empty() {
+            ui.add_space(10.0);
+            ui.label(RichText::new("Fixed or ignored in any case").strong().color(TEXT()));
+            for n in &rep.notes {
+                ui.add(egui::Label::new(RichText::new(n).color(MUTED())).wrap());
+            }
+        }
+        ui.add_space(10.0);
+        ui.horizontal(|ui| {
+            if primary_button(ui, "Apply everything").clicked() {
+                choice = Some(Choice::Everything);
+            }
+            if ghost_button(ui, "Apply without these").clicked() {
+                choice = Some(Choice::WithoutRisky);
+            }
+            if ghost_button(ui, "Cancel").clicked() {
+                choice = Some(Choice::Cancel);
+            }
+        });
+        ui.add_space(10.0);
+    });
+    choice
 }
 
 fn time_text(secs: u64) -> String {
@@ -64,6 +136,32 @@ pub fn page(app: &mut App, ui: &mut Ui) {
     let mut toast: Option<String> = None;
     let mut refresh = false;
 
+    // ---- a preset waiting for review
+    let mut chosen: Option<Choice> = None;
+    if let Some((p, rep)) = &st.review {
+        chosen = review_card(ui, p, rep);
+    }
+    if let Some(c) = chosen {
+        if let Some((p, rep)) = st.review.take() {
+            let result = match c {
+                Choice::Everything => Some(presets::apply_checked(&p, Some(&rep.hash()), ApplyMode::Everything)),
+                Choice::WithoutRisky => Some(presets::apply_checked(&p, None, ApplyMode::WithoutRisky)),
+                Choice::Cancel => None,
+            };
+            match result {
+                Some(Ok(())) => {
+                    toast = Some(format!("\"{}\" is in use now", p.name));
+                    refresh = true;
+                    app.adopt_config_from_disk();
+                }
+                // the configuration changed meanwhile: show the new list
+                Some(Err(ApplyError::NeedsApproval(again))) => st.review = Some((p, again)),
+                Some(Err(e)) => toast = Some(format!("Could not use it: {e}")),
+                None => {}
+            }
+        }
+    }
+
     // ---- save the current setup
     card(ui, "Save the current setup", |ui| {
         text_row(ui, "Name", "Every setting there is goes into it: windows, animations, bar, launcher, theme, keys, the assistant (not its API key).", false, &mut st.new_name, "My setup");
@@ -71,7 +169,7 @@ pub fn page(app: &mut App, ui: &mut Ui) {
             let ok = !st.new_name.trim().is_empty();
             if ui.add_enabled(ok, egui::Button::new("Save").fill(ACCENT()).corner_radius(radius(8))).clicked() {
                 let name = st.new_name.trim().to_string();
-                match presets::save(&presets::capture(&name)) {
+                match presets::save_trusted(&presets::capture(&name)) {
                     Ok(()) => {
                         toast = Some(format!("Saved \"{name}\""));
                         st.new_name.clear();
@@ -97,6 +195,7 @@ pub fn page(app: &mut App, ui: &mut Ui) {
         let n = st.list.len();
         for (i, p) in st.list.iter().enumerate() {
             let current = presets::is_current(p);
+            let unreviewed = p.origin == "github" && !presets::is_trusted(p);
             let sub = format!("{}{}", time_text(p.created), if current { " · in use" } else { "" });
             row_sub(ui, "tune-variant", &p.name, &sub, i + 1 == n, |ui| {
                 if st.confirm_delete.as_deref() == Some(p.name.as_str()) {
@@ -110,23 +209,31 @@ pub fn page(app: &mut App, ui: &mut Ui) {
                     if ui.add(egui::Button::new(RichText::new("Delete").color(MUTED())).fill(FIELD()).corner_radius(radius(8))).clicked() {
                         st.confirm_delete = Some(p.name.clone());
                     }
-                    if p.name != presets::UNDO && ui.add(egui::Button::new("Replace with now").fill(FIELD()).corner_radius(radius(8))).clicked() {
+                    if !presets::is_undo(&p.name) && ui.add(egui::Button::new("Replace with now").fill(FIELD()).corner_radius(radius(8))).clicked() {
                         overwrite = Some(p.name.clone());
                     }
-                    if ui.add_enabled(!current, egui::Button::new(if p.name == presets::UNDO { "Undo" } else { "Use" }).fill(ACCENT()).corner_radius(radius(8))).clicked() {
+                    if ui.add_enabled(!current, egui::Button::new(if presets::is_undo(&p.name) { "Undo" } else { "Use" }).fill(ACCENT()).corner_radius(radius(8))).clicked() {
                         apply = Some(p.clone());
+                    }
+                    if unreviewed {
+                        tag(ui, "from GitHub, not reviewed", WARN());
                     }
                 }
             });
         }
     });
     if let Some(p) = apply {
-        match presets::apply(&p) {
+        // presets made here apply at once; one that runs anything new is shown for review first (at the top)
+        match presets::apply_checked(&p, None, ApplyMode::Everything) {
             Ok(()) => {
                 toast = Some(format!("\"{}\" is in use now", p.name));
                 refresh = true;
                 // the file watchers pick the files up; the shell and the compositor take the rest
                 app.adopt_config_from_disk();
+            }
+            Err(ApplyError::NeedsApproval(rep)) => {
+                toast = Some(format!("Check what \"{}\" does first (at the top of the page)", p.name));
+                st.review = Some((p, rep));
             }
             Err(e) => toast = Some(format!("Could not use it: {e}")),
         }
@@ -137,7 +244,7 @@ pub fn page(app: &mut App, ui: &mut Ui) {
         refresh = true;
     }
     if let Some(name) = overwrite {
-        let _ = presets::save(&presets::capture(&name));
+        let _ = presets::save_trusted(&presets::capture(&name));
         toast = Some(format!("\"{name}\" now holds the current setup"));
         refresh = true;
     }

@@ -5,6 +5,7 @@ use std::path::PathBuf;
 pub mod avatars;
 pub mod mods;
 pub mod presets;
+pub mod risk;
 pub mod sync;
 pub mod ai;
 pub mod anim;
