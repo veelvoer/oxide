@@ -52,6 +52,11 @@ impl GlobalDispatch<ZwlrScreencopyManagerV1, ()> for Oxide {
     ) {
         data_init.init(resource, ());
     }
+
+    /// sandboxed (security-context) clients cannot read the screen
+    fn can_view(client: Client, _global_data: &()) -> bool {
+        crate::state::trusted(&client)
+    }
 }
 
 impl Dispatch<ZwlrScreencopyManagerV1, ()> for Oxide {
