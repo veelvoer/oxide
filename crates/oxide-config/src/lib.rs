@@ -1068,6 +1068,13 @@ impl Config {
                         let _ = std::fs::write(&bak, &s);
                     }
                     c.config_version = CONFIG_VERSION;
+                } else if c.config_version > CONFIG_VERSION {
+                    // written by a newer Oxide: keys this build does not know would be lost on the next save
+                    let bak = Self::path().with_extension(format!("toml.bak-v{}", c.config_version));
+                    if !bak.exists() {
+                        let _ = std::fs::write(&bak, &s);
+                        eprintln!("oxide: oxide.toml is from a newer Oxide (layout {}, this build knows {CONFIG_VERSION}); a copy is kept in {}", c.config_version, bak.display());
+                    }
                 }
                 // the first bar lived in ~/.config/oxide/bar and was started from exec_once: the shell replaced it
                 c.exec_once.retain(|cmd| !cmd.contains(".config/oxide/bar"));
@@ -1099,6 +1106,17 @@ impl Config {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
             Err(e) => Err(Error::Io(e)),
         }
+    }
+
+    /// Load to change and save again: unlike `load().unwrap_or_default()`, a file that does not parse is never replaced
+    /// by defaults. It is copied to `oxide.toml.broken-<unix time>` and the error is returned, so the caller stops.
+    pub fn load_for_edit() -> Result<Self, Error> {
+        Self::load().inspect_err(|e| {
+            if matches!(e, Error::Parse(_)) {
+                let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+                let _ = std::fs::copy(Self::path(), Self::path().with_extension(format!("toml.broken-{t}")));
+            }
+        })
     }
 
     /// True when the bundled Oxide shell is what runs (bar, launcher, wallpaper): its own settings pages apply.
@@ -1333,6 +1351,30 @@ mod round_trip_tests {
         assert!(c.update.tagged_only);
         assert_eq!(c.floating.open, "maximized");
         assert_eq!(c.rules[0].sticky, None);
+    }
+
+    #[test]
+    fn broken_and_newer_files_are_kept() {
+        let d = std::env::temp_dir().join(format!("oxide-cfg-safety-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("oxide")).unwrap();
+        let old = std::env::var_os("XDG_CONFIG_HOME");
+        std::env::set_var("XDG_CONFIG_HOME", &d);
+        let f = d.join("oxide/oxide.toml");
+        std::fs::write(&f, "[general\ngaps_in = ").unwrap();
+        assert!(Config::load_for_edit().is_err());
+        let copies = std::fs::read_dir(d.join("oxide")).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with("oxide.toml.broken-")).count();
+        assert_eq!(copies, 1);
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), "[general\ngaps_in = ");
+        std::fs::write(&f, format!("config_version = {}\nfuture_key = 1\n", CONFIG_VERSION + 1)).unwrap();
+        let c = Config::load_for_edit().unwrap();
+        assert_eq!(c.config_version, CONFIG_VERSION + 1);
+        assert!(std::fs::read_to_string(d.join(format!("oxide/oxide.toml.bak-v{}", CONFIG_VERSION + 1))).unwrap().contains("future_key"));
+        match old {
+            Some(v) => std::env::set_var("XDG_CONFIG_HOME", v),
+            None => std::env::remove_var("XDG_CONFIG_HOME"),
+        }
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

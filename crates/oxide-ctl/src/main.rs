@@ -198,7 +198,11 @@ fn theme_cmd(args: &[String]) -> ! {
             }
         }
         Some("apply") if args.len() >= 2 => {
-            let mut cfg = Config::load().unwrap_or_default();
+            // a broken file is never overwritten with defaults: it is copied aside and nothing is saved
+            let mut cfg = Config::load_for_edit().unwrap_or_else(|e| {
+                eprintln!("oxide.toml cannot be read ({}{}); nothing was changed. A copy is kept as oxide.toml.broken-<time>; fix it with `oxide-ctl edit-config`.", e.short(), e.line().map(|l| format!(", line {l}")).unwrap_or_default());
+                std::process::exit(1)
+            });
             if !theme::presets().iter().any(|p| p.name == args[1]) {
                 eprintln!("unknown theme {}; try `oxide-ctl theme list`", args[1]);
                 std::process::exit(1)
