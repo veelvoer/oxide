@@ -3,7 +3,10 @@ use std::collections::HashSet;
 
 use smithay::{
     delegate_idle_inhibit, delegate_idle_notify, delegate_session_lock,
-    reexports::wayland_server::protocol::{wl_output::WlOutput, wl_surface::WlSurface},
+    reexports::{
+        wayland_protocols::ext::session_lock::v1::server::ext_session_lock_v1::ExtSessionLockV1,
+        wayland_server::{protocol::{wl_output::WlOutput, wl_surface::WlSurface}, Resource},
+    },
     output::Output,
     utils::SERIAL_COUNTER,
     wayland::{
@@ -12,7 +15,7 @@ use smithay::{
         session_lock::{LockSurface, SessionLockHandler, SessionLockManagerState, SessionLocker},
     },
 };
-use tracing::info;
+use tracing::{info, warn};
 
 use crate::state::Oxide;
 
@@ -20,6 +23,9 @@ use crate::state::Oxide;
 pub struct LockState {
     pub active: bool,
     pub surfaces: Vec<(Output, LockSurface)>,
+    /// the ext_session_lock that holds the session; only it may unlock, and no other client may take over
+    /// while it is alive
+    pub owner: Option<ExtSessionLockV1>,
 }
 
 impl SessionLockHandler for Oxide {
@@ -28,7 +34,15 @@ impl SessionLockHandler for Oxide {
     }
 
     fn lock(&mut self, confirmation: SessionLocker) {
+        // a second locker while the session is held by a living one is refused: it could otherwise unlock the
+        // session with its own unlock_and_destroy. Dropping the locker unconfirmed sends it `finished`.
+        if self.lock.active && self.lock.owner.as_ref().is_some_and(|o| o.is_alive()) {
+            warn!("session lock: refused a second locker while the session is locked");
+            drop(confirmation);
+            return;
+        }
         info!("session locked");
+        self.lock.owner = Some(confirmation.ext_session_lock().clone());
         // a locker that took over from one that died: its leftovers are gone
         self.lock.surfaces.clear();
         self.lock.active = true;
@@ -94,6 +108,12 @@ delegate_idle_inhibit!(Oxide);
 impl Oxide {
     pub fn locked(&self) -> bool {
         self.lock.active
+    }
+
+    /// Locked, but the client that locked is gone (crashed or killed): the session stays locked until a new locker
+    /// takes over or `ForceUnlock` drops it.
+    pub fn lock_orphaned(&self) -> bool {
+        self.lock.active && !self.lock.owner.as_ref().is_some_and(|o| o.is_alive())
     }
 
     /// While locked the keyboard belongs to a lock surface, whatever else asks for focus.

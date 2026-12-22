@@ -1,5 +1,9 @@
 //! Claude Messages API over raw HTTP (there is no official Rust SDK): streaming, tool use loop.
-use std::{io::BufRead, sync::atomic::Ordering, time::Duration};
+use std::{
+    io::BufRead,
+    sync::{atomic::Ordering, mpsc::RecvTimeoutError},
+    time::{Duration, Instant},
+};
 
 use oxide_config::ai::AiConfig;
 use serde_json::{json, Value};
@@ -78,11 +82,73 @@ fn endpoint(cfg: &AiConfig) -> String {
     format!("{}/v1/messages", cfg.base_url.trim_end_matches('/'))
 }
 
-fn post(cfg: &AiConfig, body: &Value, fallbacks: bool) -> Result<ureq::Response, String> {
-    let Some(key) = cfg.key() else {
-        return Err("No API key yet. Open Oxide Settings > Assistant and paste your Anthropic API key.".into());
-    };
-    let agent = ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(15)).timeout_read(Duration::from_secs(180)).build();
+/// Why a request failed, kept apart so the caller can decide to repair, retry or give up.
+#[derive(Debug)]
+pub enum ApiError {
+    NoKey,
+    Status { code: u16, msg: String, retry_after: Option<u64> },
+    Transport { kind: ureq::ErrorKind, msg: String },
+}
+
+impl ApiError {
+    /// Plain text for the user.
+    pub fn text(&self, model: &str) -> String {
+        match self {
+            ApiError::NoKey => "No API key yet. Open Oxide Settings > Assistant and paste your Anthropic API key.".into(),
+            ApiError::Status { code, msg, .. } => match code {
+                401 | 403 => format!("The API key was rejected ({code}). Check it in Settings > Assistant."),
+                404 => format!("Model {model} not found: check Settings > Assistant."),
+                429 => "Rate limited by the API. Wait a moment and try again.".into(),
+                529 | 503 => "The API is overloaded right now. Try again in a moment.".into(),
+                500 | 502 | 504 => format!("The API had a server error ({code}). Try again in a moment."),
+                _ => format!("API error {code}: {msg}"),
+            },
+            ApiError::Transport { kind, msg } => transport_text(*kind, msg),
+        }
+    }
+
+    /// How long to wait before try number `retries + 1`, or None when retrying makes no sense.
+    /// Busy or failing servers: 4 more tries (2, 4, 8, 16 s, or what `retry-after` says); no connection: 2.
+    fn retry_wait(&self, retries: u32) -> Option<u64> {
+        let backoff = 2u64 << retries.min(5);
+        match self {
+            ApiError::Status { code: 429 | 500 | 502 | 503 | 504 | 529, retry_after, .. } if retries < 4 => Some(retry_after.map_or(backoff, |s| s.clamp(1, 60))),
+            ApiError::Transport { kind: ureq::ErrorKind::Dns | ureq::ErrorKind::ConnectionFailed | ureq::ErrorKind::Io, .. } if retries < 2 => Some(backoff),
+            _ => None,
+        }
+    }
+
+    /// The state line the panel shows while waiting.
+    fn waiting_state(&self) -> &'static str {
+        match self {
+            ApiError::Status { code: 429, .. } => "rate_limited",
+            ApiError::Transport { .. } => "offline",
+            _ => "retrying",
+        }
+    }
+}
+
+pub fn transport_text(kind: ureq::ErrorKind, msg: &str) -> String {
+    let m = msg.to_lowercase();
+    if m.contains("certificate") || m.contains("tls") || m.contains("handshake") {
+        return "The secure connection (TLS) to the API failed: check the computer's clock, a proxy or a Wi-Fi login page.".into();
+    }
+    if m.contains("timed out") || m.contains("timeout") || m.contains("would block") {
+        return "The API did not answer in time. Check your connection and try again.".into();
+    }
+    match kind {
+        ureq::ErrorKind::Dns => "Could not look up the API address (DNS failed): you seem to be offline.".into(),
+        ureq::ErrorKind::ConnectionFailed => "Could not connect to the API: you seem to be offline.".into(),
+        ureq::ErrorKind::InvalidUrl | ureq::ErrorKind::UnknownScheme => "The API address in Settings > Assistant is not valid.".into(),
+        ureq::ErrorKind::ProxyConnect | ureq::ErrorKind::ProxyUnauthorized | ureq::ErrorKind::InvalidProxyUrl => "The proxy refused the connection to the API.".into(),
+        _ => "The connection to the API failed. Check your connection and try again.".into(),
+    }
+}
+
+fn post_raw(cfg: &AiConfig, body: &Value, fallbacks: bool) -> Result<ureq::Response, ApiError> {
+    let Some(key) = cfg.key() else { return Err(ApiError::NoKey) };
+    // a stalled connection is noticed by the reader (60 s without data); this is the socket's own limit behind it
+    let agent = ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(15)).timeout_read(Duration::from_secs(90)).build();
     let mut req = agent
         .post(&endpoint(cfg))
         .set("x-api-key", &key)
@@ -94,17 +160,36 @@ fn post(cfg: &AiConfig, body: &Value, fallbacks: bool) -> Result<ureq::Response,
     match req.send_json(body) {
         Ok(r) => Ok(r),
         Err(ureq::Error::Status(code, resp)) => {
+            let retry_after = resp.header("retry-after").and_then(|v| v.trim().parse::<f64>().ok()).map(|s| s.ceil().max(0.0) as u64);
             let text = resp.into_string().unwrap_or_default();
             let msg = serde_json::from_str::<Value>(&text).ok().and_then(|v| v["error"]["message"].as_str().map(str::to_string)).unwrap_or(text);
-            Err(match code {
-                401 | 403 => format!("The API key was rejected ({code}). Check it in Settings > Assistant."),
-                429 => "Rate limited by the API. Wait a moment and try again.".into(),
-                529 | 503 => "The API is overloaded right now. Try again in a moment.".into(),
-                _ => format!("API error {code}: {msg}"),
-            })
+            Err(ApiError::Status { code, msg, retry_after })
         }
-        Err(e) => Err(format!("Could not reach the API: {e}")),
+        Err(ureq::Error::Transport(t)) => {
+            log(&format!("transport: {t}"));
+            Err(ApiError::Transport { kind: t.kind(), msg: t.to_string() })
+        }
     }
+}
+
+fn post(cfg: &AiConfig, body: &Value, fallbacks: bool) -> Result<ureq::Response, String> {
+    post_raw(cfg, body, fallbacks).map_err(|e| e.text(&cfg.model))
+}
+
+fn status(state: &str, text: &str) {
+    emit(json!({"type": "status", "state": state, "text": text}));
+}
+
+/// Sleep `secs`, waking up for Stop. False when cancelled.
+fn sleep_unless_cancelled(agent: &Agent, secs: u64) -> bool {
+    let end = Instant::now() + Duration::from_secs(secs);
+    while Instant::now() < end {
+        if agent.cancel.load(Ordering::SeqCst) {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    !agent.cancel.load(Ordering::SeqCst)
 }
 
 /// One cheap request to verify key, model and network. Returns the model name.
@@ -263,23 +348,40 @@ struct Streamed {
     stop_category: Option<String>,
 }
 
-fn stream_once(agent: &mut Agent) -> Result<Streamed, String> {
+fn cancelled(content: Vec<Value>) -> Streamed {
+    Streamed { content, stop_reason: "cancelled".into(), stop_category: None }
+}
+
+/// Open the stream: repair the request after a 400, wait and retry when the API is busy or the network is gone.
+/// None: the user pressed Stop while waiting.
+fn connect(agent: &mut Agent) -> Result<Option<ureq::Response>, String> {
     let mut use_fallbacks = agent.cfg.fallbacks;
-    let mut attempts = 0;
-    let resp = loop {
+    let mut repairs = 0;
+    let mut retries = 0u32;
+    loop {
         let body = build_body(agent, use_fallbacks);
-        match post(&agent.cfg, &body, use_fallbacks && supports_fallbacks(&agent.cfg.model)) {
-            Ok(r) => break r,
-            Err(e) if use_fallbacks && (e.contains("fallback") || e.contains("beta")) => {
-                // the API does not know the fallback feature: continue without it
-                use_fallbacks = false;
-                agent.cfg.fallbacks = false;
+        let err = match post_raw(&agent.cfg, &body, use_fallbacks && supports_fallbacks(&agent.cfg.model)) {
+            Ok(r) => {
+                if retries > 0 {
+                    status("", "");
+                }
+                return Ok(Some(r));
             }
-            Err(e) if e.starts_with("API error 400") && attempts < 4 => {
+            Err(e) => e,
+        };
+        let text = err.text(&agent.cfg.model);
+        if use_fallbacks && (text.contains("fallback") || text.contains("beta")) {
+            // the API does not know the fallback feature: continue without it
+            use_fallbacks = false;
+            agent.cfg.fallbacks = false;
+            continue;
+        }
+        if let ApiError::Status { code: 400, msg, .. } = &err {
+            if repairs < 4 {
                 // a 400 is the request itself: repair the history, or switch off the feature the message names, and try again
-                attempts += 1;
-                log(&format!("400: {e}"));
-                let l = e.to_lowercase();
+                repairs += 1;
+                log(&format!("400: {msg}"));
+                let l = msg.to_lowercase();
                 if l.contains("cache_control") || l.contains("cache") {
                     agent.no_cache = true;
                 } else if l.contains("web_search") || l.contains("server tool") {
@@ -297,41 +399,133 @@ fn stream_once(agent: &mut Agent) -> Result<Streamed, String> {
                     agent.no_thinking = true;
                 } else {
                     repair(&mut agent.messages);
-                    if attempts >= 2 {
+                    if repairs >= 2 {
                         // still failing: drop everything but the newest request and tool state
                         let keep = agent.messages.iter().rposition(|m| m["role"] == "user" && m["content"].as_array().is_some_and(|c| c.iter().any(|b| b["type"] == "text"))).unwrap_or(0);
                         agent.messages.drain(..keep);
                     }
                 }
+                continue;
             }
-            Err(e) if (e.contains("overloaded") || e.contains("Rate limited")) && attempts < 2 => {
-                attempts += 1;
-                std::thread::sleep(Duration::from_secs(2 * attempts));
-            }
-            Err(e) => return Err(e),
         }
-    };
+        let Some(wait) = err.retry_wait(retries) else {
+            if retries > 0 {
+                status("", "");
+            }
+            return Err(text);
+        };
+        retries += 1;
+        let what = match err.waiting_state() {
+            "rate_limited" => "Rate limited",
+            "offline" => "No connection",
+            _ => "The API is busy",
+        };
+        status(err.waiting_state(), &format!("{what}: retrying in {wait} s ({retries}/{})", if matches!(err, ApiError::Transport { .. }) { 2 } else { 4 }));
+        if !sleep_unless_cancelled(agent, wait) {
+            status("", "");
+            return Ok(None);
+        }
+    }
+}
 
-    let reader = std::io::BufReader::new(resp.into_reader());
+#[derive(Default, Clone, Copy)]
+struct Usage {
+    input: u64,
+    output: u64,
+    cache_read: u64,
+    cache_write: u64,
+}
+
+enum StreamErr {
+    /// the API said it is overloaded in the middle of the reply: worth one more try
+    Retry(String),
+    Fatal(String),
+}
+
+/// No data for this long: the connection is dead even if the socket does not know it yet.
+const CHUNK_DEADLINE: Duration = Duration::from_secs(60);
+/// The whole reply (long thinking included) must be done in this time.
+const REPLY_DEADLINE: Duration = Duration::from_secs(15 * 60);
+
+fn stream_once(agent: &mut Agent) -> Result<Streamed, String> {
+    let mut retried = false;
+    loop {
+        let Some(resp) = connect(agent)? else { return Ok(cancelled(vec![])) };
+        let mut usage = Usage::default();
+        let res = read_stream(agent, resp, &mut usage);
+        // what was used counts, also when the reply broke off or was stopped
+        let usd = cost(&agent.cfg.model, usage.input, usage.output, usage.cache_read, usage.cache_write);
+        agent.turn_usd += usd;
+        agent.total_usd += usd;
+        emit(json!({"type": "usage", "input": usage.input, "output": usage.output, "cached": usage.cache_read, "usd": usd, "total_usd": agent.total_usd}));
+        match res {
+            Ok(s) => return Ok(s),
+            Err(StreamErr::Retry(m)) if !retried => {
+                retried = true;
+                log(&format!("stream error, retrying once: {m}"));
+                status("retrying", "The API is busy: retrying in 3 s");
+                if !sleep_unless_cancelled(agent, 3) {
+                    status("", "");
+                    return Ok(cancelled(vec![]));
+                }
+                status("", "");
+            }
+            Err(StreamErr::Retry(m) | StreamErr::Fatal(m)) => return Err(m),
+        }
+    }
+}
+
+/// Read the server-sent events. The socket is read on its own thread so Stop and the deadlines work even when the
+/// connection hangs (the thread ends at the socket's read timeout; dropping the receiver ends it at the next line).
+fn read_stream(agent: &mut Agent, resp: ureq::Response, usage: &mut Usage) -> Result<Streamed, StreamErr> {
+    let (tx, rx) = std::sync::mpsc::sync_channel::<std::io::Result<String>>(512);
+    let reader = resp.into_reader();
+    std::thread::spawn(move || {
+        for line in std::io::BufReader::new(reader).lines() {
+            let end = line.is_err();
+            if tx.send(line).is_err() || end {
+                break;
+            }
+        }
+    });
     let mut blocks: Vec<Value> = vec![];
     let mut partial_json: Vec<String> = vec![];
     let mut stop_reason = String::new();
     let mut category = None;
-    let (mut in_tokens, mut out_tokens, mut cache_read, mut cache_write) = (0u64, 0u64, 0u64, 0u64);
+    let mut finished = false;
+    let started = Instant::now();
+    let mut last = Instant::now();
 
-    for line in reader.lines() {
+    loop {
         if agent.cancel.load(Ordering::SeqCst) {
-            return Ok(Streamed { content: finish_blocks(blocks, partial_json), stop_reason: "cancelled".into(), stop_category: None });
+            return Ok(cancelled(finish_blocks(blocks, partial_json)));
         }
-        let line = line.map_err(|e| format!("connection lost: {e}"))?;
+        let line = match rx.recv_timeout(Duration::from_millis(200)) {
+            Ok(Ok(l)) => l,
+            Ok(Err(e)) => {
+                log(&format!("stream read: {e}"));
+                return Err(StreamErr::Fatal("Connection lost: the reply is incomplete.".into()));
+            }
+            Err(RecvTimeoutError::Timeout) => {
+                if last.elapsed() > CHUNK_DEADLINE {
+                    return Err(StreamErr::Fatal("The connection stalled (no data for a minute): the reply is incomplete.".into()));
+                }
+                if started.elapsed() > REPLY_DEADLINE {
+                    return Err(StreamErr::Fatal("The reply took too long and was stopped.".into()));
+                }
+                continue;
+            }
+            Err(RecvTimeoutError::Disconnected) => break,
+        };
+        last = Instant::now();
         let Some(data) = line.strip_prefix("data:") else { continue };
         let Ok(ev) = serde_json::from_str::<Value>(data.trim()) else { continue };
         match ev["type"].as_str().unwrap_or("") {
             "message_start" => {
                 let u = &ev["message"]["usage"];
-                in_tokens = u["input_tokens"].as_u64().unwrap_or(0);
-                cache_read = u["cache_read_input_tokens"].as_u64().unwrap_or(0);
-                cache_write = u["cache_creation_input_tokens"].as_u64().unwrap_or(0);
+                usage.input = u["input_tokens"].as_u64().unwrap_or(0);
+                usage.cache_read = u["cache_read_input_tokens"].as_u64().unwrap_or(0);
+                usage.cache_write = u["cache_creation_input_tokens"].as_u64().unwrap_or(0);
             }
             "content_block_start" => {
                 let idx = ev["index"].as_u64().unwrap_or(0) as usize;
@@ -343,7 +537,11 @@ fn stream_once(agent: &mut Agent) -> Result<Streamed, String> {
                 match b["type"].as_str() {
                     Some("text") => emit(json!({"type": "assistant_start"})),
                     Some("thinking") | Some("redacted_thinking") => emit(json!({"type": "thinking"})),
-                    Some("server_tool_use") => emit(json!({"type": "tool_start", "id": 0, "name": "web_search", "input": {}})),
+                    Some("server_tool_use") => {
+                        // what a web search brings back is not the user speaking: no learning from this request
+                        agent.tainted = true;
+                        emit(json!({"type": "tool_start", "id": 0, "name": "web_search", "input": {}}))
+                    }
                     _ => {}
                 }
                 blocks[idx] = b;
@@ -384,19 +582,21 @@ fn stream_once(agent: &mut Agent) -> Result<Streamed, String> {
                     stop_reason = r.to_string();
                 }
                 category = ev["delta"]["stop_details"]["category"].as_str().map(str::to_string);
-                out_tokens = ev["usage"]["output_tokens"].as_u64().unwrap_or(out_tokens);
+                usage.output = ev["usage"]["output_tokens"].as_u64().unwrap_or(usage.output);
             }
+            "message_stop" => finished = true,
             "error" => {
-                let m = ev["error"]["message"].as_str().unwrap_or("stream error");
-                return Err(m.to_string());
+                let m = ev["error"]["message"].as_str().unwrap_or("stream error").to_string();
+                let kind = ev["error"]["type"].as_str().unwrap_or("");
+                return Err(if matches!(kind, "overloaded_error" | "api_error") { StreamErr::Retry(format!("The API is overloaded right now ({m}). Try again in a moment.")) } else { StreamErr::Fatal(m) });
             }
             _ => {}
         }
     }
-    let usd = cost(&agent.cfg.model, in_tokens, out_tokens, cache_read, cache_write);
-    agent.turn_usd += usd;
-    agent.total_usd += usd;
-    emit(json!({"type": "usage", "input": in_tokens, "output": out_tokens, "cached": cache_read, "usd": usd, "total_usd": agent.total_usd}));
+    if !finished {
+        // the server closed the connection before the end: what came is not the whole answer
+        return Err(StreamErr::Fatal("Connection lost: the reply is incomplete.".into()));
+    }
     Ok(Streamed { content: finish_blocks(blocks, partial_json), stop_reason, stop_category: category })
 }
 
@@ -478,12 +678,24 @@ fn run_tool(agent: &mut Agent, b: &Value) -> Value {
     let (ask, risk) = safety::needs_confirmation(&agent.cfg.permission, &name, &input);
     if ask {
         emit(json!({"type": "confirm", "id": cid, "name": name, "summary": safety::summarize(&name, &input), "risk": risk}));
-        if !agent.wait_confirm(cid) {
-            emit(json!({"type": "tool_result", "id": cid, "name": name, "ok": false, "output": "Denied", "has_image": false}));
-            return result(false, "The user did not allow this action. Do not retry it; ask what they want instead.".into(), None);
+        match agent.wait_confirm(cid) {
+            Some(true) => {}
+            Some(false) => {
+                emit(json!({"type": "tool_result", "id": cid, "name": name, "ok": false, "output": "Denied", "has_image": false}));
+                return result(false, "The user did not allow this action. Do not retry it; ask what they want instead.".into(), None);
+            }
+            None => {
+                emit(json!({"type": "tool_result", "id": cid, "name": name, "ok": false, "output": "Denied (no answer within 2 minutes)", "has_image": false}));
+                return result(false, "The user did not answer the permission question within 2 minutes, so it counts as declined. Do not retry it; ask what they want instead.".into(), None);
+            }
         }
     }
-    let out = tools::execute(&name, &input);
+    // what comes from the web, the clipboard or the screen is not the user speaking: no learning from this request
+    if matches!(name.as_str(), "fetch_url" | "screenshot") || (name == "clipboard" && !input["text"].is_string()) {
+        agent.tainted = true;
+    }
+    // (reaching an internal address needs this explicit OK; "full" mode does not give it)
+    let out = tools::execute_confirmed(&name, &input, ask);
     {
         let short = |s: &str, n: usize| s.chars().take(n).collect::<String>().replace('\n', " ");
         agent.trace.push(format!("{}({}) -> {}: {}", name, short(&input.to_string(), 160), if out.ok { "ok" } else { "ERROR" }, short(&out.text, 160)));
@@ -525,9 +737,24 @@ pub fn last_reply_text(messages: &[Value]) -> String {
 
 const LEARN_PROMPT: &str = "You maintain the long-term memory and the personality of a personal assistant that controls a Linux computer. You get the user's profile, the relevant known facts, the known lessons, the latest exchange and a trace of the tool calls it made. Answer ONLY with JSON: {\"add\": [], \"remove\": [], \"lessons\": [], \"drop_lessons\": [], \"style\": \"\", \"traits\": {\"humor\": 0, \"directness\": 0, \"warmth\": 0, \"chattiness\": 0}}.\nadd: new lasting facts about the user (name, preferences, routines, apps and devices used, how they want the assistant to behave, corrections, recurring people or projects). One short sentence each, third person. remove: facts (copied exactly) made obsolete or contradicted.\nlessons: concrete, reusable tips for the assistant itself so it needs fewer steps next time, drawn from the trace: a command or tool that failed and what worked instead, something that is installed or missing on this machine, a wrong assumption, a detour that a direct call would have avoided, or something the user had to correct. Short imperative sentences (\"Use wpctl, pactl is not installed.\"). Only generalisable tips, nothing about one-off content. drop_lessons: known lessons (copied exactly) that turned out wrong.\nstyle: ONLY when this exchange shows how the user wants the assistant to talk or behave (shorter, funnier, no jokes, more detail, swear a little, stop asking, call me X): the full updated description in at most 200 characters, otherwise an empty string.\ntraits: how the personality should move, -1, 0 or 1 each, only from clear signals: the user jokes back or asks for more humor (humor +1) or is annoyed by jokes (-1); wants it blunter or more to the point (directness +1) or gentler (-1); is warm, thanks it, shares personal things (warmth +1) or is cold and irritated (-1); wants more detail or chat (chattiness +1) or shorter answers (-1). Almost always all 0.\nNothing about one-off commands, temporary states or screen contents. When in doubt: empty lists and zeros. No duplicates.";
 
+/// What the background learning call needs from the request that just ended.
+pub struct LearnJob {
+    cfg: AiConfig,
+    no_effort: bool,
+    trace: Vec<String>,
+    turn_usd: f64,
+    user_text: String,
+    reply: String,
+}
+
+/// One learning call at a time: they read and write the same memory files.
+static LEARNING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// After a request: one cheap call lets the model keep what is worth remembering and teach itself from
-/// errors and detours (the tool trace), so the next request needs fewer steps.
-pub fn learn(agent: &mut Agent, user_text: &str, reply: &str) {
+/// errors and detours (the tool trace), so the next request needs fewer steps. It runs on its own thread so the
+/// next request does not wait; what it costs is added to the total (and to the next request's spending).
+/// Requests that brought in text from outside (web, clipboard, screen) teach nothing: that text could plant "facts".
+pub fn learn(agent: &mut Agent, user_text: &str, reply: &str) -> Option<std::thread::JoinHandle<()>> {
     let had_error = agent.trace.iter().any(|t| t.contains("-> ERROR"));
     let long = agent.trace.len() >= 4;
     let correction = {
@@ -536,14 +763,56 @@ pub fn learn(agent: &mut Agent, user_text: &str, reply: &str) {
     };
     let facts_worth = user_text.trim().chars().count() >= 8;
     if !agent.cfg.learn || agent.cfg.key().is_none() || !(had_error || long || correction || facts_worth) {
-        return;
+        return None;
     }
+    if agent.tainted {
+        log("learning skipped: the request used outside content (web, clipboard or screen)");
+        return None;
+    }
+    if agent.turn_usd >= agent.cfg.cost_cap {
+        return None;
+    }
+    let job = LearnJob { cfg: agent.cfg.clone(), no_effort: agent.no_effort, trace: agent.trace.clone(), turn_usd: agent.turn_usd, user_text: user_text.to_string(), reply: reply.to_string() };
+    let spent = agent.bg_usd.clone();
+    Some(std::thread::spawn(move || {
+        let _one = LEARNING.lock();
+        let usd = learn_now(&job);
+        if let Ok(mut s) = spent.lock() {
+            *s += usd;
+        }
+    }))
+}
+
+/// One small call with a JSON answer; returns the text and what it cost.
+fn small_call(cfg: &AiConfig, no_effort: bool, system: &str, input: String, max_tokens: u32) -> Option<(String, f64)> {
+    let mut cfg = cfg.clone();
+    cfg.model = "claude-haiku-5-5".into();
+    let mut body = json!({"model": cfg.model, "max_tokens": max_tokens, "system": system, "messages": [{"role": "user", "content": input}]});
+    if !no_effort {
+        body["output_config"] = json!({"effort": "low"});
+    }
+    let resp = post(&cfg, &body, false).ok()?;
+    let v = resp.into_json::<Value>().ok()?;
+    let u = &v["usage"];
+    let usd = cost(&cfg.model, u["input_tokens"].as_u64().unwrap_or(0), u["output_tokens"].as_u64().unwrap_or(0), 0, 0);
+    let raw: String = v["content"].as_array().map(|c| c.iter().filter_map(|b| b["text"].as_str()).collect()).unwrap_or_default();
+    Some((raw, usd))
+}
+
+fn json_in(raw: &str) -> Option<Value> {
+    let (a0, b0) = (raw.find('{')?, raw.rfind('}')?);
+    serde_json::from_str::<Value>(raw.get(a0..=b0)?).ok()
+}
+
+/// Returns dollars spent.
+fn learn_now(job: &LearnJob) -> f64 {
+    let user_text = job.user_text.as_str();
     // only what is related to this exchange goes along (the memory can be large, this call stays small)
     let known = crate::memory::relevant(user_text, 12);
     let lessons = crate::memory::relevant_lessons(user_text, 8);
     let prof = oxide_config::ai::Profile::load();
     let list = |v: &[String]| if v.is_empty() { "(none)".to_string() } else { v.iter().map(|f| format!("- {f}")).collect::<Vec<_>>().join("\n") };
-    let trace = if agent.trace.is_empty() { "(no tools used)".to_string() } else { agent.trace.iter().take(14).map(|t| format!("- {t}")).collect::<Vec<_>>().join("\n") };
+    let trace = if job.trace.is_empty() { "(no tools used)".to_string() } else { job.trace.iter().take(14).map(|t| format!("- {t}")).collect::<Vec<_>>().join("\n") };
     let input = format!(
         "Profile card: {}\nCurrent style: {}\n\nRelevant known facts:\n{}\n\nRelevant known lessons:\n{}\n\nUser: {}\nAssistant: {}\nTool trace ({} calls, {} errors, ${:.4} spent):\n{}",
         if prof.card.is_empty() { "(none yet)" } else { prof.card.as_str() },
@@ -551,26 +820,14 @@ pub fn learn(agent: &mut Agent, user_text: &str, reply: &str) {
         list(&known),
         list(&lessons),
         user_text.chars().take(600).collect::<String>(),
-        reply.chars().take(400).collect::<String>(),
-        agent.trace.len(),
-        agent.trace.iter().filter(|t| t.contains("-> ERROR")).count(),
-        agent.turn_usd,
+        job.reply.chars().take(400).collect::<String>(),
+        job.trace.len(),
+        job.trace.iter().filter(|t| t.contains("-> ERROR")).count(),
+        job.turn_usd,
         trace
     );
-    let mut cfg = agent.cfg.clone();
-    cfg.model = "claude-haiku-5-5".into();
-    let mut body = json!({"model": cfg.model, "max_tokens": 600, "system": LEARN_PROMPT, "messages": [{"role": "user", "content": input}]});
-    if !agent.no_effort {
-        body["output_config"] = json!({"effort": "low"});
-    }
-    let Ok(resp) = post(&cfg, &body, false) else { return };
-    let Ok(v) = resp.into_json::<Value>() else { return };
-    let u = &v["usage"];
-    let usd = cost(&cfg.model, u["input_tokens"].as_u64().unwrap_or(0), u["output_tokens"].as_u64().unwrap_or(0), 0, 0);
-    agent.total_usd += usd;
-    let raw: String = v["content"].as_array().map(|c| c.iter().filter_map(|b| b["text"].as_str()).collect()).unwrap_or_default();
-    let (Some(a0), Some(b0)) = (raw.find('{'), raw.rfind('}')) else { return };
-    let Ok(data) = serde_json::from_str::<Value>(&raw[a0..=b0]) else { return };
+    let Some((raw, mut usd)) = small_call(&job.cfg, job.no_effort, LEARN_PROMPT, input, 600) else { return 0.0 };
+    let Some(data) = json_in(&raw) else { return usd };
     let strs = |k: &str| data[k].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(str::to_string)).collect::<Vec<_>>();
     for old in strs("remove") {
         crate::memory::remove_exact(&old);
@@ -599,7 +856,10 @@ pub fn learn(agent: &mut Agent, user_text: &str, reply: &str) {
             log(&format!("personality: style={:?} humor={} directness={} warmth={} chattiness={}", p.style, p.humor, p.directness, p.warmth, p.chattiness));
         }
     }
-    consolidate(agent);
+    // the tidy-up call too stays inside the request's cost limit
+    if job.turn_usd + usd < job.cfg.cost_cap {
+        usd += consolidate(&job.cfg, job.no_effort);
+    }
     let mut learned = vec![];
     for l in strs("lessons") {
         if crate::memory::add_lesson(&l) {
@@ -609,40 +869,30 @@ pub fn learn(agent: &mut Agent, user_text: &str, reply: &str) {
     if !learned.is_empty() {
         log(&format!("lessons: {}", learned.join(" | ")));
     }
+    usd
 }
 
 const CONSOLIDATE_PROMPT: &str = "You keep the memory of a personal assistant compact. You get the user's current profile card and all the facts known about them. Answer ONLY with JSON: {\"card\": \"...\", \"keep\": [\"...\"]}.\ncard: who the user is in one paragraph of at most 600 characters (name, what they do, how they use the computer, strong preferences, people and projects that keep coming back), written for the assistant, third person, no filler.\nkeep: the facts worth keeping as separate short sentences (copy them, merge duplicates and near-duplicates into one, drop what is obsolete, one-off or already covered by the card), at most 60, the most useful first.";
 
 /// Now and then (a dozen new facts, or a week) the memory is tidied by one small call: the facts are merged and pruned and the
 /// profile card is rewritten. This is what keeps what every request carries small, however long they have known each other.
-fn consolidate(agent: &mut Agent) {
+fn consolidate(cfg: &AiConfig, no_effort: bool) -> f64 {
     let mut p = oxide_config::ai::Profile::load();
     let facts = crate::memory::all();
     let week = 7 * 86400;
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     let due = facts.len() >= 8 && (p.added_since >= 12 || facts.len() > 100 || (p.added_since >= 4 && now.saturating_sub(p.card_at) > week) || (p.card.is_empty() && p.added_since >= 6));
-    if !due || agent.cfg.key().is_none() {
-        return;
+    if !due || cfg.key().is_none() {
+        return 0.0;
     }
     let input = format!("Profile card now: {}\n\nFacts ({}):\n{}", if p.card.is_empty() { "(none yet)" } else { p.card.as_str() }, facts.len(), facts.iter().map(|f| format!("- {f}")).collect::<Vec<_>>().join("\n"));
-    let mut cfg = agent.cfg.clone();
-    cfg.model = "claude-haiku-5-5".into();
-    let mut body = json!({"model": cfg.model, "max_tokens": 3000, "system": CONSOLIDATE_PROMPT, "messages": [{"role": "user", "content": input}]});
-    if !agent.no_effort {
-        body["output_config"] = json!({"effort": "low"});
-    }
-    let Ok(resp) = post(&cfg, &body, false) else { return };
-    let Ok(v) = resp.into_json::<Value>() else { return };
-    let u = &v["usage"];
-    agent.total_usd += cost(&cfg.model, u["input_tokens"].as_u64().unwrap_or(0), u["output_tokens"].as_u64().unwrap_or(0), 0, 0);
-    let raw: String = v["content"].as_array().map(|c| c.iter().filter_map(|b| b["text"].as_str()).collect()).unwrap_or_default();
-    let (Some(a0), Some(b0)) = (raw.find('{'), raw.rfind('}')) else { return };
-    let Ok(data) = serde_json::from_str::<Value>(&raw[a0..=b0]) else { return };
+    let Some((raw, usd)) = small_call(cfg, no_effort, CONSOLIDATE_PROMPT, input, 3000) else { return 0.0 };
+    let Some(data) = json_in(&raw) else { return usd };
     let keep: Vec<String> = data["keep"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(|s| s.trim().chars().take(200).collect::<String>())).filter(|s| s.len() >= 4).take(60).collect();
     // a broken answer must not wipe the memory: it has to keep a sensible share
     if keep.len() * 4 < facts.len().min(60) {
         log("consolidation refused: it kept too little");
-        return;
+        return usd;
     }
     crate::memory::replace_all(&keep);
     if let Some(card) = data["card"].as_str().map(str::trim).filter(|s| s.len() > 20) {
@@ -652,6 +902,7 @@ fn consolidate(agent: &mut Agent) {
     p.card_at = now;
     p.save();
     log(&format!("memory consolidated: {} facts -> {}", facts.len(), keep.len()));
+    usd
 }
 
 /// Errors worth keeping for later: ~/.cache/oxide/ai.log
@@ -660,7 +911,8 @@ pub fn log(line: &str) {
     let dir = std::env::var_os("XDG_CACHE_HOME").map(std::path::PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".cache"))).map(|d| d.join("oxide"));
     if let Some(d) = dir {
         let _ = std::fs::create_dir_all(&d);
-        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(d.join("ai.log")) {
+        use std::os::unix::fs::OpenOptionsExt;
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).mode(0o600).open(d.join("ai.log")) {
             let _ = writeln!(f, "{line}");
         }
     }
@@ -684,6 +936,67 @@ mod tests {
         assert_eq!(next[0]["tool_use_id"], "t1");
         // the unfinished web search is gone
         assert!(m[1]["content"].as_array().unwrap().iter().all(|b| b["type"] != "server_tool_use"));
+    }
+
+    fn test_agent() -> Agent {
+        let (_tx, rx) = std::sync::mpsc::channel();
+        Agent {
+            cfg: AiConfig::default(),
+            rx,
+            cancel: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            messages: vec![],
+            next_id: 1,
+            turn_usd: 0.0,
+            total_usd: 0.0,
+            trace: vec![],
+            no_cache: false,
+            no_web: false,
+            no_effort: false,
+            no_thinking: false,
+            tainted: false,
+            bg_usd: Default::default(),
+            learning: None,
+        }
+    }
+
+    fn sse(events: &[Value]) -> ureq::Response {
+        let body: String = events.iter().map(|e| format!("event: {}\ndata: {e}\n\n", e["type"].as_str().unwrap_or(""))).collect();
+        ureq::Response::new(200, "OK", &body).unwrap()
+    }
+
+    #[test]
+    fn a_stream_without_message_stop_is_incomplete() {
+        let mut a = test_agent();
+        let start = json!({"type": "message_start", "message": {"usage": {"input_tokens": 1000}}});
+        let text = [json!({"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}}), json!({"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "hi"}})];
+        let mut u = Usage::default();
+        let r = read_stream(&mut a, sse(&[start.clone(), text[0].clone(), text[1].clone()]), &mut u);
+        assert!(matches!(r, Err(StreamErr::Fatal(ref m)) if m.contains("incomplete")));
+        // what was used still counts
+        assert_eq!(u.input, 1000);
+        let done = [json!({"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": 3}}), json!({"type": "message_stop"})];
+        let r = read_stream(&mut a, sse(&[start.clone(), text[0].clone(), text[1].clone(), done[0].clone(), done[1].clone()]), &mut u);
+        assert!(matches!(r, Ok(ref s) if s.stop_reason == "end_turn"));
+        let over = json!({"type": "error", "error": {"type": "overloaded_error", "message": "Overloaded"}});
+        assert!(matches!(read_stream(&mut a, sse(&[start, over]), &mut u), Err(StreamErr::Retry(_))));
+    }
+
+    #[test]
+    fn errors_read_plainly_and_busy_servers_are_retried() {
+        let st = |code: u16, ra: Option<u64>| ApiError::Status { code, msg: "x".into(), retry_after: ra };
+        assert_eq!(st(404, None).text("claude-x"), "Model claude-x not found: check Settings > Assistant.");
+        assert!(st(401, None).text("m").contains("rejected"));
+        for code in [429, 500, 502, 503, 504, 529] {
+            assert_eq!(st(code, None).retry_wait(0), Some(2), "{code}");
+            assert_eq!(st(code, None).retry_wait(3), Some(16));
+            assert_eq!(st(code, None).retry_wait(4), None);
+        }
+        assert_eq!(st(429, Some(7)).retry_wait(0), Some(7));
+        assert_eq!(st(400, None).retry_wait(0), None);
+        assert_eq!(st(404, None).retry_wait(0), None);
+        assert!(transport_text(ureq::ErrorKind::Dns, "dns failed").contains("offline"));
+        assert!(transport_text(ureq::ErrorKind::Io, "invalid peer certificate").contains("TLS"));
+        assert!(transport_text(ureq::ErrorKind::Io, "timed out reading response").contains("in time"));
     }
 
     #[test]
