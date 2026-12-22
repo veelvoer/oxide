@@ -444,7 +444,7 @@ fn parse_wpctl(status: &str, section: &str) -> Vec<AudioDev> {
                 None => (rest.trim().to_string(), String::new()),
             };
             let volume = vol.split_whitespace().skip_while(|w| *w != "vol:").nth(1).and_then(|v| v.parse().ok()).unwrap_or(0.0);
-            out.push(AudioDev { id, name, volume, muted: vol.contains("MUTED()"), default });
+            out.push(AudioDev { id, name, volume, muted: vol.split_whitespace().any(|w| w.starts_with("MUTED")), default });
         }
     }
     out
@@ -573,11 +573,24 @@ mod tests {
 
     #[test]
     fn wpctl_sections() {
-        let s = "Audio\n ├─ Devices:\n │     110. Foo [alsa]\n │  \n ├─ Sinks:\n │      76. HDMI [vol: 1.00]\n │  *   97. Speaker [vol: 0.55 MUTED()]\n │  \n ├─ Sources:\n │  *   73. Mic [vol: 0.94]\n │  \n ├─ Filters:\n";
+        // as `wpctl status` prints it (PipeWire 1.x): "[vol: 0.55 MUTED]"
+        let s = "Audio\n ├─ Devices:\n │     110. Foo [alsa]\n │  \n ├─ Sinks:\n │      76. HDMI [vol: 1.00]\n │  *   97. Speaker [vol: 0.55 MUTED]\n │  \n ├─ Sources:\n │  *   73. Mic [vol: 0.94]\n │  \n ├─ Filters:\n";
         let sinks = parse_wpctl(s, "Sinks:");
         assert_eq!(sinks.len(), 2);
+        assert!(!sinks[0].muted && !sinks[0].default);
         assert!(sinks[1].default && sinks[1].muted);
         assert!((sinks[1].volume - 0.55).abs() < 1e-6);
-        assert_eq!(parse_wpctl(s, "Sources:").len(), 1);
+        let sources = parse_wpctl(s, "Sources:");
+        assert_eq!(sources.len(), 1);
+        assert!(sources[0].default && !sources[0].muted);
+    }
+
+    #[test]
+    fn wpctl_mute_older_format() {
+        // the format the parser was first written against; keep reading it
+        let s = " ├─ Sinks:\n │  *   97. Speaker [vol: 0.40 MUTED()]\n │  \n";
+        let sinks = parse_wpctl(s, "Sinks:");
+        assert!(sinks[0].muted);
+        assert!((sinks[0].volume - 0.40).abs() < 1e-6);
     }
 }
