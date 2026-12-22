@@ -53,5 +53,10 @@ idle-inhibit, pointer-constraints, relative-pointer, tablet, and XWayland.
 
 ## Vendored smithay
 
-`vendor/smithay` is smithay 0.7 with one patch: it tolerates a client committing after destroying a layer surface
-(Quickshell does that when a popup closes). See the comment in the root `Cargo.toml`.
+`vendor/smithay` is smithay 0.7 with two patches:
+
+* it tolerates a client committing after destroying a layer surface (Quickshell does that when a popup closes).
+  See the comment in the root `Cargo.toml`.
+* `wayland/session_lock/lock.rs`: `unlock_and_destroy` on a lock that was never confirmed posts the protocol error
+  and stops there (upstream went on to unlock the session, so any client could unlock the screen); the same `return`
+  after the `destroy`-while-locked error.

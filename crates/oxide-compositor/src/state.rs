@@ -523,7 +523,7 @@ impl Oxide {
             xwm: None,
             xwayland_shell_state: smithay::wayland::xwayland_shell::XWaylandShellState::new::<Self>(&dh),
             or_windows: vec![],
-            session_lock_state: smithay::wayland::session_lock::SessionLockManagerState::new::<Self, _>(&dh, |_| true),
+            session_lock_state: smithay::wayland::session_lock::SessionLockManagerState::new::<Self, _>(&dh, trusted),
             lock: Default::default(),
             idle_notifier_state: smithay::wayland::idle_notify::IdleNotifierState::new(&dh, loop_handle.clone()),
             idle_inhibit_state: smithay::wayland::idle_inhibit::IdleInhibitManagerState::new::<Self>(&dh),
