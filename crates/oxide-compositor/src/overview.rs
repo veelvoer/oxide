@@ -149,7 +149,7 @@ impl Oxide {
     /// Pointer moved (global position). Returns true when the overview took the event.
     pub fn overview_motion(&mut self, global: Point<f64, Logical>) -> bool {
         let Some(mi) = self.overview.as_ref().filter(|o| !o.closing).map(|o| o.mon) else { return false };
-        let Some(geo) = self.space.output_geometry(&self.monitors[mi].output) else { return false };
+        let Some(geo) = self.monitors.get(mi).and_then(|m| self.space.output_geometry(&m.output)) else { return false };
         let pos = global - geo.loc.to_f64();
         let hover = self.overview_cell_under(mi, pos);
         let press = self.overview.as_ref().and_then(|o| o.press);
@@ -177,7 +177,7 @@ impl Oxide {
     /// Left button in the overview. Returns true when the overview took the event.
     pub fn overview_button(&mut self, pressed: bool) -> bool {
         let Some(mi) = self.overview.as_ref().filter(|o| !o.closing).map(|o| o.mon) else { return false };
-        let Some(geo) = self.space.output_geometry(&self.monitors[mi].output) else { return false };
+        let Some(geo) = self.monitors.get(mi).and_then(|m| self.space.output_geometry(&m.output)) else { return false };
         let pos = self.pointer.current_location() - geo.loc.to_f64();
         if pressed {
             if let Some(o) = self.overview.as_mut() {
@@ -227,11 +227,11 @@ impl Oxide {
         if p < 1.0 {
             self.dirty = true; // keep animating
         }
-        let Some(geo) = self.space.output_geometry(&self.monitors[mi].output) else { return };
+        let Some(geo) = self.monitors.get(mi).and_then(|m| self.space.output_geometry(&m.output)) else { return };
         let accent = oxide_config::parse_color(&oxide_config::theme::palette(&self.config.theme).accent).unwrap_or([0.5, 0.6, 0.9, 1.0]);
         let cells = self.overview_cells(mi);
         let (hover, drag) = self.overview.as_ref().map_or((None, None), |o| (o.hover, o.drag));
-        let cur = self.monitors[mi].ws;
+        let Some(cur) = self.monitors.get(mi).map(|m| m.ws) else { return };
         // stable ids: 3 per cell (outline top/bottom/left/right share one) + backdrop
         let need = cells.len() * 5 + 1;
         if let Some(o) = self.overview.as_mut() {
