@@ -895,6 +895,22 @@ impl Oxide {
             self.display_handle.remove_global::<Oxide>(g.clone());
         }
         self.space.unmap_output(output);
+        // things that remember a monitor by its index: close them on the monitor that goes, shift the later ones
+        if let Some(gone) = self.monitors.iter().position(|m| &m.output == output) {
+            if self.overview.as_ref().is_some_and(|o| o.mon == gone) {
+                self.overview = None;
+            } else if let Some(o) = self.overview.as_mut().filter(|o| o.mon > gone) {
+                o.mon -= 1;
+            }
+            if self.ws_anim.as_ref().is_some_and(|a| a.mon == gone) {
+                self.ws_anim = None;
+            } else if let Some(a) = self.ws_anim.as_mut().filter(|a| a.mon > gone) {
+                a.mon -= 1;
+            }
+            if self.focused_mon > gone {
+                self.focused_mon -= 1;
+            }
+        }
         self.monitors.retain(|m| &m.output != output);
         if self.focused_mon >= self.monitors.len() {
             self.focused_mon = 0;
