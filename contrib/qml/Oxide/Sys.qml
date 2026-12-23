@@ -30,14 +30,26 @@ Singleton {
 
     // ---- network and bluetooth ----
     readonly property var adapter: Bluetooth.defaultAdapter
-    readonly property var wifi: Networking.devices.values.find(d => d.type === DeviceType.Wifi)
-    readonly property var wifiNet: wifi ? wifi.networks.values.find(n => n.connected) : null
+    // the Networking service needs NetworkManager on D-Bus; without it every list is empty
+    readonly property bool networkUp: Networking.backend === NetworkBackendType.NetworkManager
+    readonly property var wifi: Networking.devices.values.find(d => d.type === DeviceType.Wifi) || null
+    readonly property var wifiNet: wifi ? wifi.networks.values.find(n => n.connected) || null : null
+    // a connected cable (a desktop PC often has no Wi-Fi at all)
+    readonly property var wired: Networking.devices.values.find(d => d.type === DeviceType.Wired && d.connected) || null
+    readonly property bool online: !!wifiNet || !!wired
     readonly property string wifiIcon: {
-        if (!Networking.wifiEnabled) return "wifi-off";
-        if (!wifiNet) return "wifi-strength-off-outline";
-        const s = wifiNet.signalStrength;
-        return s >= 0.75 ? "wifi-strength-4" : s >= 0.5 ? "wifi-strength-3" : s >= 0.25 ? "wifi-strength-2" : "wifi-strength-1";
+        if (!networkUp) return "wifi-off";
+        if (wifiNet) {
+            const s = wifiNet.signalStrength;
+            return s >= 0.75 ? "wifi-strength-4" : s >= 0.5 ? "wifi-strength-3" : s >= 0.25 ? "wifi-strength-2" : "wifi-strength-1";
+        }
+        if (wired) return "ethernet";
+        if (!wifi) return "wifi-strength-off-outline";
+        return Networking.wifiEnabled ? "wifi-strength-off-outline" : "wifi-off";
     }
+    // one line for tooltips and quick settings
+    readonly property string networkLabel: !networkUp ? "NetworkManager is not running"
+        : wifiNet ? wifiNet.name : wired ? "Wired" : "Not connected"
 
     // ---- media ----
     readonly property var player: Mpris.players && Mpris.players.values.length > 0 ? Mpris.players.values[0] : null
