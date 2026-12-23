@@ -4,9 +4,7 @@
 use std::time::{Duration, Instant};
 
 use oxide_config::GROUP_WS;
-use smithay::desktop::layer_map_for_output;
 use smithay::utils::{Logical, Point};
-use smithay::wayland::shell::wlr_layer::Layer;
 
 use crate::state::Oxide;
 
@@ -23,13 +21,9 @@ impl Oxide {
             return false;
         };
         let gws = self.monitors[mi].overlay.unwrap_or_default();
-        let ogeo = self.space.output_geometry(&self.monitors[mi].output).unwrap_or_default();
-        {
-            let layers = layer_map_for_output(&self.monitors[mi].output);
-            let local = pos - ogeo.loc.to_f64();
-            if layers.layer_under(Layer::Overlay, local).is_some() || layers.layer_under(Layer::Top, local).is_some() {
-                return false;
-            }
+        // a panel or popup that takes the pointer there (click-through ones, like the tab titles, do not count)
+        if self.panel_under(pos) {
+            return false;
         }
         // anywhere inside the block (also the gaps between members) counts as the group
         let on_group = self

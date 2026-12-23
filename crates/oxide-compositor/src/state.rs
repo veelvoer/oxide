@@ -349,7 +349,7 @@ pub struct Oxide {
     /// where programs were the last time (loaded when first needed)
     pub places: Option<serde_json::Map<String, serde_json::Value>>,
     /// session restore: the places of the windows the relaunched programs will open (app id -> in order), until when
-    pub session_pending: std::collections::HashMap<String, std::collections::VecDeque<(u32, Option<[i32; 4]>)>>,
+    pub session_pending: std::collections::HashMap<String, std::collections::VecDeque<(u32, Option<[i32; 4]>, bool)>>,
     pub session_pending_until: Option<std::time::Instant>,
     /// night light: how warm the screen is now (it fades) and how warm it should be
     pub night_level: f32,
