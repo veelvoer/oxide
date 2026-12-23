@@ -96,6 +96,8 @@ pub fn page(app: &mut App, ui: &mut Ui) {
                 if resp.clicked() {
                     app.cfg.theme.preset = key.to_string();
                     app.cfg.theme.accent = None;
+                    // a palette picked by hand replaces what high contrast would have gone back to
+                    app.cfg.theme.contrast_return = None;
                 }
                 if (i + 1) % 4 == 0 {
                     ui.end_row();
@@ -117,6 +119,8 @@ pub fn page(app: &mut App, ui: &mut Ui) {
             app.cfg.theme.accent = None;
         }
     });
+
+    accessibility_card(app, ui);
 
     if app.cfg.default_shell_active() {
         background_card(ui);
@@ -169,6 +173,44 @@ pub fn page(app: &mut App, ui: &mut Ui) {
     }
     ui.add_space(8.0);
     ui.label(RichText::new("The shell reads the theme live. Other apps keep their own themes.").color(MUTED()).size(12.0));
+}
+
+/// High contrast, text size and reduced motion in one place.
+fn accessibility_card(app: &mut App, ui: &mut Ui) {
+    card(ui, "Accessibility", |ui| {
+        let mut hc = app.cfg.theme.high_contrast();
+        toggle_row(
+            ui,
+            "High contrast",
+            "Black and white with one strong accent, so all text is easy to read. Turning it off brings back your previous palette.",
+            false,
+            &mut hc,
+        );
+        if hc != app.cfg.theme.high_contrast() {
+            app.cfg.theme.set_high_contrast(hc);
+            if hc {
+                // the palette's own accent is the one that is checked for contrast
+                app.cfg.theme.accent = None;
+            }
+        }
+        // percent on the slider, a factor in the config
+        let mut pct = (theme::clamp_text_scale(app.cfg.theme.text_scale) * 100.0).round() as i64;
+        let old = pct;
+        slider_row(ui, "Text size", "Makes the text in the bar, launcher and panels bigger or smaller. 100 % is normal.", false, &mut pct, 80..=160, " %");
+        if pct != old {
+            app.cfg.theme.text_scale = theme::clamp_text_scale(pct as f64 / 100.0);
+        }
+        // the same switch as Animations > Enabled, inverted
+        let mut reduce = !app.cfg.animations.enabled;
+        toggle_row(
+            ui,
+            "Reduce motion",
+            "Windows, panels and workspaces change without moving or zooming. The same switch as Animations, in reverse.",
+            true,
+            &mut reduce,
+        );
+        app.cfg.animations.enabled = !reduce;
+    });
 }
 
 fn wallpaper_path() -> std::path::PathBuf {

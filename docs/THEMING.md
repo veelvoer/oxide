@@ -11,6 +11,11 @@ Oxide, Nord, Gruvbox, Catppuccin, Tokyo, Everforest, Rosé Pine: each in a dark 
 **Mode** switch). **Custom accent color** replaces the accent of any palette. **Roundness** (0–20) sets the corner
 radius of the bar, panels, windows and the settings app together.
 
+**High contrast** (dark and light) is black and white with one strong accent; every text and border colour meets
+WCAG AA, most reach AAA. Turn it on in *Theme → Accessibility* (it remembers the palette you had) or pick it in the
+palette grid. It ignores a custom accent, and with *Material Expressive* it keeps its own colours and takes only the
+shapes. See [ACCESSIBILITY.md](ACCESSIBILITY.md).
+
 ## From wallpaper
 
 The first palette card, *From wallpaper*, builds a palette from the colors of your wallpaper:
@@ -59,7 +64,8 @@ Changing the wallpaper cross-fades. The choice lives in `~/.config/oxide/wallpap
 | Window borders | *Theme → Apps → Window borders → Match theme* copies the palette's border colors |
 
 `theme.json` has these keys (all `#rrggbb`): `bg surface raised line text muted accent accent_soft ink good warn bad
-blue`, plus `ansi` (16 terminal colors), `border` (gradient list), `border_inactive`, `light` (bool), `radius`.
+blue`, plus `ansi` (16 terminal colors), `border` (gradient list), `border_inactive`, `light` (bool), `radius`,
+`text_scale` (number, 0.8 to 1.6, 1.0 is normal: multiply type sizes by it).
 Own shells read the same file: see [SHELLS.md](SHELLS.md).
 
 ## Material Expressive
