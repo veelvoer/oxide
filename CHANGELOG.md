@@ -1,5 +1,111 @@
 # Changelog
 
+## 0.41.0 (unreleased)
+
+A security and polish release after an audit of the whole project (findings and status in
+[docs/IMPROVEMENTS.md](docs/IMPROVEMENTS.md)).
+
+**How much of this was tried.** The compositor changes were built and unit-tested by CI, but not run on a real GPU or
+in a DRM session. The Android app changes (pairing v2, reconnecting, permissions) were not compiled at all yet. The
+Settings app changes were built by CI but not seen on screen. The shell (QML) changes pass CI's syntax check. Small
+crates (`oxide-config`, `oxide-ai`, `oxide-remote-proto`) were tested locally. Please report anything odd.
+
+### Security
+
+* **Lock screen:** only the program that locked the screen can unlock it. Before, any Wayland program could lock a
+  second time and then unlock. `oxide-ctl unlock` now only removes a lock whose locker has crashed or was killed; while
+  the locker runs it refuses (stop the locker first, see TROUBLESHOOTING).
+* **Sandboxed apps (Flatpak)** no longer see the screen-capture, clipboard-manager, panel (layer-shell), lock and
+  window-list interfaces, so they cannot read the screen, the clipboard or window titles, or draw fake prompts.
+  X11 apps are not covered by this (see ARCHITECTURE).
+* **Focus stealing:** a program can no longer make up an activation token to grab the focus while you type; it gets
+  marked as wanting attention instead.
+* **Assistant, safe mode** (the default) now asks for everything except a short list of harmless actions: looking at
+  the desktop, moving windows, a fixed list of read-only commands, opening installed apps, reading your own documents.
+  Before, any command that merely *started* with an allowed word ran. Commands it starts never get your API keys;
+  web pages, the clipboard and window titles are marked untrusted; it cannot reach your local network unless you
+  approve that exact address; the confirmation shows the whole command. Your `ANTHROPIC_API_KEY` is only sent to the
+  official API. Table in [docs/ASSISTANT.md](docs/ASSISTANT.md).
+* **Presets and imports** show a risk report (commands at login, keys that run commands, environment, another
+  assistant server…) and ask before anything new can run. A preset never changes your update source. Undo keeps five
+  steps. See [docs/PRESETS.md](docs/PRESETS.md).
+* **Phone pairing v2:** the 6-digit code can no longer be guessed offline by someone on your network who pretends to
+  be the PC (CPace key exchange; every attempt tests one guess, three wrong tries end it). The phone checks the PC
+  before it shows *Connected*, and the PC does nothing for a phone until it has proved its key. Phones with an old app
+  need an update to pair (old pairing only with *Allow pairing from old phone apps*); phones already paired keep
+  working.
+* **Phone permissions:** each paired phone has its own permissions (control, media, power, run commands, unlock,
+  clipboard). *Run commands* is **off by default, also for phones paired before**: switch it on in *Settings → Phone* if
+  you use the phone's command or assistant features. While the PC is locked a phone cannot run anything without the
+  unlock permission and *Let my phone unlock this PC*. Forget now ends a live connection at once.
+* **Updater:** only a checked `https`/`ssh` repository and plain branch name, safe git calls with time limits, only a
+  newer release is offered, and with `signing_key` a release must be signed by that exact key. Rollback restores the
+  shell's QML module too.
+* **Wi-Fi password** is passed to NetworkManager privately (it was visible to every user in `ps`).
+* **Theme values** (accent, terminal font, cursor) are checked before they are written into the terminal configs.
+* **Notifications** show app text as plain text (no styling or remote images). Bad bar module ids are refused.
+* The scripting socket cannot be frozen by a slow client, and without `XDG_RUNTIME_DIR` it lives in a private folder.
+
+### Design
+
+* **Reduce motion** really works now: *Animate things: off* (or *Theme → Accessibility → Reduce motion*) stops every
+  shell animation and loop, the overview zoom, wallpaper and night-light fades and the telemetry pulse.
+* **Accessibility card** in *Settings → Theme*: a high-contrast palette (dark and light, checked against WCAG AA by a
+  test), a text-size slider (80–160 %) and reduce motion. See [docs/ACCESSIBILITY.md](docs/ACCESSIBILITY.md).
+* **Keyboard everywhere:** Escape closes every popup; Tab, Space/Enter and arrows work in quick settings,
+  notification centre and calendar, with a visible focus ring; tooltips on icon-only bar buttons.
+* **First run:** a one-time welcome card with three hints. Launcher: a *No matches* row, long names are shortened.
+  Lock screen: *Caps Lock is on* warning. Notification centre: click a notification to read all of it.
+* The Alt+Tab switcher scrolls when there are many windows; corners follow the theme's roundness.
+* Displays with different scales: each window gets the scale of the monitor it is on, also after a move.
+* Fixes: unplugging the monitor the overview is on no longer crashes Oxide; removing a key from `bar.json` brings back
+  its default; a broken `oxide.toml` is never overwritten with defaults (a copy is kept as `oxide.toml.broken-…`).
+
+### Connectivity
+
+* **Quick settings:** wired PCs show *Wired* (and an Ethernet tile without Wi-Fi), secured networks have a lock and you
+  can join them, *Connecting…* / *Failed – wrong password?*, VPN and airplane-mode tiles, output and microphone with a
+  device list. A missing NetworkManager, PipeWire or brightnessctl says *Not available* and how to fix it, instead of
+  dead controls.
+* **Wi-Fi, Bluetooth and Sound pages:** nothing spins forever any more; *not installed* and *not running* are told
+  apart with the exact command to fix it; nmcli errors in plain words; a wrong password reopens the prompt. The Sound
+  page now reads mute correctly.
+* **Settings → Phone** no longer freezes the window while it talks to the phone service; it shows a QR code next to
+  the digits, one line saying where pairing stands, and per phone its permissions.
+* **Phone connection:** the app notices a dead connection and reconnects by itself (*Reconnecting…*), instead of a
+  frozen *Connected*. Clipboard items from the PC are marked sensitive on Android; password-manager clips are skipped.
+* **Assistant connection:** busy or overloaded servers are retried with back-off, a reply that was cut off says so,
+  Stop works at once, and the panel says when the assistant process stopped instead of staying silent.
+
+### New features
+
+* **Shortcut sheet:** `Super+/` lists every shortcut of your config with a description, searchable. `oxide-ctl binds`
+  prints the same list. See [docs/SHORTCUTS.md](docs/SHORTCUTS.md).
+* **Several actions on one key, and binding modes** (like a resize mode): `[[mode]]` in `oxide.toml`; the bar shows the
+  active mode.
+* **Launcher finds open windows**: type part of a title or app and Enter goes to it, on its workspace.
+* **Alt+Tab scope** (`switcher_scope`: all windows, this workspace, or this app) and `` Super+` `` for the next window of
+  the same app.
+* **Screen sharing out of the box** in browsers, Discord, OBS and Zoom: Oxide writes the portal configuration for
+  xdg-desktop-portal-wlr and offers a screen chooser; `oxide-ctl doctor` checks the pieces. See
+  [docs/SCREEN-SHARING.md](docs/SCREEN-SHARING.md).
+* **Third-party bars:** waybar, ironbar, DankMaterialShell and Noctalia get workspaces and a task bar through
+  ext-workspace and wlr-foreign-toplevel-management. See [docs/THIRD-PARTY-SHELLS.md](docs/THIRD-PARTY-SHELLS.md).
+* **Import from sway, i3, niri and Hyprland (also `hyprland.lua`):** `oxide-ctl import <hyprland|sway|i3|niri>`, or
+  *Settings → Config → Import* with a preview. See [docs/GETTING-STARTED.md](docs/GETTING-STARTED.md).
+* **Session restore** (opt-in, *Settings → Desktop → Reopen programs at login*): the programs open when you log out
+  come back on their workspace. `oxide-ctl session save|show|clear`.
+
+### Under the hood
+
+* DRM: a monitor that fails to start no longer leaves a dead output behind; frame callbacks of frames with nothing to
+  draw are paced to the refresh rate, so a client cannot make the compositor spin.
+* IPC state carries `animations` and the active binding `mode`; new `binds` request.
+* A config written by a newer Oxide is backed up before an older one saves it.
+* CI: read-only token, shellcheck on the session scripts, a QML syntax check.
+* `docs/oxide.default.toml` regenerated; docs updated throughout (no more "0 % CPU when idle": the compositor renders
+  only when something changes, and an idle software-rendered test session measured about 6 %).
+
 ## 0.40.0
 
 The Oxide console, redone as a real console environment.
