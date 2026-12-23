@@ -169,8 +169,64 @@ impl Oxide {
         }
     }
 
+    /// A key from the physical keyboard: through the accessibility filters (sticky, slow, bounce keys) first. Keys sent by
+    /// oxide-ctl, the phone app and send-key binds call `key_event` directly and are not filtered.
     fn on_key<B: InputBackend>(&mut self, event: B::KeyboardKeyEvent) {
-        self.key_event(event.key_code(), event.state(), Event::time_msec(&event));
+        let (code, state, time) = (event.key_code(), event.state(), Event::time_msec(&event));
+        let out = self.key_filter.key(code.raw(), state == KeyState::Pressed, self.a11y_now());
+        self.run_key_filter(out, time);
+    }
+
+    fn a11y_now(&self) -> u64 {
+        std::time::Duration::from(self.clock.now()).as_millis() as u64
+    }
+
+    /// Carry out what the key filter decided: pass key events on, start slow-key timers.
+    fn run_key_filter(&mut self, out: Vec<oxide_config::a11y_keys::Out>, time: u32) {
+        use oxide_config::a11y_keys::Out;
+        use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+        for o in out {
+            match o {
+                Out::Key { code, pressed } => {
+                    let state = if pressed { KeyState::Pressed } else { KeyState::Released };
+                    self.key_event(smithay::input::keyboard::Keycode::new(code), state, time);
+                }
+                Out::SlowTimer { code, after_ms } => {
+                    let _ = self.loop_handle.insert_source(Timer::from_duration(std::time::Duration::from_millis(after_ms as u64)), move |_, _, st| {
+                        let now = st.a11y_now();
+                        let out = st.key_filter.slow_due(code, now);
+                        st.run_key_filter(out, now as u32);
+                        TimeoutAction::Drop
+                    });
+                }
+            }
+        }
+    }
+
+    /// `[accessibility]` changed: new key filter settings (turning sticky keys off lets go of the modifiers it held) and
+    /// the middle-click paste switch.
+    pub fn apply_accessibility(&mut self) {
+        use smithay::reexports::wayland_server::Resource;
+        use smithay::wayland::selection::primary_selection::{clear_primary_selection, set_primary_focus};
+        let a = self.config.accessibility.clone();
+        let out = self.key_filter.set_cfg((&a).into());
+        if !out.is_empty() {
+            let t = self.a11y_now() as u32;
+            self.run_key_filter(out, t);
+        }
+        let was = self.primary_ok.swap(a.middle_click_paste, std::sync::atomic::Ordering::Relaxed);
+        if was != a.middle_click_paste {
+            let dh = self.display_handle.clone();
+            if a.middle_click_paste {
+                let focus = self.seat.get_keyboard().and_then(|k| k.current_focus());
+                let client = focus.and_then(|s| dh.get_client(s.id()).ok());
+                set_primary_focus(&dh, &self.seat, client);
+            } else {
+                // apps already running keep the protocol: offer them nothing and forget what was selected
+                set_primary_focus(&dh, &self.seat, None);
+                clear_primary_selection(&dh, &self.seat);
+            }
+        }
     }
 
     pub fn key_event(&mut self, keycode: smithay::input::keyboard::Keycode, state: KeyState, time: u32) {
@@ -592,7 +648,11 @@ impl Oxide {
 
     fn on_button<B: InputBackend>(&mut self, event: B::PointerButtonEvent) {
         self.flush_alt();
-        self.button_event(event.button_code(), event.state(), Event::time_msec(&event));
+        let (state, time) = (event.state(), Event::time_msec(&event));
+        self.button_event(event.button_code(), state, time);
+        // sticky keys: a click uses up the latched modifiers (Shift+click, Super+drag) when the button is let go
+        let out = self.key_filter.button(state == ButtonState::Pressed);
+        self.run_key_filter(out, time);
     }
 
     pub fn button_event(&mut self, code: u32, state: ButtonState, time: u32) {
