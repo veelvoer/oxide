@@ -53,6 +53,12 @@ content-type, cursor-shape, xdg-activation, idle-notify and idle-inhibit, keyboa
 pointer-constraints, relative-pointer, pointer-gestures, tablet, text-input, input-method, virtual-keyboard,
 ext-foreign-toplevel-list, security-context, and XWayland.
 
+For third-party bars and shells (waybar, DankMaterialShell, Noctalia, ironbar; see
+[THIRD-PARTY-SHELLS.md](THIRD-PARTY-SHELLS.md)): wlr-foreign-toplevel-management v3 (`toplevel_mgmt.rs`: task bars list,
+activate, close, minimize, maximize, fullscreen windows) and ext-workspace-v1 (`ext_workspace.rs`: one workspace group per
+monitor, activate). Both are diffed against the window manager's state after every dispatch (called from
+`sync_toplevels`) and requests go through `window_op` / `switch_workspace`. Both are hidden from sandboxed clients.
+
 Sandboxed clients (connected through security-context, e.g. Flatpak) do not see the privileged globals:
 session-lock, layer-shell, wlr-screencopy, wlr-data-control, ext-foreign-toplevel-list, input-method,
 virtual-keyboard and security-context itself (`trusted()` in `state.rs`).
