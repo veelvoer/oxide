@@ -13,6 +13,8 @@ pub struct Phone {
     pub last_seen: u64,
     /// the address it last connected from
     pub ip: String,
+    /// what this phone may do (none stored: the defaults, `run` off)
+    pub perms: oxide_remote_proto::perms::Permissions,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]

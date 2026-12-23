@@ -236,8 +236,10 @@ pub fn serve(dir: &Path, phone_name: &str, mut input: impl Read, output: impl Wr
                 }
             }
             WatchReq::Send { msg } => {
-                // the watch only drives the pointer, the keyboard and the actions: no screen frames
-                if matches!(msg, ToPc::ScreenStart { .. }) {
+                // the watch only drives the pointer, the keyboard, media and a few safe actions: never commands, the
+                // clipboard, unlocking or screen frames
+                if !oxide_remote_proto::perms::watch_allowed(&msg) {
+                    send(&out, &WatchResp::Toast { text: "Not allowed from the watch.".into() });
                     continue;
                 }
                 if let Some(tx) = &to_pc {

@@ -153,11 +153,15 @@ fn session(mut c: TcpStream, sh: Shared, phone_id: String, mut from_phone: Ciphe
     let clip_last = Arc::new(Mutex::new(actions::clipboard()));
     let clip_stop = Arc::new(AtomicBool::new(false));
     {
-        let (last, stop, sender) = (clip_last.clone(), clip_stop.clone(), sender.clone());
+        let (last, stop, sender, store, id) = (clip_last.clone(), clip_stop.clone(), sender.clone(), sh.store.clone(), phone_id.clone());
         std::thread::spawn(move || {
             while !stop.load(std::sync::atomic::Ordering::Relaxed) {
                 std::thread::sleep(Duration::from_millis(1000));
                 if !oxide_config::Config::load().map(|c| c.remote.clipboard_sync).unwrap_or(false) {
+                    continue;
+                }
+                // only to a phone that may use the clipboard
+                if !store.lock().ok().and_then(|s| s.phone(&id).map(|p| p.perms.clipboard)).unwrap_or(false) {
                     continue;
                 }
                 let t = actions::clipboard();
@@ -188,6 +192,16 @@ fn session(mut c: TcpStream, sh: Shared, phone_id: String, mut from_phone: Ciphe
                 continue;
             }
             let Ok(msg) = serde_json::from_slice::<ToPc>(&body[1..]) else { continue };
+            // checked on every message: a change in Settings > Phone (or Forget) counts at once
+            let Some(perms) = sh.store.lock().ok().and_then(|st| st.phone(&phone_id).map(|p| p.perms)) else {
+                return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "the phone was forgotten"));
+            };
+            if let Err(e) = oxide_remote_proto::perms::check(&perms, &msg, crate::actions::pc_locked, || oxide_config::Config::load().map(|c| c.remote.phone_unlock).unwrap_or(false)) {
+                if matches!(msg, ToPc::Action { .. } | ToPc::Key { .. } | ToPc::Text { .. } | ToPc::Ask { .. } | ToPc::ClipboardGet | ToPc::ScreenStart { .. }) {
+                    sender.lock().unwrap().json(&ToPhone::Done { ok: false, message: e })?;
+                }
+                continue;
+            }
             let reply = |m: ToPhone| sender.lock().unwrap().json(&m);
             let done = |r: Result<(), String>| {
                 let (ok, message) = match r {

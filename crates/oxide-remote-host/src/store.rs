@@ -12,6 +12,8 @@ pub struct Phone {
     pub paired: u64,
     pub last_seen: u64,
     pub ip: String,
+    /// what this phone may do (none stored: the defaults, `run` off)
+    pub perms: oxide_remote_proto::perms::Permissions,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

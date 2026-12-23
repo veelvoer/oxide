@@ -196,6 +196,7 @@ impl eframe::App for App {
                         ui.label(RichText::new("None yet.").color(Color32::GRAY));
                     }
                     let mut forget = None;
+                    let mut perm_change: Option<(String, &str, bool)> = None;
                     for p in &st.phones {
                         ui.horizontal(|ui| {
                             ui.vertical(|ui| {
@@ -208,6 +209,26 @@ impl eframe::App for App {
                                 }
                             });
                         });
+                        ui.horizontal_wrapped(|ui| {
+                            // unlocking is not possible on this host
+                            for name in ["input", "media", "power", "run", "clipboard"] {
+                                let mut on = p.perms.get(name).unwrap_or(false);
+                                if ui.checkbox(&mut on, name).changed() {
+                                    perm_change = Some((p.id.clone(), name, on));
+                                }
+                            }
+                        });
+                        if p.perms.run {
+                            ui.label(RichText::new("run: this phone can start any program here.").size(12.0).color(Color32::from_rgb(0xe8, 0xb4, 0x6a)));
+                        }
+                    }
+                    if let Some((id, name, on)) = perm_change {
+                        if let Ok(mut s) = self.shared.store.lock() {
+                            if let Some(p) = s.phones.iter_mut().find(|p| p.id == id) {
+                                p.perms.set(name, on);
+                            }
+                            s.save();
+                        }
                     }
                     if let Some(id) = forget {
                         if let Ok(mut s) = self.shared.store.lock() {
