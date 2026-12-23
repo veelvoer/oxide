@@ -47,9 +47,18 @@ private memory exceeds 600 MB (`OXIDE_SHELL_LIMIT_MB`).
 
 ## Protocols
 
-xdg-shell, xdg-decoration (server side), layer-shell, session-lock, screencopy (wlr), data-device / primary
-selection / wlr-data-control, dmabuf, viewporter, fractional-scale, cursor-shape, xdg-activation, idle-notify and
-idle-inhibit, pointer-constraints, relative-pointer, tablet, and XWayland.
+xdg-shell, xdg-decoration (server side), xdg-foreign, xdg-system-bell, layer-shell, session-lock, screencopy (wlr),
+data-device / primary selection / wlr-data-control, dmabuf, viewporter, fractional-scale, single-pixel-buffer,
+content-type, cursor-shape, xdg-activation, idle-notify and idle-inhibit, keyboard-shortcuts-inhibit,
+pointer-constraints, relative-pointer, pointer-gestures, tablet, text-input, input-method, virtual-keyboard,
+ext-foreign-toplevel-list, security-context, and XWayland.
+
+Sandboxed clients (connected through security-context, e.g. Flatpak) do not see the privileged globals:
+session-lock, layer-shell, wlr-screencopy, wlr-data-control, ext-foreign-toplevel-list, input-method,
+virtual-keyboard and security-context itself (`trusted()` in `state.rs`).
+
+xdg-activation: a token only moves the focus when its serial is a real recent input event of the client that has the
+keyboard or pointer focus (or when the window just opened); otherwise the window is marked urgent.
 
 ## Vendored smithay
 
