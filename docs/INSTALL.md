@@ -15,15 +15,31 @@ of this once Oxide is installed.
 | `xwayland` | X11 apps | `xwayland` / `xorg-x11-server-Xwayland` / `xorg-xwayland` |
 | `grim`, `slurp` | screenshots (`Print`) | same names everywhere |
 | `wl-clipboard` | clipboard history | `wl-clipboard` |
-| PipeWire + WirePlumber (`wpctl`) or PulseAudio (`pactl`) | volume keys, Sound page | `pipewire wireplumber` |
+| PipeWire + WirePlumber (`wpctl`) | volume keys, Sound page, sound rows in quick settings | `pipewire wireplumber` (plus `pipewire-pulse` for `pactl`) |
 | `brightnessctl` | brightness keys, Displays page | `brightnessctl` |
 | `playerctl` | media keys | `playerctl` |
-| NetworkManager (`nmcli`) | Wi-Fi page and tile | `network-manager` / `NetworkManager` / `networkmanager` |
-| BlueZ (`bluetoothctl`) | Bluetooth page and tile | `bluez` |
+| NetworkManager (`nmcli`) | Wi-Fi page, network tile, VPN and airplane tiles, network icon in the bar | `network-manager` / `NetworkManager` / `networkmanager` |
+| BlueZ (`bluetoothctl`) | Bluetooth page and tile | `bluez` (+ `bluez-utils` on Arch) |
 | a polkit agent | apps asking for admin rights | `polkit-gnome`, `lxqt-policykit`, `polkit-kde-agent`, … |
 | `xdg-desktop-portal` + a backend | screen sharing, file pickers | `xdg-desktop-portal xdg-desktop-portal-gtk` |
 
 Everything except Quickshell and a terminal is optional: a missing tool only switches off the feature it serves.
+
+Installed is not enough for the network, Bluetooth and sound: their services must be **running**, or the pages say
+so and show the command that starts them.
+
+```sh
+sudo systemctl enable --now NetworkManager     # Wi-Fi page, network/VPN/airplane tiles, bar network icon
+sudo systemctl enable --now bluetooth          # Bluetooth page and tile (bluetoothd)
+systemctl --user enable --now pipewire pipewire-pulse wireplumber   # Sound page and sound rows
+rfkill unblock all                              # if Wi-Fi or Bluetooth is switched off by a key or airplane mode
+```
+
+* The **Sound** page uses `wpctl` (PipeWire with WirePlumber); PulseAudio alone is not enough for it (the volume
+  keys still work through `pactl`). Per-app volume and sound-card profiles also use `pactl` (`pipewire-pulse`).
+* Wi-Fi and the network tiles talk to **NetworkManager** only. With iwd alone, connman or systemd-networkd there is
+  no Wi-Fi UI in Oxide (use `iwctl`, `connmanctl` or your own tool); iwd as NetworkManager's Wi-Fi backend is fine.
+* A PC on a cable needs nothing: quick settings and the bar show *Ethernet* / *Wired*.
 
 ### Build
 
