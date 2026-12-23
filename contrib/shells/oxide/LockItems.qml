@@ -474,6 +474,9 @@ Item {
             opacity: (o ? o.alpha : 1) * (lk.busy ? 0.7 : 1)
             property real shakeX: 0
             transform: Translate { x: fld.shakeX }
+            // Caps Lock: Quickshell does not expose the keyboard's lock state, so it is read from what is typed (a capital
+            // without Shift, or a small letter with Shift, means it is on) and flipped when the Caps Lock key is pressed
+            property bool caps: false
             readonly property color line: lk.leaving ? Theme.good : lk.failure !== "" ? Theme.bad : (input.activeFocus ? Theme.alpha(Theme.accent, 0.8) : Theme.alpha(tint, 0.25))
             // a wrong password: the field shakes
             SequentialAnimation {
@@ -535,6 +538,12 @@ Item {
                 echoMode: TextInput.Password
                 focus: true
                 onTextChanged: if (text !== fld.lk.typed) { fld.lk.typed = text; fld.lk.failure = ""; }
+                Keys.onPressed: e => {
+                    if (e.key === Qt.Key_CapsLock) fld.caps = !fld.caps;
+                    else if (e.text.length === 1 && e.text.toLowerCase() !== e.text.toUpperCase())
+                        fld.caps = (e.text === e.text.toUpperCase()) !== ((e.modifiers & Qt.ShiftModifier) !== 0);
+                    e.accepted = false;
+                }
                 Keys.onReturnPressed: fld.lk.submit()
                 Keys.onEnterPressed: fld.lk.submit()
             }
@@ -554,6 +563,16 @@ Item {
                 font.pixelSize: 13
                 opacity: fld.lk.failure !== "" ? 1 : 0
                 Behavior on opacity { NumberAnimation { duration: 160 * Theme.motionScale } }
+            }
+            LockText {
+                anchors.horizontalCenter: parent.horizontalCenter
+                y: parent.height + 8 + (fld.lk.failure !== "" ? 22 : 0)
+                text: "Caps Lock is on"
+                color: Theme.warn
+                shadow: !!fld.o && fld.o.shadow
+                font.pixelSize: 13
+                opacity: fld.caps && !root.editing ? 1 : 0
+                Behavior on opacity { NumberAnimation { duration: Theme.fast } }
             }
         }
     }
