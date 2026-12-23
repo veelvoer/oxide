@@ -25,7 +25,7 @@ extra pages.
 | **Input** | keyboard layout and repeat, touchpad, mouse |
 | **Shortcuts** | search, click one to rebind (press the keys), add, duplicate, delete |
 | **Terminal** | the standard kitty: font, size, opacity, padding, cursor, history |
-| **Config** | updates (version, check now, update automatically), where the file is, reload, import from Hyprland, reset everything |
+| **Config** | updates (version, check now, update automatically), where the file is, reload, import from Hyprland, sway, i3 or niri (with a preview of what it would run), reset everything |
 | *Shells* (Advanced) | install, import, switch and remove shells ([SHELLS.md](SHELLS.md)) |
 | *Apps* (Advanced) | commands to start with Oxide, window rules, environment variables |
 | *Own configs* (Advanced) | use your own shell/kitty/fish/GTK files; edit any of them in the built-in editor with syntax colors; import files |

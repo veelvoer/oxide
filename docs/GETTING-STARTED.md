@@ -60,8 +60,20 @@ Apps (startup commands, window rules, environment variables) and **Own configs**
 4. *Shortcuts*: click a shortcut to change it (press the keys you want), or add a new one.
 5. *Animations*: choose a feel (Springy, Smooth, Snappy, Bouncy), or switch animations off.
 
-## Coming from Hyprland
+## Coming from Hyprland, sway, i3 or niri
 
-`oxide-ctl import-hyprland --write` (or *Settings → Config → Import*) converts your `hyprland.conf`: key and mouse binds,
-window rules, gaps, border size, rounding, opacity, layout, input, environment variables and monitors
-(animations are imported as on/off only). Lines Oxide does not support are listed so you can see what was skipped.
+`oxide-ctl import <hyprland|sway|i3|niri> [file]` prints your config converted to Oxide's; add `--write` to save it.
+*Settings → Config → Import* offers the configs it finds on this machine and shows a preview first. Without a file it
+reads the usual place: `~/.config/hypr/hyprland.lua` (Hyprland 0.57+) or `hyprland.conf`, `~/.config/sway/config`,
+`~/.config/i3/config`, `~/.config/niri/config.kdl`. `oxide-ctl import-hyprland` still works and means `import hyprland`.
+
+Before anything is written, the import lists every command it would run (at login, on a key, environment variables);
+`--write` asks for a "y" on the terminal or needs `--yes`, and Settings asks with *Use it*. Nothing is saved in Settings
+until you press Save. Every line that was not converted is listed so you can see what was skipped.
+
+| From | Converted | Listed as skipped |
+|------|-----------|-------------------|
+| Hyprland `.conf` | key and mouse binds, window rules, gaps, border size and colors, rounding, opacity, blur, layout, input, environment, monitors, `exec-once`, animations on/off | other keywords |
+| Hyprland `.lua` | `local` string variables (and `..`), `hl.config({...})` and `hl.config.x.y = v` (same settings as `.conf`), `hl.bind(...)` in its string and `hl.dsp.*` forms, `hl.exec_once`, `hl.exec_cmd` inside `hl.on("hyprland.start", ...)`, `hl.env`, `hl.monitor`, `hl.window_rule` | `require`, loops and ifs (binds made in a `for` loop are not seen), unknown calls. The Lua is read, never run |
+| sway / i3 | `set $var`, `bindsym` (exec, kill, focus, move, workspace, floating, fullscreen, sticky, scratchpad, outputs, reload, exit), `exec` / `exec_always` (both run once at login), `gaps inner/outer`, `default_border`, `floating_modifier`, `for_window` and `assign` (floating, workspace, opacity, sticky), `focus_follows_mouse`, `mouse_warping`, `client.focused/unfocused` colors, `input`, `output` | `include` (import that file separately), `bindcode`, `mode` blocks (Oxide has no binding modes), `bar`, criteria other than app_id / class / title |
+| niri `config.kdl` | `binds` (spawn, spawn-sh, close, focus/move column, window, workspace, monitor, floating, fullscreen, overview, quit), `layout` (gaps, border or focus ring, default column width; the layout becomes Scrolling), `spawn-at-startup`, `spawn-sh-at-startup`, `window-rule` (first `match`; open-floating, open-on-workspace with a number, opacity), `input`, `output`, `environment`, `cursor`, `animations { off }` | `prefer-no-csd`, mouse wheel binds, named workspaces, other rule properties and sections |

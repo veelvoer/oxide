@@ -26,7 +26,7 @@ blocks the compositor.
 | `oxide-ctl theme list` / `theme apply <palette>` | list palettes, apply one |
 | `oxide-ctl clip …` | clipboard history helpers used by the shell |
 | `oxide-ctl restart-shell` | restart the shell |
-| `oxide-ctl import-hyprland [file] [--write]` | convert a Hyprland config |
+| `oxide-ctl import <hyprland\|sway\|i3\|niri> [file] [--write [--yes]]` | convert a Hyprland (`.lua` or `.conf`), sway, i3 or niri config; `--write` lists what it would run and asks first (`import-hyprland` is the old name) |
 | `oxide-ctl input move X Y \| click X Y [button] \| dclick X Y \| scroll DX DY \| key NAME [mods…] \| type TEXT` | synthesize input (used by automation and the assistant) |
 | `oxide-ctl unlock` | emergency: drop a screen lock whose locker is gone (crashed or killed; also from another TTY). While the locker still runs it is refused with an error: kill the locker (or the shell) first |
 | `oxide-ctl default-config` | print the complete default config |
