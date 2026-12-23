@@ -7,6 +7,8 @@ Rectangle {
     property string label: ""
     property bool on: false
     property bool danger: false
+    // a tooltip after a short hover, when the label alone does not say enough
+    property string tip: ""
     signal clicked()
     // keyboard: Tab reaches it, Space / Enter press it; disabled: dimmed and inert
     activeFocusOnTab: true
@@ -15,7 +17,7 @@ Rectangle {
     }
     opacity: enabled ? 1 : 0.38
 
-    implicitHeight: 30
+    implicitHeight: Theme.fit(30)
     implicitWidth: row.implicitWidth + 20
     // Expressive (Material filter chip): 8 px corners that round into a pill when chosen, a tonal fill, a check, and
     // a small pop when it gets chosen
@@ -52,7 +54,7 @@ Rectangle {
             visible: root.label !== ""
             anchors.verticalCenter: parent.verticalCenter
             text: root.label
-            font { pixelSize: 13; weight: Font.Medium }
+            font { pixelSize: Theme.textLabel; weight: Font.Medium }
             color: root.on ? Theme.text : (root.danger && mouse.containsMouse ? Theme.bad : Theme.text)
         }
     }
@@ -65,4 +67,5 @@ Rectangle {
     }
     Elastic { radius: root.radius }
     FocusRing {}
+    Tip { text: root.tip; hovered: mouse.containsMouse }
 }

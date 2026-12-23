@@ -1,4 +1,5 @@
 // A bar that is fully round at one end and only slightly round at the other (Expressive slider parts).
+// A drawing, not a control: the slider it is part of takes the focus, the keys and the tooltip.
 // Built from two rectangles, so it works on every Qt 6 (per-corner radii need Qt 6.7).
 import QtQuick
 

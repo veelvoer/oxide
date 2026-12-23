@@ -23,7 +23,7 @@ Item {
             elide: Text.ElideRight
             text: OxideState.focused ? (OxideState.focused.title || OxideState.focused.app_id) : ""
             color: Theme.muted
-            font.pixelSize: 14
+            font.pixelSize: Theme.textBody
         }
     }
     MouseArea {

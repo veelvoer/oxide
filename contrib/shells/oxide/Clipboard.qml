@@ -7,8 +7,8 @@ import QtQuick
 Pop {
     id: root
     place: "center"
-    contentWidth: 520
-    contentHeight: 72 + Math.min(8, Math.max(items.length, 1)) * 56 + 52
+    contentWidth: Theme.fit(520)
+    contentHeight: 28 + Theme.fit(44) + Math.min(8, Math.max(items.length, 1)) * Theme.fit(56) + Theme.fit(52)
     wantsKeyboard: true
 
     property var items: []
@@ -41,7 +41,7 @@ Pop {
 
         Rectangle {
             x: 12; y: 12
-            width: parent.width - 24; height: 44
+            width: parent.width - 24; height: Theme.fit(44)
             radius: Math.min(Theme.rField, height / 2)
             color: Theme.field
             Arrive { when: root.shown; order: 0 }
@@ -53,7 +53,7 @@ Pop {
                 anchors.verticalCenter: parent.verticalCenter
                 color: Theme.text
                 selectionColor: Theme.accent
-                font.pixelSize: 15
+                font.pixelSize: Theme.textBody
                 clip: true
                 onTextChanged: { root.query = text; list.currentIndex = 0; }
                 Keys.onDownPressed: list.currentIndex = Math.min(list.count - 1, list.currentIndex + 1)
@@ -61,14 +61,14 @@ Pop {
                 Keys.onReturnPressed: { const e = root.shownItems[list.currentIndex]; if (e) root.pick(e); }
                 Keys.onDeletePressed: { const e = root.shownItems[list.currentIndex]; if (e) root.act(["delete", e.id]); }
             }
-            Txt { visible: input.text === ""; x: 42; anchors.verticalCenter: parent.verticalCenter; text: "Search what you copied"; color: Theme.muted; font.pixelSize: 15 }
+            Txt { visible: input.text === ""; x: 42; anchors.verticalCenter: parent.verticalCenter; text: "Search what you copied"; color: Theme.muted; font.pixelSize: Theme.textBody }
         }
 
         ListView {
             id: list
-            x: 12; y: 64
+            x: 12; y: 20 + Theme.fit(44)
             width: parent.width - 24
-            height: Math.min(8, Math.max(root.shownItems.length, 1)) * 56
+            height: Math.min(8, Math.max(root.shownItems.length, 1)) * Theme.fit(56)
             model: root.shownItems
             clip: true
             currentIndex: 0
@@ -91,7 +91,7 @@ Pop {
                 required property var modelData
                 required property int index
                 width: list.width
-                height: 56
+                height: Theme.fit(56)
                 radius: Theme.rBox
                 color: "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.fast } }
@@ -114,7 +114,7 @@ Pop {
                     maximumLineCount: 2
                     wrapMode: Text.Wrap
                     color: Theme.text
-                    font.pixelSize: 13
+                    font.pixelSize: Theme.textLabel
                 }
                 Row {
                     anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter }
@@ -123,9 +123,10 @@ Pop {
                     IconButton {
                         icon: row.modelData.pinned ? "pin" : "pin-outline"
                         active: row.modelData.pinned
+                        tip: row.modelData.pinned ? "Unpin" : "Pin"
                         onClicked: root.act(["pin", row.modelData.id])
                     }
-                    IconButton { icon: "delete-outline"; onClicked: root.act(["delete", row.modelData.id]) }
+                    IconButton { icon: "delete-outline"; tip: "Remove"; onClicked: root.act(["delete", row.modelData.id]) }
                 }
                 HoverHandler { id: hover; onPointChanged: if (hovered) list.currentIndex = row.index }
                 TapHandler { onTapped: { list.currentIndex = row.index; root.pick(row.modelData); } }
@@ -136,27 +137,26 @@ Pop {
 
         Txt {
             visible: root.shownItems.length === 0
-            x: 24; y: 76
+            x: 24; y: 32 + Theme.fit(44)
             text: root.query === "" ? "Nothing copied yet." : "No matches."
             color: Theme.muted
-            font.pixelSize: 13
+            font.pixelSize: Theme.textLabel
         }
 
-        Rectangle { x: 12; y: parent.height - 48; width: parent.width - 24; height: 1; color: Theme.line }
+        Rectangle { x: 12; y: parent.height - Theme.fit(48); width: parent.width - 24; height: 1; color: Theme.line }
         Txt {
-            x: 16; y: parent.height - 34
+            x: 16; y: parent.height - Theme.fit(34)
             text: "Enter to paste back, Delete to remove"
             color: Theme.muted
-            font.pixelSize: 12
+            font.pixelSize: Theme.textSmall
         }
         Txt {
             anchors { right: parent.right; rightMargin: 16 }
-            y: parent.height - 34
+            y: parent.height - Theme.fit(34)
             text: "Clear all"
-            color: clearHover.hovered ? Theme.text : Theme.muted
-            font.pixelSize: 12
-            HoverHandler { id: clearHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: root.act(["clear"]) }
+            color: clearAll.containsMouse ? Theme.text : Theme.muted
+            font.pixelSize: Theme.textSmall
+            PressArea { id: clearAll; anchors.margins: -6; tip: "Remove everything that is not pinned"; onActivated: root.act(["clear"]) }
         }
     }
 }

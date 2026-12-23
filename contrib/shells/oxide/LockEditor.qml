@@ -41,7 +41,7 @@ Scope {
                 default property alias content: holder.data
                 width: parent ? parent.width : 280
                 spacing: 6
-                Txt { visible: grp.title !== ""; text: grp.title.toUpperCase(); color: Theme.muted; font { pixelSize: 11; weight: Font.DemiBold; letterSpacing: 1 } }
+                Txt { visible: grp.title !== ""; text: grp.title.toUpperCase(); color: Theme.muted; font { pixelSize: Theme.textSmall; weight: Font.DemiBold; letterSpacing: 1 } }
                 Flow { id: holder; width: parent.width; spacing: 6 }
             }
             component Slide: Item {
@@ -52,23 +52,34 @@ Scope {
                 property real value: 0
                 property int decimals: 2
                 signal moved(real v)
+                // keyboard: Tab reaches it, Left / Right move it a twentieth, Home / End go to the ends
+                activeFocusOnTab: true
+                Keys.onPressed: e => {
+                    const step = (to - from) / 20;
+                    const v = e.key === Qt.Key_Left ? value - step : e.key === Qt.Key_Right ? value + step : e.key === Qt.Key_Home ? from : e.key === Qt.Key_End ? to : NaN;
+                    if (isNaN(v)) return;
+                    sl.moved(Math.max(from, Math.min(to, v)));
+                    e.accepted = true;
+                }
+                opacity: enabled ? 1 : 0.38
                 width: parent ? parent.width : 280
-                height: 42
-                Txt { text: sl.title; color: Theme.muted; font { pixelSize: 11; weight: Font.DemiBold; letterSpacing: 1 } }
-                Txt { anchors.right: parent.right; text: sl.value.toFixed(sl.decimals); color: Theme.muted; font.pixelSize: 12 }
-                Rectangle { id: track; x: 0; y: 28; width: parent.width; height: 4; radius: 2; color: Theme.alpha(Theme.text, 0.15)
+                height: 26 + Theme.fit(16)
+                Txt { text: sl.title; color: Theme.muted; font { pixelSize: Theme.textSmall; weight: Font.DemiBold; letterSpacing: 1 } }
+                Txt { anchors.right: parent.right; text: sl.value.toFixed(sl.decimals); color: Theme.muted; font.pixelSize: Theme.textSmall }
+                Rectangle { id: track; x: 0; y: Theme.fit(16) + 12; width: parent.width; height: 4; radius: 2; color: Theme.alpha(Theme.text, 0.15)
                     Rectangle { width: handle.x + handle.width / 2; height: parent.height; radius: 2; color: Theme.accent } }
                 Rectangle {
                     id: handle
-                    y: 22; width: 16; height: 16; radius: 8
+                    y: Theme.fit(16) + 6; width: 16; height: 16; radius: 8
                     x: (sl.value - sl.from) / (sl.to - sl.from) * (track.width - width)
                     color: Theme.accent
                     scale: area.pressed ? 1.2 : 1
                     Behavior on scale { NumberAnimation { duration: 100 * Theme.motionScale } }
+                    FocusRing { shown: sl.activeFocus }
                 }
                 MouseArea {
                     id: area
-                    x: 0; y: 14; width: parent.width; height: 28
+                    x: 0; y: Theme.fit(16) - 2; width: parent.width; height: 28
                     cursorShape: Qt.PointingHandCursor
                     function set(mx) { sl.moved(sl.from + Math.max(0, Math.min(1, (mx - handle.width / 2) / (track.width - handle.width))) * (sl.to - sl.from)); }
                     onPressed: m => set(m.x)
@@ -150,7 +161,7 @@ Scope {
                 Rectangle {
                     id: top
                     anchors { top: parent.top; horizontalCenter: parent.horizontalCenter; topMargin: 20 }
-                    width: topRow.width + 28; height: 46; radius: 23
+                    width: topRow.width + 28; height: Theme.fit(30) + 16; radius: height / 2
                     color: Theme.alpha(Theme.surface, 0.92); border.color: Theme.line
                     Row {
                         id: topRow
@@ -167,11 +178,11 @@ Scope {
                             model: ["left", "hcenter", "right", "top", "vcenter", "bottom"]
                             Rectangle {
                                 required property string modelData
-                                width: 32; height: 30; radius: 15
-                                opacity: items.selected !== "" ? 1 : 0.35
+                                width: 32; height: Theme.fit(30); radius: Math.min(width, height) / 2
+                                opacity: am.enabled ? 1 : 0.38
                                 color: am.containsMouse ? Theme.raised : Theme.clear(Theme.raised)
                                 AIcon { anchors.centerIn: parent; kind: parent.modelData }
-                                MouseArea { id: am; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; enabled: items.selected !== ""; onClicked: items.alignTo(items.selected, parent.modelData) }
+                                PressArea { id: am; enabled: items.selected !== ""; tip: ({ left: "Align left", hcenter: "Centre across", right: "Align right", top: "Align to the top", vcenter: "Centre up and down", bottom: "Align to the bottom" })[parent.modelData]; onActivated: items.alignTo(items.selected, parent.modelData) }
                             }
                         }
                         Chip { label: "Space evenly"; onClicked: items.stackEvenly() }
@@ -181,7 +192,7 @@ Scope {
                     anchors { top: top.bottom; horizontalCenter: parent.horizontalCenter; topMargin: 10 }
                     text: "Drag to move, scroll to size, arrow keys to nudge. Hold Alt to move without snapping."
                     opacity: 0.75
-                    font.pixelSize: 12
+                    font.pixelSize: Theme.textSmall
                 }
 
                 // ---------------------------------------------------------------- the bottom: what is on the screen
@@ -241,7 +252,7 @@ Scope {
                             id: col
                             width: parent.width
                             spacing: 14
-                            Txt { text: panel.sel !== "" ? items.names[panel.sel] : ""; font { pixelSize: 18; weight: Font.DemiBold } }
+                            Txt { text: panel.sel !== "" ? items.names[panel.sel] : ""; font { pixelSize: Theme.textTitle; weight: Font.DemiBold } }
 
                             // ---- this element's own things
                             Group {
@@ -291,14 +302,14 @@ Scope {
                             Column {
                                 visible: panel.sel === "note" || panel.sel === "greeting" || panel.sel === "field"
                                 width: parent.width; spacing: 6
-                                Txt { text: panel.sel === "greeting" ? "YOUR OWN GREETING ({name}, {greeting})" : panel.sel === "field" ? "HINT IN THE FIELD" : "TEXT"; color: Theme.muted; font { pixelSize: 11; weight: Font.DemiBold; letterSpacing: 1 } }
+                                Txt { text: panel.sel === "greeting" ? "YOUR OWN GREETING ({name}, {greeting})" : panel.sel === "field" ? "HINT IN THE FIELD" : "TEXT"; color: Theme.muted; font { pixelSize: Theme.textSmall; weight: Font.DemiBold; letterSpacing: 1 } }
                                 Rectangle {
-                                    width: parent.width; height: 34; radius: 17; color: Theme.raised; border.color: txtIn.activeFocus ? Theme.accent : Theme.line
+                                    width: parent.width; height: Theme.fit(34); radius: height / 2; color: Theme.raised; border.color: txtIn.activeFocus ? Theme.accent : Theme.line
                                     TextInput {
                                         id: txtIn
                                         anchors { fill: parent; leftMargin: 14; rightMargin: 14 }
                                         verticalAlignment: TextInput.AlignVCenter
-                                        color: Theme.text; font.family: Theme.sans; font.pixelSize: 13
+                                        color: Theme.text; font.family: Theme.sans; font.pixelSize: Theme.textLabel
                                         selectByMouse: true
                                         Binding on text { value: panel.sel !== "" ? (items.get(panel.sel, "txt") || "") : ""; when: !txtIn.activeFocus }
                                         onTextEdited: items.set(panel.sel, "txt", text)
@@ -340,7 +351,7 @@ Scope {
                                         color: modelData[0] === "" ? Theme.text : modelData[0] === "accent" ? Theme.accent : modelData[0] === "muted" ? Theme.muted : modelData[0]
                                         border.width: on ? 3 : 1; border.color: on ? Theme.accent : Theme.alpha(Theme.text, 0.3)
                                         Rectangle { visible: modelData[0] === ""; anchors.centerIn: parent; width: 10; height: 2; rotation: -45; color: Theme.bg }
-                                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: items.set(panel.sel, "col", modelData[0]) }
+                                        PressArea { tip: modelData[1]; onActivated: items.set(panel.sel, "col", modelData[0]) }
                                     }
                                 }
                             }
@@ -353,17 +364,17 @@ Scope {
                             Column {
                                 visible: panel.sel !== "" && panel.sel !== "glyph" && !(panel.sel === "clock" && (items.get("clock", "face") === "analog"))
                                 width: parent.width; spacing: 6
-                                Txt { text: "FONT"; color: Theme.muted; font { pixelSize: 11; weight: Font.DemiBold; letterSpacing: 1 } }
+                                Txt { text: "FONT"; color: Theme.muted; font { pixelSize: Theme.textSmall; weight: Font.DemiBold; letterSpacing: 1 } }
                                 Rectangle {
-                                    width: parent.width; height: 34; radius: 17; color: Theme.raised; border.color: fontIn.activeFocus ? Theme.accent : Theme.line
+                                    width: parent.width; height: Theme.fit(34); radius: height / 2; color: Theme.raised; border.color: fontIn.activeFocus ? Theme.accent : Theme.line
                                     TextInput {
                                         id: fontIn
                                         anchors { fill: parent; leftMargin: 14; rightMargin: 14 }
                                         verticalAlignment: TextInput.AlignVCenter
-                                        color: Theme.text; font.family: Theme.sans; font.pixelSize: 13
+                                        color: Theme.text; font.family: Theme.sans; font.pixelSize: Theme.textLabel
                                         selectByMouse: true
                                     }
-                                    Txt { visible: fontIn.text === ""; anchors { verticalCenter: parent.verticalCenter; left: parent.left; leftMargin: 14 } text: panel.sel !== "" && items.get(panel.sel, "font") !== "" ? items.get(panel.sel, "font") : "Search fonts…"; color: Theme.muted; font.pixelSize: 13 }
+                                    Txt { visible: fontIn.text === ""; anchors { verticalCenter: parent.verticalCenter; left: parent.left; leftMargin: 14 } text: panel.sel !== "" && items.get(panel.sel, "font") !== "" ? items.get(panel.sel, "font") : "Search fonts…"; color: Theme.muted; font.pixelSize: Theme.textLabel }
                                 }
                                 Rectangle {
                                     width: parent.width; height: 170; radius: Theme.rBox; color: Theme.alpha(Theme.text, 0.05); clip: true
@@ -380,11 +391,11 @@ Scope {
                                         }
                                         delegate: Rectangle {
                                             required property string modelData
-                                            width: fontList.width; height: 30; radius: Theme.rControl
+                                            width: fontList.width; height: Theme.fit(30); radius: Theme.rControl
                                             readonly property bool on: panel.sel !== "" && items.get(panel.sel, "font") === modelData
                                             color: on ? Theme.alpha(Theme.accent, 0.25) : fm.containsMouse ? Theme.alpha(Theme.text, 0.08) : "transparent"
-                                            Txt { anchors { verticalCenter: parent.verticalCenter; left: parent.left; leftMargin: 10 } text: modelData === "" ? "Default" : modelData; font { family: modelData === "" ? Theme.sans : modelData; pixelSize: 14 } }
-                                            MouseArea { id: fm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: items.set(panel.sel, "font", modelData) }
+                                            Txt { anchors { verticalCenter: parent.verticalCenter; left: parent.left; leftMargin: 10 } text: modelData === "" ? "Default" : modelData; font { family: modelData === "" ? Theme.sans : modelData; pixelSize: Theme.textBody } }
+                                            PressArea { id: fm; onActivated: items.set(panel.sel, "font", modelData) }
                                         }
                                     }
                                 }

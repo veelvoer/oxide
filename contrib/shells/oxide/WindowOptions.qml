@@ -8,7 +8,7 @@ Pop {
     id: root
     place: "window"
     wantsKeyboard: true
-    contentWidth: 352
+    contentWidth: Theme.fit(352)
     contentHeight: col.implicitHeight + 28
 
     readonly property var win: OxideState.windows.find(w => w.focused) || null
@@ -78,7 +78,7 @@ Pop {
             // who this is
             Row {
                 spacing: 10
-                height: 36
+                height: Theme.fit(36)
                 Arrive { when: root.shown; order: 0 }
                 Rectangle {
                     width: 36; height: 36; radius: Theme.expressive ? 18 : Theme.rBox
@@ -88,8 +88,8 @@ Pop {
                 Column {
                     anchors.verticalCenter: parent.verticalCenter
                     width: col.width - 46
-                    Txt { width: parent.width; text: root.win ? root.appName : "No window"; elide: Text.ElideRight; font { pixelSize: 14; weight: Font.DemiBold } }
-                    Txt { width: parent.width; text: root.win ? root.win.title : "Focus a window and press Super+O"; elide: Text.ElideRight; color: Theme.muted; font.pixelSize: 12 }
+                    Txt { width: parent.width; text: root.win ? root.appName : "No window"; elide: Text.ElideRight; font { pixelSize: Theme.textBody; weight: Font.DemiBold } }
+                    Txt { width: parent.width; text: root.win ? root.win.title : "Focus a window and press Super+O"; elide: Text.ElideRight; color: Theme.muted; font.pixelSize: Theme.textSmall }
                 }
             }
 
@@ -99,7 +99,7 @@ Pop {
                 width: parent.width
                 spacing: 8
                 Arrive { when: root.shown; order: 1 }
-                Txt { text: "This window"; color: Theme.expressive ? Theme.accent : Theme.muted; font { pixelSize: Theme.expressive ? 13 : 11; weight: Font.Medium } }
+                Txt { text: "This window"; color: Theme.expressive ? Theme.accent : Theme.muted; font { pixelSize: Theme.expressive ? Theme.textLabel : Theme.textSmall; weight: Font.Medium } }
                 Flow {
                     width: parent.width
                     spacing: 6
@@ -109,7 +109,7 @@ Pop {
                 }
                 Row {
                     spacing: 6
-                    Txt { anchors.verticalCenter: parent.verticalCenter; text: "Send to"; color: Theme.muted; font.pixelSize: 12; width: 52 }
+                    Txt { anchors.verticalCenter: parent.verticalCenter; text: "Send to"; color: Theme.muted; font.pixelSize: Theme.textSmall; width: Theme.fit(52) }
                     Repeater {
                         model: 6
                         Chip {
@@ -132,11 +132,11 @@ Pop {
                 Arrive { when: root.shown; order: 2 }
                 Row {
                     width: parent.width
-                    Txt { text: "Always, for " + root.appName; color: Theme.expressive ? Theme.accent : Theme.muted; font { pixelSize: Theme.expressive ? 13 : 11; weight: Font.Medium }
+                    Txt { text: "Always, for " + root.appName; color: Theme.expressive ? Theme.accent : Theme.muted; font { pixelSize: Theme.expressive ? Theme.textLabel : Theme.textSmall; weight: Font.Medium }
                         width: parent.width - undoChip.width }
                     Chip {
                         id: undoChip
-                        height: 22
+                        height: Theme.fit(22)
                         visible: root.undoRule !== undefined
                         label: "Undo"
                         onClicked: root.restore()
@@ -145,7 +145,7 @@ Pop {
 
                 // open floating
                 Item {
-                    width: parent.width; height: 28
+                    width: parent.width; height: Theme.fit(28)
                     Txt { anchors.verticalCenter: parent.verticalCenter; text: "Open floating" }
                     Toggle {
                         anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
@@ -155,20 +155,20 @@ Pop {
                 }
                 // open on a workspace
                 Item {
-                    width: parent.width; height: 28
+                    width: parent.width; height: Theme.fit(28)
                     Txt { anchors.verticalCenter: parent.verticalCenter; text: "Open on workspace" }
                     Row {
                         anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                         spacing: 4
                         readonly property int ws: root.rule && root.rule.workspace ? root.rule.workspace : 0
-                        IconButton { icon: "chevron-left"; onClicked: root.setRule({ workspace: parent.ws <= 1 ? null : parent.ws - 1 }) }
+                        IconButton { icon: "chevron-left"; tip: "Previous workspace"; onClicked: root.setRule({ workspace: parent.ws <= 1 ? null : parent.ws - 1 }) }
                         Txt { width: 34; anchors.verticalCenter: parent.verticalCenter; horizontalAlignment: Text.AlignHCenter; text: parent.ws === 0 ? "Any" : String(parent.ws); color: parent.ws === 0 ? Theme.muted : Theme.text }
-                        IconButton { icon: "chevron-right"; onClicked: root.setRule({ workspace: Math.min(9, parent.ws + 1) }) }
+                        IconButton { icon: "chevron-right"; tip: "Next workspace"; onClicked: root.setRule({ workspace: Math.min(9, parent.ws + 1) }) }
                     }
                 }
                 // see-through
                 Item {
-                    width: parent.width; height: 28
+                    width: parent.width; height: Theme.fit(28)
                     Txt { anchors.verticalCenter: parent.verticalCenter; text: "See-through" }
                     Toggle {
                         anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
@@ -193,7 +193,7 @@ Pop {
                 }
                 // blur
                 Item {
-                    width: parent.width; height: 28
+                    width: parent.width; height: Theme.fit(28)
                     Txt { anchors.verticalCenter: parent.verticalCenter; text: "Blur behind" }
                     Toggle {
                         anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
@@ -204,7 +204,7 @@ Pop {
 
                 Item {
                     width: parent.width
-                    height: root.rule ? 30 : 0
+                    height: root.rule ? Theme.fit(30) : 0
                     opacity: root.rule ? 1 : 0
                     clip: true
                     Behavior on height { NumberAnimation { duration: 240 * Theme.motionScale; easing.type: Easing.OutCubic } }
@@ -217,7 +217,7 @@ Pop {
                     wrapMode: Text.WordWrap
                     text: "Nothing is remembered for " + root.appName + " yet. Switch something on and every new " + root.appName + " window follows it."
                     color: Theme.muted
-                    font.pixelSize: 12
+                    font.pixelSize: Theme.textSmall
                 }
             }
         }

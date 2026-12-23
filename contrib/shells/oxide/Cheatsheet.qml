@@ -8,8 +8,8 @@ import QtQuick
 Pop {
     id: root
     place: "center"
-    contentWidth: 640
-    contentHeight: 76 + list.height + 14 + (noMatch.visible ? noMatch.height : 0)
+    contentWidth: Theme.fit(640)
+    contentHeight: 28 + Theme.fit(48) + list.height + 14 + (noMatch.visible ? noMatch.height : 0)
     wantsKeyboard: true
 
     property var binds: []
@@ -67,7 +67,7 @@ Pop {
 
         Rectangle {
             x: 14; y: 14
-            width: parent.width - 28; height: 48
+            width: parent.width - 28; height: Theme.fit(48)
             radius: Theme.rBox
             color: Theme.raised
             Icon { x: 16; anchors.verticalCenter: parent.verticalCenter; name: "magnify"; size: 20; color: Theme.muted }
@@ -98,7 +98,7 @@ Pop {
 
         ListView {
             id: list
-            x: 14; y: 72
+            x: 14; y: 24 + Theme.fit(48)
             width: parent.width - 28
             height: Math.min(contentHeight, 480)
             model: root.rows
@@ -109,7 +109,7 @@ Pop {
                 required property var modelData
                 required property int index
                 width: list.width
-                height: modelData.head ? 34 : 38
+                height: Theme.fit(modelData.head ? 34 : 38)
 
                 Txt {
                     visible: row.modelData.head
@@ -145,7 +145,7 @@ Pop {
                         Rectangle {
                             required property var modelData
                             width: Math.max(26, cap.implicitWidth + 14)
-                            height: 26
+                            height: Theme.fit(26)
                             radius: Math.min(Theme.rControl, 7)
                             color: Theme.raised
                             border.color: Theme.line
@@ -166,8 +166,8 @@ Pop {
 
         Item {
             id: noMatch
-            x: 14; y: 72
-            width: parent.width - 28; height: 44
+            x: 14; y: 24 + Theme.fit(48)
+            width: parent.width - 28; height: Theme.fit(44)
             visible: list.count === 0
             Icon { x: 16; anchors.verticalCenter: parent.verticalCenter; name: "magnify"; size: 18; color: Theme.muted }
             Txt {

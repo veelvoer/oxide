@@ -382,7 +382,7 @@ Item {
             color: o ? root.colr(o, Theme.muted === undefined ? Theme.text : Theme.text) : Theme.text
             opacity: o ? o.alpha * (o.col === "" ? 0.75 : 1) : 0.75
             shadow: !!o && o.shadow
-            font { family: o ? root.fam(o, Theme.sans) : Theme.sans; pixelSize: 18; weight: o ? root.wgt(o, Font.Normal) : Font.Normal; letterSpacing: o ? o.spacing : 0 }
+            font { family: o ? root.fam(o, Theme.sans) : Theme.sans; pixelSize: Theme.textTitle; weight: o ? root.wgt(o, Font.Normal) : Font.Normal; letterSpacing: o ? o.spacing : 0 }
         }
     }
     Component {
@@ -396,7 +396,7 @@ Item {
             color: o ? root.colr(o, Theme.text) : Theme.text
             opacity: o ? o.alpha * (o.col === "" ? 0.55 : 1) : 0.55
             shadow: !!o && o.shadow
-            font { family: o ? root.fam(o, Theme.sans) : Theme.sans; pixelSize: 14; weight: o ? root.wgt(o, Font.Normal) : Font.Normal; letterSpacing: o ? o.spacing : 0 }
+            font { family: o ? root.fam(o, Theme.sans) : Theme.sans; pixelSize: Theme.textBody; weight: o ? root.wgt(o, Font.Normal) : Font.Normal; letterSpacing: o ? o.spacing : 0 }
         }
     }
     Component {
@@ -407,7 +407,7 @@ Item {
             color: o ? root.colr(o, Theme.text) : Theme.text
             opacity: o ? o.alpha * (o.col === "" ? 0.8 : 1) : 0.8
             shadow: !!o && o.shadow
-            font { family: o ? root.fam(o, Theme.sans) : Theme.sans; pixelSize: 15; weight: o ? root.wgt(o, Font.Normal) : Font.Normal; letterSpacing: o ? o.spacing : 0 }
+            font { family: o ? root.fam(o, Theme.sans) : Theme.sans; pixelSize: Theme.textBody; weight: o ? root.wgt(o, Font.Normal) : Font.Normal; letterSpacing: o ? o.spacing : 0 }
         }
     }
     Component {
@@ -421,7 +421,7 @@ Item {
             opacity: o ? o.alpha : 1
             Icon { visible: parent.st !== "pct"; anchors.verticalCenter: parent.verticalCenter; name: Sys.hasBattery ? Sys.batteryIcon : "battery-charging"; size: 16; color: parent.tint }
             LockText { visible: parent.st !== "icon"; anchors.verticalCenter: parent.verticalCenter; text: (Sys.hasBattery ? Sys.batteryPct : 87) + "%"; color: parent.tint; shadow: !!parent.o && parent.o.shadow
-                font { family: parent.o ? root.fam(parent.o, Theme.sans) : Theme.sans; pixelSize: 13; weight: parent.o ? root.wgt(parent.o, Font.Normal) : Font.Normal } }
+                font { family: parent.o ? root.fam(parent.o, Theme.sans) : Theme.sans; pixelSize: Theme.textLabel; weight: parent.o ? root.wgt(parent.o, Font.Normal) : Font.Normal } }
         }
     }
     Component {
@@ -442,7 +442,7 @@ Item {
                 color: mrow.tint
                 shadow: !!mrow.o && mrow.o.shadow
                 text: mrow.p && mrow.p.trackTitle ? ((mrow.p.trackArtist ? mrow.p.trackArtist + " - " : "") + mrow.p.trackTitle) : "Nothing playing"
-                font { family: mrow.o ? root.fam(mrow.o, Theme.sans) : Theme.sans; pixelSize: 13; weight: mrow.o ? root.wgt(mrow.o, Font.Normal) : Font.Normal }
+                font { family: mrow.o ? root.fam(mrow.o, Theme.sans) : Theme.sans; pixelSize: Theme.textLabel; weight: mrow.o ? root.wgt(mrow.o, Font.Normal) : Font.Normal }
             }
         }
     }
@@ -470,7 +470,7 @@ Item {
             readonly property string st: o ? o.style : "pill"
             readonly property color tint: o ? root.colr(o, Theme.text) : Theme.text
             width: o && o.extra > 80 ? o.extra : 320
-            height: 46
+            height: Theme.fit(46)
             opacity: (o ? o.alpha : 1) * (lk.busy ? 0.7 : 1)
             property real shakeX: 0
             transform: Translate { x: fld.shakeX }
@@ -525,7 +525,7 @@ Item {
                 text: fld.lk.busy ? "Checking..." : (fld.o && fld.o.txt !== "" ? fld.o.txt : "Password")
                 color: Theme.alpha(fld.tint, 0.6)
                 shadow: !!fld.o && fld.o.shadow
-                font { family: fld.o ? root.fam(fld.o, Theme.sans) : Theme.sans; pixelSize: 14; weight: fld.o ? root.wgt(fld.o, Font.Normal) : Font.Normal }
+                font { family: fld.o ? root.fam(fld.o, Theme.sans) : Theme.sans; pixelSize: Theme.textBody; weight: fld.o ? root.wgt(fld.o, Font.Normal) : Font.Normal }
             }
             TextInput {
                 id: input
@@ -560,17 +560,17 @@ Item {
                 y: parent.height + 8
                 text: fld.lk.failure
                 color: Theme.bad
-                font.pixelSize: 13
+                font.pixelSize: Theme.textLabel
                 opacity: fld.lk.failure !== "" ? 1 : 0
                 Behavior on opacity { NumberAnimation { duration: 160 * Theme.motionScale } }
             }
             LockText {
                 anchors.horizontalCenter: parent.horizontalCenter
-                y: parent.height + 8 + (fld.lk.failure !== "" ? 22 : 0)
+                y: parent.height + 8 + (fld.lk.failure !== "" ? Theme.fit(22) : 0)
                 text: "Caps Lock is on"
                 color: Theme.warn
                 shadow: !!fld.o && fld.o.shadow
-                font.pixelSize: 13
+                font.pixelSize: Theme.textLabel
                 opacity: fld.caps && !root.editing ? 1 : 0
                 Behavior on opacity { NumberAnimation { duration: Theme.fast } }
             }
