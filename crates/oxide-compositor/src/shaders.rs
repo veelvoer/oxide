@@ -380,15 +380,21 @@ impl RenderElement<GlesRenderer> for ClippedSurface {
         damage: &[Rectangle<i32, Physical>],
         opaque_regions: &[Rectangle<i32, Physical>],
     ) -> Result<(), GlesError> {
-        let scale = if self.inner.geometry(Scale::from(1.0)).size.w > 0 {
-            dst.size.w as f32 / self.inner.geometry(Scale::from(1.0)).size.w as f32
+        // v_coords span the whole surface texture, so `size` must be the size the WHOLE surface is drawn at. When only
+        // part of it is drawn (cropped to the output, e.g. under the screen magnifier) dst is that part: scale it back
+        // up by how much of the source was kept.
+        let full_src = self.inner.src();
+        let (fw, fh) = if src.size.w > 0.0 && src.size.h > 0.0 {
+            (dst.size.w as f64 * full_src.size.w / src.size.w, dst.size.h as f64 * full_src.size.h / src.size.h)
         } else {
-            1.0
+            (dst.size.w as f64, dst.size.h as f64)
         };
+        let lw = self.inner.geometry(Scale::from(1.0)).size.w;
+        let scale = if lw > 0 { fw as f32 / lw as f32 } else { 1.0 };
         frame.override_default_tex_program(
             self.program.clone(),
             vec![
-                uniform_2f("size", dst.size.w as f32, dst.size.h as f32),
+                uniform_2f("size", fw as f32, fh as f32),
                 uniform_4f("geo", [self.geo.0 * scale, self.geo.1 * scale, self.geo.2 * scale, self.geo.3 * scale]),
                 uniform_f("radius", self.radius * scale),
             ],
