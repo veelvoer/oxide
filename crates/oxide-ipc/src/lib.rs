@@ -205,8 +205,34 @@ pub fn socket_path() -> PathBuf {
     if let Some(p) = std::env::var_os("OXIDE_SOCKET") {
         return PathBuf::from(p);
     }
-    let dir = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(|| "/tmp".into());
-    dir.join("oxide.sock")
+    match std::env::var_os("XDG_RUNTIME_DIR").filter(|d| !d.is_empty()) {
+        Some(dir) => PathBuf::from(dir).join("oxide.sock"),
+        None => private_tmp_dir().map_or_else(|| PathBuf::from("/dev/null/oxide-ipc-unavailable.sock"), |d| d.join("oxide.sock")),
+    }
+}
+
+/// Without a runtime dir: `/tmp/oxide-<uid>`, created 0700 and only used when it is a real directory owned by us
+/// (a shared `/tmp/oxide.sock` could be squatted by another user). None when it is not safe.
+fn private_tmp_dir() -> Option<PathBuf> {
+    use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+    let uid = std::fs::metadata("/proc/self").ok()?.uid();
+    let dir = PathBuf::from(format!("/tmp/oxide-{uid}"));
+    if let Err(e) = std::fs::DirBuilder::new().mode(0o700).create(&dir) {
+        if e.kind() != std::io::ErrorKind::AlreadyExists {
+            eprintln!("oxide-ipc: cannot create {}: {e}", dir.display());
+            return None;
+        }
+    }
+    // not following symlinks: a link planted by someone else is refused like a foreign directory
+    let m = std::fs::symlink_metadata(&dir).ok()?;
+    if !m.is_dir() || m.uid() != uid {
+        eprintln!("oxide-ipc: {} is not a directory owned by you; not using it (set XDG_RUNTIME_DIR)", dir.display());
+        return None;
+    }
+    if m.mode() & 0o077 != 0 {
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).ok()?;
+    }
+    Some(dir)
 }
 
 /// Send one request and wait for the reply.
