@@ -13,7 +13,7 @@ Pop {
     Component.onCompleted: if (shown) list.forceActiveFocus()
     function toggleOpen(uid) { root.openUid = root.openUid === uid ? null : uid; }
     place: "top-right"
-    contentWidth: 380
+    contentWidth: Theme.fit(380)
     contentHeight: 56 + list.height + 12
     // the row that is open to show its whole text (click it, or Enter on the chosen one); one at a time
     property var openUid: null
@@ -42,7 +42,7 @@ Pop {
             x: 12; y: 56
             width: parent.width - 24
             // up to about seven rows; an open row makes it taller (then it scrolls)
-            height: Math.min(7 * 70, Math.max(contentHeight, 70))
+            height: Math.min(7 * Theme.fit(70), Math.max(contentHeight, Theme.fit(70)))
             clip: true
             focus: true
             keyNavigationEnabled: true
@@ -58,7 +58,7 @@ Pop {
                 required property int index
                 readonly property bool open: root.openUid !== null && root.openUid === modelData.uid
                 width: list.width
-                height: open ? Math.max(70, texts.implicitHeight + 16) : 70
+                height: open ? Math.max(Theme.fit(70), texts.implicitHeight + 16) : Theme.fit(70)
                 Behavior on height { NumberAnimation { duration: Theme.normal; easing.type: Easing.OutCubic } }
                 clip: true
                 Arrive { when: root.shown; order: nrow.index + 1 }

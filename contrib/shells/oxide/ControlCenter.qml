@@ -16,7 +16,7 @@ Pop {
     // Escape closes the panel and Tab / arrows move between tiles while it has the keyboard
     wantsKeyboard: true
     required property var shell
-    contentWidth: 384
+    contentWidth: Theme.fit(384)
     contentHeight: body.implicitHeight + 24
 
     // ---- sound: the default output and input, and every device to pick from ----
@@ -130,7 +130,7 @@ Pop {
                     signal clicked()
                     signal toggled()
                     width: (body.width - 8) / 2
-                    height: Theme.expressive ? 72 : 84
+                    height: Theme.fit(Theme.expressive ? 72 : 84)
                     // keyboard: Tab / arrows move between tiles, Enter opens (or presses), Space switches
                     activeFocusOnTab: true
                     Keys.onPressed: e => {
@@ -179,8 +179,8 @@ Pop {
                         y: Theme.expressive ? (tile.height - height) / 2 : tile.height - height - 10
                         width: parent.width - x - (Theme.expressive && tile.switchable ? 34 : 14)
                         spacing: 0
-                        Txt { width: parent.width; elide: Text.ElideRight; text: tile.title; color: Theme.expressive && tile.on ? Theme.onContainer : Theme.text; font { pixelSize: 14; weight: Font.DemiBold } }
-                        Txt { width: parent.width; elide: Text.ElideRight; text: tile.sub; color: Theme.expressive && tile.on ? Theme.alpha(Theme.onContainer, 0.75) : Theme.muted; font.pixelSize: 12 }
+                        Txt { width: parent.width; elide: Text.ElideRight; text: tile.title; color: Theme.expressive && tile.on ? Theme.onContainer : Theme.text; font { pixelSize: Theme.textBody; weight: Font.DemiBold } }
+                        Txt { width: parent.width; elide: Text.ElideRight; text: tile.sub; color: Theme.expressive && tile.on ? Theme.alpha(Theme.onContainer, 0.75) : Theme.muted; font.pixelSize: Theme.textSmall }
                     }
                     Arrive { when: root.shown; order: tile.order }
                     Elastic { radius: tile.radius }
@@ -267,7 +267,7 @@ Pop {
             Rectangle {
                 id: perf
                 width: parent.width
-                height: 64
+                height: Theme.fit(64)
                 radius: Theme.rBox
                 color: Theme.alpha(Theme.text, 0.05)
                 readonly property var items: [
@@ -301,13 +301,13 @@ Pop {
                                     anchors.horizontalCenter: parent.horizontalCenter
                                     spacing: 6
                                     Icon { name: modelData.icon; size: 16; color: sel ? (Theme.expressive ? Theme.onContainer : Theme.onAccent) : Theme.muted; anchors.verticalCenter: parent.verticalCenter }
-                                    Txt { text: modelData.label; color: sel ? (Theme.expressive ? Theme.onContainer : Theme.onAccent) : Theme.text; font.pixelSize: 13; font.weight: Font.DemiBold; anchors.verticalCenter: parent.verticalCenter }
+                                    Txt { text: modelData.label; color: sel ? (Theme.expressive ? Theme.onContainer : Theme.onAccent) : Theme.text; font.pixelSize: Theme.textLabel; font.weight: Font.DemiBold; anchors.verticalCenter: parent.verticalCenter }
                                 }
                                 Txt {
                                     anchors.horizontalCenter: parent.horizontalCenter
                                     text: sel && perf.forced ? "Eco: battery low" : modelData.hint
                                     color: sel ? Theme.alpha(Theme.expressive ? Theme.onContainer : Theme.onAccent, 0.75) : Theme.muted
-                                    font.pixelSize: 11
+                                    font.pixelSize: Theme.textSmall
                                 }
                             }
                             MouseArea {
@@ -327,7 +327,7 @@ Pop {
                 visible: height > 0.5
                 opacity: root.expand !== "" ? 1 : 0
                 width: parent.width
-                height: root.expand !== "" ? Math.min(6, Math.max(netList.count, 1)) * 40 + 12 : 0
+                height: root.expand !== "" ? Math.min(6, Math.max(netList.count, 1)) * Theme.fit(40) + 12 : 0
                 Behavior on height { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
                 Behavior on opacity { NumberAnimation { duration: 180 } }
                 radius: Theme.rBox
@@ -371,7 +371,7 @@ Pop {
                             return current ? "Connected" : "";
                         }
                         width: netList.width
-                        height: 40
+                        height: Theme.fit(40)
                         radius: Theme.rControl
                         color: nm.containsMouse ? Theme.raised : Theme.clear(Theme.raised)
                         Behavior on color { ColorAnimation { duration: Theme.fast } }
@@ -428,7 +428,7 @@ Pop {
                             text: nrow.kind === "audio" || nrow.kind === "mic" ? root.nodeName(nrow.modelData)
                                 : (nrow.modelData.name || nrow.modelData.address || "Unknown")
                             color: Theme.text
-                            font.pixelSize: 13
+                            font.pixelSize: Theme.textLabel
                         }
                         Row {
                             id: stat
@@ -438,7 +438,7 @@ Pop {
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: nrow.status
                                 color: nrow.failure !== "" && !nrow.current ? Theme.bad : nrow.current ? Theme.accent : Theme.muted
-                                font.pixelSize: 12
+                                font.pixelSize: Theme.textSmall
                             }
                             // secured network
                             Icon { visible: nrow.locked; anchors.verticalCenter: parent.verticalCenter; name: "lock-small"; size: 13; color: Theme.muted }
@@ -461,7 +461,7 @@ Pop {
                         : root.expand === "mic" ? "No microphones."
                         : (root.adapter && root.adapter.enabled ? "Searching for devices..." : "Turn Bluetooth on to see devices.")
                     color: Theme.muted
-                    font.pixelSize: 13
+                    font.pixelSize: Theme.textLabel
                 }
             }
 
@@ -520,7 +520,7 @@ Pop {
                 wrapMode: Text.Wrap
                 text: "Network: NetworkManager is not running (Settings › Wi-Fi shows how to start it)."
                 color: Theme.muted
-                font.pixelSize: 12
+                font.pixelSize: Theme.textSmall
             }
             // no sound service: say so instead of a slider that does nothing
             Txt {
@@ -530,7 +530,7 @@ Pop {
                 wrapMode: Text.Wrap
                 text: !Pipewire.ready ? "Sound: PipeWire is not running (Settings › Sound shows how to start it)." : "Sound: no output device found."
                 color: Theme.muted
-                font.pixelSize: 12
+                font.pixelSize: Theme.textSmall
             }
             PillSlider {
                 visible: root.brightness >= 0
@@ -547,14 +547,14 @@ Pop {
                 wrapMode: Text.Wrap
                 text: "Brightness: no built-in screen found (or brightnessctl is not installed)."
                 color: Theme.muted
-                font.pixelSize: 12
+                font.pixelSize: Theme.textSmall
             }
 
             // ---- media ----
             Rectangle {
                 visible: !!root.player
                 width: parent.width
-                height: visible ? 66 : 0
+                height: visible ? Theme.fit(66) : 0
                 radius: Theme.rBox
                 color: Theme.alpha(Theme.text, 0.06)
                 Rectangle {
@@ -566,8 +566,8 @@ Pop {
                 Column {
                     x: 64; anchors.verticalCenter: parent.verticalCenter
                     width: parent.width - 64 - 112
-                    Txt { width: parent.width; elide: Text.ElideRight; text: root.player ? root.player.trackTitle : ""; color: Theme.text; font { pixelSize: 14; weight: Font.DemiBold } }
-                    Txt { width: parent.width; elide: Text.ElideRight; text: root.player ? root.player.trackArtist : ""; color: Theme.muted; font.pixelSize: 12 }
+                    Txt { width: parent.width; elide: Text.ElideRight; text: root.player ? root.player.trackTitle : ""; color: Theme.text; font { pixelSize: Theme.textBody; weight: Font.DemiBold } }
+                    Txt { width: parent.width; elide: Text.ElideRight; text: root.player ? root.player.trackArtist : ""; color: Theme.muted; font.pixelSize: Theme.textSmall }
                 }
                 Row {
                     anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter }
@@ -583,13 +583,13 @@ Pop {
                 width: parent.width
                 spacing: 6
                 Item {
-                    width: parent.width; height: 24
-                    Txt { text: "Notifications"; color: Theme.muted; font { pixelSize: 12; weight: Font.DemiBold } anchors.verticalCenter: parent.verticalCenter; x: 4 }
+                    width: parent.width; height: Theme.fit(24)
+                    Txt { text: "Notifications"; color: Theme.muted; font { pixelSize: Theme.textSmall; weight: Font.DemiBold } anchors.verticalCenter: parent.verticalCenter; x: 4 }
                     Txt {
                         anchors { right: parent.right; rightMargin: 4; verticalCenter: parent.verticalCenter }
                         text: "Clear"
                         color: clearMouse.containsMouse ? Theme.accent : Theme.muted
-                        font.pixelSize: 12
+                        font.pixelSize: Theme.textSmall
                         MouseArea { id: clearMouse; anchors.fill: parent; anchors.margins: -6; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.shell.clearNotifications() }
                     }
                 }
@@ -606,8 +606,8 @@ Pop {
                             x: 12; y: 9
                             width: parent.width - 24
                             spacing: 2
-                            Txt { width: parent.width; elide: Text.ElideRight; text: modelData.summary; color: Theme.text; font { pixelSize: 13; weight: Font.DemiBold } }
-                            Txt { visible: modelData.body !== ""; width: parent.width; elide: Text.ElideRight; maximumLineCount: 2; wrapMode: Text.Wrap; text: modelData.body; color: Theme.muted; font.pixelSize: 12 }
+                            Txt { width: parent.width; elide: Text.ElideRight; text: modelData.summary; color: Theme.text; font { pixelSize: Theme.textLabel; weight: Font.DemiBold } }
+                            Txt { visible: modelData.body !== ""; width: parent.width; elide: Text.ElideRight; maximumLineCount: 2; wrapMode: Text.Wrap; text: modelData.body; color: Theme.muted; font.pixelSize: Theme.textSmall }
                         }
                     }
                 }
@@ -625,7 +625,7 @@ Pop {
                     property bool armed: root.confirm === label
                     property int order: 6
                     width: (body.width - 24) / 4
-                    height: 52
+                    height: Theme.fit(52)
                     radius: Theme.expressive ? (pm.pressed ? 12 : height / 2) : Theme.rBox
                     color: armed ? Theme.bad : Theme.expressive ? (pm.containsMouse ? Theme.surfaceHighest : Theme.surfaceHigh)
                                                             : (pm.containsMouse ? Theme.raised : Theme.alpha(Theme.text, 0.06))
@@ -635,7 +635,7 @@ Pop {
                         anchors.centerIn: parent
                         spacing: 2
                         Icon { anchors.horizontalCenter: parent.horizontalCenter; name: pb.icon; size: 19; color: pb.armed ? Theme.ink : Theme.text }
-                        Txt { anchors.horizontalCenter: parent.horizontalCenter; text: pb.armed ? "Sure?" : pb.label; color: pb.armed ? Theme.ink : Theme.muted; font.pixelSize: 11 }
+                        Txt { anchors.horizontalCenter: parent.horizontalCenter; text: pb.armed ? "Sure?" : pb.label; color: pb.armed ? Theme.ink : Theme.muted; font.pixelSize: Theme.textSmall }
                     }
                     Timer { id: disarm; interval: 3000; onTriggered: if (root.confirm === pb.label) root.confirm = "" }
                     MouseArea {

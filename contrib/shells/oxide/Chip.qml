@@ -15,7 +15,7 @@ Rectangle {
     }
     opacity: enabled ? 1 : 0.38
 
-    implicitHeight: 30
+    implicitHeight: Theme.fit(30)
     implicitWidth: row.implicitWidth + 20
     // Expressive (Material filter chip): 8 px corners that round into a pill when chosen, a tonal fill, a check, and
     // a small pop when it gets chosen
@@ -52,7 +52,7 @@ Rectangle {
             visible: root.label !== ""
             anchors.verticalCenter: parent.verticalCenter
             text: root.label
-            font { pixelSize: 13; weight: Font.Medium }
+            font { pixelSize: Theme.textLabel; weight: Font.Medium }
             color: root.on ? Theme.text : (root.danger && mouse.containsMouse ? Theme.bad : Theme.text)
         }
     }

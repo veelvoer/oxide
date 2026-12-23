@@ -48,9 +48,13 @@ Singleton {
     // type: a small set of sizes (DESIGN.md); textScale makes them all bigger or smaller together
     property real textScale: 1
     readonly property int textSmall: Math.round(12 * textScale)
+    readonly property int textLabel: Math.round(13 * textScale)      // controls, list rows, numbers in the bar
     readonly property int textBody: Math.round(14 * textScale)
     readonly property int textTitle: Math.round(18 * textScale)
     readonly property int textDisplay: Math.round(22 * textScale)
+    // a box around text (a row, a button, a column of numbers): `px` at normal size, grows with larger text so nothing
+    // is cut off, never shrinks with smaller text
+    function fit(px) { return Math.round(px * Math.max(1, textScale)); }
 
     // shape: a scale, not one radius for everything
     // all derived from one roundness value (Settings > Theme), 0 is square

@@ -22,14 +22,14 @@ Rectangle {
         Txt {
             id: timeTxt
             text: Qt.formatDateTime(clock.date, (root.opts.format24 === false ? "h:mm" : "HH:mm") + (root.opts.seconds ? ":ss" : "") + (root.opts.format24 === false ? " AP" : ""))
-            font { family: Theme.mono; pixelSize: 14; weight: Font.Medium }
+            font { family: Theme.mono; pixelSize: Theme.textBody; weight: Font.Medium }
         }
         Txt {
             visible: root.opts.date !== false
             anchors.baseline: parent.children[0].baseline
             text: Qt.formatDateTime(clock.date, root.opts.weekday === false ? "d MMM" : "ddd d MMM")
             color: Theme.muted
-            font.pixelSize: 14
+            font.pixelSize: Theme.textBody
         }
     }
     MouseArea { id: mouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.shell.toggleCalendar(true) }

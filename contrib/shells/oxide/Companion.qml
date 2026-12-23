@@ -562,8 +562,8 @@ Scope {
             // it grows out of the character
             transformOrigin: toLeft ? Item.BottomRight : Item.BottomLeft
             scale: 0.9 + 0.1 * opacity
-            Txt { id: probe; visible: false; text: root.bubbleText; font.pixelSize: 14; wrapMode: Text.NoWrap }
-            Txt { id: probeStatus; visible: false; text: root.statusText; font.pixelSize: 11; wrapMode: Text.NoWrap }
+            Txt { id: probe; visible: false; text: root.bubbleText; font.pixelSize: Theme.textBody; wrapMode: Text.NoWrap }
+            Txt { id: probeStatus; visible: false; text: root.statusText; font.pixelSize: Theme.textSmall; wrapMode: Text.NoWrap }
             Flickable {
                 id: flick
                 x: 18; y: 12
@@ -577,12 +577,12 @@ Scope {
                     id: content
                     width: flick.width
                     spacing: 8
-                    Txt { visible: root.bubbleText !== ""; width: parent.width; text: root.bubbleText; wrapMode: Text.Wrap; font.pixelSize: 14; lineHeight: 1.18; textFormat: Text.PlainText }
-                    Txt { visible: root.statusText !== "" && !root.confirming; width: parent.width; text: root.statusText; color: Theme.muted; font.pixelSize: 11; elide: Text.ElideRight }
+                    Txt { visible: root.bubbleText !== ""; width: parent.width; text: root.bubbleText; wrapMode: Text.Wrap; font.pixelSize: Theme.textBody; lineHeight: 1.18; textFormat: Text.PlainText }
+                    Txt { visible: root.statusText !== "" && !root.confirming; width: parent.width; text: root.statusText; color: Theme.muted; font.pixelSize: Theme.textSmall; elide: Text.ElideRight }
                     // permission question
                     Column {
                         visible: root.confirming; width: parent.width; spacing: 8
-                        Txt { width: parent.width; wrapMode: Text.Wrap; font { pixelSize: 12; family: Theme.mono }
+                        Txt { width: parent.width; wrapMode: Text.Wrap; font { pixelSize: Theme.textSmall; family: Theme.mono }
                             text: root.confirmIndex >= 0 ? root.ai.messages.get(root.confirmIndex).summary : "" }
                         Row { spacing: 8
                             Chip { label: "Allow"; icon: "check"; on: true; onClicked: root.ai.confirm(root.ai.messages.get(root.confirmIndex).tid, true) }
@@ -620,7 +620,7 @@ Scope {
             visible: root.shown && opacity > 0.01
             opacity: open ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: Theme.fast; easing.type: Easing.OutCubic } }
-            width: 360; height: 46; radius: height / 2
+            width: Theme.fit(360); height: Theme.fit(46); radius: height / 2
             color: Theme.surface; border.color: Theme.alpha(Theme.accent, 0.55)
             x: Math.max(8, Math.min(win.width - width - 8, figure.x + body.width / 2 - width / 2))
             y: Math.max(8, figure.y - height - 8)
@@ -630,7 +630,7 @@ Scope {
             TextInput {
                 id: field
                 x: 18; width: parent.width - 18 - 84; anchors.verticalCenter: parent.verticalCenter
-                color: Theme.text; font { family: Theme.sans; pixelSize: 14 }
+                color: Theme.text; font { family: Theme.sans; pixelSize: Theme.textBody }
                 selectionColor: Theme.alpha(Theme.accent, 0.5); clip: true
                 activeFocusOnTab: true
                 Keys.onEscapePressed: input.open = false
@@ -651,7 +651,7 @@ Scope {
             visible: root.shown && opacity > 0.01
             opacity: open ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: Theme.fast } }
-            width: 220; height: items.implicitHeight + 12; radius: Theme.rBox
+            width: Theme.fit(220); height: items.implicitHeight + 12; radius: Theme.rBox
             color: Theme.surface; border.color: Theme.line
             x: Math.max(8, Math.min(win.width - width - 8, figure.x + body.width / 2 - width / 2))
             y: Math.max(8, figure.y - height - 6)
@@ -670,9 +670,9 @@ Scope {
                     ]
                     Rectangle {
                         required property var modelData
-                        width: items.width; height: 32; radius: Theme.rControl
+                        width: items.width; height: Theme.fit(32); radius: Theme.rControl
                         color: mm.containsMouse ? Theme.raised : "transparent"
-                        Txt { x: 10; anchors.verticalCenter: parent.verticalCenter; text: modelData.label; font.pixelSize: 13 }
+                        Txt { x: 10; anchors.verticalCenter: parent.verticalCenter; text: modelData.label; font.pixelSize: Theme.textLabel }
                         MouseArea { id: mm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { menu.open = false; root.menuAct(modelData.act); } }
                     }
                 }

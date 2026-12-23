@@ -90,7 +90,7 @@ Item {
                 anchors.centerIn: parent
                 text: cell.index + 1
                 color: Qt.tint(root.has(index) ? Theme.text : Theme.muted, Theme.alpha(Theme.accent, cell.nr * 0.9))
-                font { family: Theme.mono; pixelSize: Math.round(13 * (0.66 + 0.42 * cell.nr)); weight: cell.nr > 0.5 ? Font.Bold : Font.Medium }
+                font { family: Theme.mono; pixelSize: Math.round(Theme.textLabel * (0.66 + 0.42 * cell.nr)); weight: cell.nr > 0.5 ? Font.Bold : Font.Medium }
             }
             TapHandler { onTapped: root.go(cell.index) }
             HoverHandler { cursorShape: Qt.PointingHandCursor }
@@ -219,7 +219,7 @@ Item {
                     text: ws.modelData.special ? "S" : ws.modelData.id
                     color: root.kind === "buttons" ? (ws.current ? Theme.ink : (ws.occupied ? Theme.text : Theme.muted)) : (ws.current ? Theme.accent : (ws.occupied ? Theme.text : Theme.muted))
                     Behavior on color { SequentialAnimation { PauseAnimation { duration: root.hlWait } ColorAnimation { duration: root.hl * 0.6 } } }
-                    font { family: Theme.mono; pixelSize: 13; weight: ws.current ? Font.Bold : Font.Normal }
+                    font { family: Theme.mono; pixelSize: Theme.textLabel; weight: ws.current ? Font.Bold : Font.Normal }
                 }
                 // numbers: the underline grows under the current one
                 Rectangle {
@@ -284,7 +284,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     text: "Scratchpad" + (root.special && root.special.windows > 1 ? " · " + root.special.windows : "")
                     color: Theme.ink
-                    font { pixelSize: 12; weight: Font.DemiBold }
+                    font { pixelSize: Theme.textSmall; weight: Font.DemiBold }
                 }
             }
             TapHandler { onTapped: OxideState.dispatch({ "type": "toggle_special" }) }
@@ -301,12 +301,12 @@ Item {
         width: 24; height: 22; radius: Theme.rControl
         color: root.layerOpen ? Theme.accent : (tabHover.hovered ? Theme.raised : Theme.clear(Theme.raised))
         Behavior on color { ColorAnimation { duration: Theme.fast } }
-        Txt { anchors.centerIn: parent; text: "S"; color: root.layerOpen ? Theme.ink : Theme.muted; font { family: Theme.mono; pixelSize: 12; weight: Font.Bold } }
+        Txt { anchors.centerIn: parent; text: "S"; color: root.layerOpen ? Theme.ink : Theme.muted; font { family: Theme.mono; pixelSize: Theme.textSmall; weight: Font.Bold } }
         // how many windows wait in it
         Rectangle {
             visible: root.special && root.special.windows > 0 && !root.layerOpen
-            x: parent.width - 8; y: -2; width: 12; height: 12; radius: 6; color: Theme.accent
-            Txt { anchors.centerIn: parent; text: root.special ? root.special.windows : ""; color: Theme.ink; font { pixelSize: 9; weight: Font.Bold } }
+            x: parent.width - 8; y: -2; width: Theme.fit(12); height: width; radius: width / 2; color: Theme.accent
+            Txt { anchors.centerIn: parent; text: root.special ? root.special.windows : ""; color: Theme.ink; font { pixelSize: Math.round(Theme.textSmall * 0.75); weight: Font.Bold } }
         }
         HoverHandler { id: tabHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: OxideState.dispatch({ "type": "toggle_special" }) }

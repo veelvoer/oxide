@@ -43,7 +43,7 @@ Scope {
                 border.color: Theme.line
                 opacity: win.t
                 scale: 0.94 + 0.06 * win.t
-                Txt { x: 20; y: 14; text: "Snap the window to ..."; color: Theme.muted; font.pixelSize: 12 }
+                Txt { x: 20; y: 14; text: "Snap the window to ..."; color: Theme.muted; font.pixelSize: Theme.textSmall }
                 Row {
                     id: row
                     x: 20; y: 40
@@ -76,7 +76,7 @@ Scope {
                                     }
                                 }
                             }
-                            Txt { anchors.horizontalCenter: parent.horizontalCenter; text: modelData.name; color: Theme.muted; font.pixelSize: 12 }
+                            Txt { anchors.horizontalCenter: parent.horizontalCenter; text: modelData.name; color: Theme.muted; font.pixelSize: Theme.textSmall }
                         }
                     }
                 }
