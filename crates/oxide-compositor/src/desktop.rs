@@ -65,13 +65,13 @@ impl Oxide {
         }
     }
 
-    /// The tint fades in and out over a few seconds instead of switching.
+    /// The tint fades in and out over a few seconds instead of switching (it switches when "Animate things" is off).
     fn night_tick(&mut self) {
         if !self.config.desktop.night.enabled && self.night_level == 0.0 {
             return;
         }
         let target = if self.config.desktop.night.enabled { self.night_target } else { 0.0 };
-        if (self.night_level - target).abs() > 0.002 {
+        if (self.night_level - target).abs() > 0.002 && self.config.animations.enabled {
             self.night_level += (target - self.night_level) * 0.04;
             self.dirty = true;
         } else if self.night_level != target {

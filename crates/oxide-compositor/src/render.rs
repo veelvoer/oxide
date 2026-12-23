@@ -253,6 +253,7 @@ impl Oxide {
         let Some(mode) = output.current_mode() else { return };
         let bg = oxide_config::parse_color(&oxide_config::theme::palette(&self.config.theme).bg).map_or([17, 17, 26], |c| [(c[0] * 255.0) as u8, (c[1] * 255.0) as u8, (c[2] * 255.0) as u8]);
         let w = self.wallpaper.get_or_insert_with(crate::wallpaper::Wallpaper::new);
+        w.instant = !self.config.animations.enabled;
         w.elements(renderer, &output.name(), (mode.size.w as u32, mode.size.h as u32), (geo.size.w, geo.size.h), bg, out);
         if w.fading() {
             self.dirty = true;
@@ -419,7 +420,12 @@ impl Oxide {
             let c = |h: &str| parse_color(h).unwrap_or([1.0, 1.0, 1.0, 1.0]);
             let now = std::time::Instant::now();
             let clock: Duration = self.clock.now().into();
+            // "Animate things: off": the same colors, held still (error at full strength, busy and call steady glows)
+            let still = !self.config.animations.enabled;
             let (mode, col, phase) = match sig {
+                Some((Sig::Error, _)) if still => (1.0, c(&pal.bad), std::f32::consts::PI / 10.0),
+                Some((Sig::Busy, _)) if still => (3.0, c(&pal.accent_soft), std::f32::consts::PI / 3.2),
+                Some((Sig::Call, _)) if still => (3.0, c(&pal.good), std::f32::consts::PI / 3.2),
                 Some((Sig::Error, _)) => (1.0, c(&pal.bad), clock.as_secs_f32()),
                 Some((Sig::Busy, _)) => (2.0, c(&pal.accent_soft), clock.as_secs_f32()),
                 Some((Sig::Call, _)) => (3.0, c(&pal.good), clock.as_secs_f32()),

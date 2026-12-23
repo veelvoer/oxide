@@ -12,7 +12,11 @@ in Advanced mode tune every animation on its own.
 | **Snappy** | short and direct |
 | **Bouncy** | a loose spring with a visible bounce |
 
-*Animate things* turns every animation off at once (windows then appear and move instantly).
+*Animate things* turns every animation off at once (windows then appear and move instantly). In the compositor it
+also covers the overview zoom (instant), the wallpaper cross-fade (the new picture replaces the old one at once), the
+night-light fade (it switches) and the telemetry borders (drawn in their colors, without pulsing, so an idle screen
+draws no frames). The state sent to the shell carries it as `animations` (`false` = reduce motion) so the shell can
+follow it.
 
 ## What animates
 

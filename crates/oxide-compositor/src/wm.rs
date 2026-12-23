@@ -1715,6 +1715,7 @@ impl Oxide {
             profile: self.profile_applied.clone(),
             profile_choice: self.user_config.power.profile.clone(),
             on_ac: crate::power::on_ac(),
+            animations: self.config.animations.enabled,
             active_workspace: self.cur_ws(),
             workspaces,
             layout: match self.layout_of(self.cur_ws()) {
