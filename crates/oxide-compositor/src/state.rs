@@ -233,6 +233,10 @@ pub struct Oxide {
     /// the shell and the autostart programs have been started
     pub startup_done: bool,
     pub binds: Vec<CompiledBind>,
+    /// The binds of each binding mode (`[[mode]]`, by name), its exit keys included (as `ExitMode`).
+    pub mode_binds: Vec<(String, Vec<CompiledBind>)>,
+    /// The binding mode in force (None: the normal binds).
+    pub active_mode: Option<String>,
     /// Keys whose press triggered a bind; their release is not forwarded.
     pub suppressed: Vec<Keysym>,
     /// Alt went down on its own and has not been passed on yet (it is, when a key or a click follows): (key code, time)
@@ -483,6 +487,8 @@ impl Oxide {
             socket_name,
             dirty: true,
             binds: vec![],
+            mode_binds: vec![],
+            active_mode: None,
             suppressed: vec![],
             alt_pending: None,
             mru: vec![],
@@ -682,6 +688,32 @@ impl Oxide {
                     }
                 }
             }
+        }
+        // binding modes: their own binds plus the keys that leave them
+        let compile = |mods: &str, key: &str, action: Action| {
+            let sym = xkb::keysym_from_name(key.trim(), xkb::KEYSYM_CASE_INSENSITIVE);
+            if sym.raw() == 0 {
+                warn!("unknown key {key:?} in a mode");
+                return None;
+            }
+            Some(CompiledBind { mods: parse_mods(mods), sym, action })
+        };
+        self.mode_binds = self
+            .config
+            .modes
+            .iter()
+            .map(|m| {
+                let mut v: Vec<CompiledBind> = m.binds.iter().filter_map(|b| compile(&b.mods, &b.key, b.action.clone())).collect();
+                for e in &m.exit {
+                    let (mods, key) = oxide_config::split_combo(e);
+                    v.extend(compile(mods, key, Action::ExitMode));
+                }
+                (m.name.clone(), v)
+            })
+            .collect();
+        // the mode in force was removed from the config: back to the normal binds
+        if self.active_mode.as_ref().is_some_and(|n| !self.mode_binds.iter().any(|(m, _)| m == n)) {
+            self.active_mode = None;
         }
         self.mouse_binds = self
             .config

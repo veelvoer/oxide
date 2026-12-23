@@ -233,13 +233,7 @@ impl Oxide {
             }
             if state == KeyState::Pressed {
                 if capturing {
-                    let is_mod = [
-                        keysyms::KEY_Shift_L, keysyms::KEY_Shift_R, keysyms::KEY_Control_L, keysyms::KEY_Control_R,
-                        keysyms::KEY_Alt_L, keysyms::KEY_Alt_R, keysyms::KEY_Super_L, keysyms::KEY_Super_R,
-                        keysyms::KEY_Meta_L, keysyms::KEY_Meta_R, keysyms::KEY_Caps_Lock, keysyms::KEY_ISO_Level3_Shift,
-                    ]
-                    .contains(&sym.raw());
-                    if is_mod {
+                    if is_modifier(sym.raw()) {
                         return FilterResult::Intercept(None);
                     }
                     let mut parts: Vec<&str> = vec![];
@@ -278,6 +272,26 @@ impl Oxide {
                 // unshifted keys give & é " ' ...
                 let row = handle.raw_code().raw();
                 let digit = (10..=19).contains(&row).then(|| smithay::input::keyboard::Keysym::from(if row == 19 { keysyms::KEY_0 } else { keysyms::KEY_1 + row - 10 }));
+                // a binding mode: its own keys first, then the normal shortcuts; any other key is swallowed (modifiers pass,
+                // so combinations still work)
+                if let Some(mode) = st.active_mode.as_deref() {
+                    let hit = st
+                        .mode_binds
+                        .iter()
+                        .find(|(n, _)| n == mode)
+                        .and_then(|(_, v)| v.iter().find(|b| b.mods == m && (b.sym == sym || digit == Some(b.sym))))
+                        .or_else(|| binds.iter().find(|b| b.mods == m && (b.sym == sym || digit == Some(b.sym))))
+                        .map(|b| b.action.clone());
+                    if let Some(action) = hit {
+                        suppressed.push(sym);
+                        return FilterResult::Intercept(Some(Hit::Bind(action)));
+                    }
+                    if is_modifier(sym.raw()) {
+                        return FilterResult::Forward;
+                    }
+                    suppressed.push(sym);
+                    return FilterResult::Intercept(None);
+                }
                 if let Some(b) = binds.iter().find(|b| b.mods == m && (b.sym == sym || digit == Some(b.sym))) {
                     // popups and launchers keep their own keys, except the key remaps (Alt+J as Left works there too)
                     // (Super shortcuts and the media keys keep working over a popup: no text field wants those)
@@ -877,4 +891,14 @@ impl Oxide {
             TimeoutAction::ToDuration(period)
         });
     }
+}
+
+/// Shift, Ctrl, Alt, Super, Meta, Caps Lock and AltGr: keys that only change other keys.
+fn is_modifier(raw: u32) -> bool {
+    [
+        keysyms::KEY_Shift_L, keysyms::KEY_Shift_R, keysyms::KEY_Control_L, keysyms::KEY_Control_R,
+        keysyms::KEY_Alt_L, keysyms::KEY_Alt_R, keysyms::KEY_Super_L, keysyms::KEY_Super_R,
+        keysyms::KEY_Meta_L, keysyms::KEY_Meta_R, keysyms::KEY_Caps_Lock, keysyms::KEY_ISO_Level3_Shift,
+    ]
+    .contains(&raw)
 }

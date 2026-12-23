@@ -24,6 +24,8 @@ Singleton {
     property var configError: null
     property var whatsNew: null
     property bool superHeld: false
+    // the binding mode in force (a [[mode]] of oxide.toml, e.g. "resize"); "" for the normal shortcuts
+    property string mode: ""
     // the shell asks for the HUD without Super being held (the welcome card's "Show me the shortcuts"); Hud.qml clears it
     property bool hudShown: false
     // performance profile in force ("eco" | "normal" | "performance"), what was chosen, and mains power
@@ -92,6 +94,7 @@ Singleton {
                     root.configError = s.config_error || null;
                     root.whatsNew = s.whats_new || null;
                     root.superHeld = !!s.super_held;
+                    root.mode = s.mode || "";
                     root.profile = s.profile || "normal";
                     root.profileChoice = s.profile_choice || "normal";
                     root.onAc = s.on_ac !== false;

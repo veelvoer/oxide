@@ -99,3 +99,6 @@ parts `Theme.qml`, `OxideState.qml`, `Pop.qml`, `Chip.qml`, `Toggle.qml`, `PillS
 
 `style` is `flat`, `island` or `floating`. Every module is a file named `Mod<Id>.qml`; add your own by dropping a
 file in the shell folder and putting its id in a lane. Edit it visually in *Settings → Bar*.
+The `mode` module (a pill with the active binding mode, see [SHORTCUTS.md](SHORTCUTS.md#binding-modes)) takes no room while
+no mode is active; it is placed after `workspaces` by itself unless a lane lists it or the workspaces entry has `"mode": false`.
+The state's `mode` field (`OxideState.mode`) is the mode's name, or empty.

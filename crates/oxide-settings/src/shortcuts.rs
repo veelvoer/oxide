@@ -70,6 +70,9 @@ const KINDS: &[Kind] = &[
     Kind { label: "Press another key", group: "Keys", make: || Action::SendKey(String::new()) },
     Kind { label: "Reload settings", group: "System", make: || Action::ReloadConfig },
     Kind { label: "Show every shortcut (cheat sheet)", group: "System", make: || Action::ShowShortcuts },
+    Kind { label: "Enter a mode ([[mode]] in oxide.toml)", group: "Keys", make: || Action::EnterMode(String::new()) },
+    Kind { label: "Leave the mode", group: "Keys", make: || Action::ExitMode },
+    Kind { label: "Several actions (edit in oxide.toml)", group: "System", make: || Action::Chain(vec![]) },
     Kind { label: "Quit Oxide", group: "System", make: || Action::Quit },
 ];
 
@@ -149,6 +152,8 @@ fn action_icon(a: &Action) -> &'static str {
         Action::Quit => "power",
         Action::ShowShortcuts => "keyboard-outline",
         Action::FocusWindow(_) | Action::CycleAppWindows(_) => "application-outline",
+        Action::EnterMode(_) | Action::ExitMode => "keyboard-outline",
+        Action::Chain(v) => v.first().map_or("console-line", action_icon),
     }
 }
 
@@ -201,6 +206,11 @@ fn describe(a: &Action) -> String {
         Action::ShowShortcuts => "Show every shortcut".into(),
         Action::FocusWindow(uid) => format!("Focus window {uid}"),
         Action::CycleAppWindows(d) => if *d >= 0 { "Next window of the same app".into() } else { "Previous window of the same app".into() },
+        Action::EnterMode(m) if m.is_empty() => "Enter a mode (not set)".into(),
+        Action::EnterMode(m) => format!("Enter the {m} mode"),
+        Action::ExitMode => "Leave the mode".into(),
+        Action::Chain(v) if v.is_empty() => "Several actions (none yet)".into(),
+        Action::Chain(v) => v.iter().map(describe).collect::<Vec<_>>().join(", then "),
     }
 }
 
@@ -364,6 +374,9 @@ fn action_editor(ui: &mut Ui, id: usize, a: &mut Action) {
         }
         Action::ToggleScratchpad(n) => {
             ui.add(egui::TextEdit::singleline(n).desired_width(200.0).hint_text("group name (Settings > Apps)"));
+        }
+        Action::EnterMode(n) => {
+            ui.add(egui::TextEdit::singleline(n).desired_width(200.0).hint_text("mode name, e.g. resize"));
         }
         Action::FocusDir(d) | Action::MoveDir(d) | Action::FocusMonitor(d) | Action::MoveToMonitor(d) => dir_combo(ui, ("dir", id), d),
         Action::Workspace(n) | Action::MoveToWorkspace(n) => {

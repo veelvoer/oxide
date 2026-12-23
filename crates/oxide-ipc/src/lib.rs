@@ -134,6 +134,9 @@ pub struct State {
     /// "Animate things" is on (`animations.enabled`); off = reduce motion, the shell follows it.
     #[serde(default = "yes")]
     pub animations: bool,
+    /// The binding mode in force (a `[[mode]]` name; the bar shows it), None for the normal binds.
+    #[serde(default)]
+    pub mode: Option<String>,
 }
 
 fn yes() -> bool {

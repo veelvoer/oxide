@@ -38,6 +38,7 @@ ModAssistant ModAssistant.qml
 ModPower ModPower.qml
 ModCpu ModCpu.qml
 ModMemory ModMemory.qml
+ModMode ModMode.qml
 ModSpacer ModSpacer.qml
 ModSeparator ModSeparator.qml
 LanePill LanePill.qml

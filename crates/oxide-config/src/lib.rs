@@ -44,6 +44,9 @@ pub struct Config {
     pub monitors: Vec<Monitor>,
     #[serde(rename = "bind")]
     pub binds: Vec<Bind>,
+    /// Binding modes (submaps): `[[mode]]` with a `name`, `[[mode.binds]]` and `exit` keys; entered with `enter_mode`.
+    #[serde(rename = "mode", skip_serializing_if = "Vec::is_empty")]
+    pub modes: Vec<Mode>,
     pub shell: ShellCfg,
     pub theme: theme::ThemeCfg,
     /// Parts that use the user's own configuration (Advanced mode); everything else is Oxide's standard.
@@ -395,6 +398,9 @@ pub struct Bind {
     pub mods: String,
     /// xkb keysym name, e.g. "Return", "q", "1"
     pub key: String,
+    /// One action, or a list run in order: `action = [{ type = "exec", arg = "foo" }, { type = "workspace", arg = 2 }]`
+    /// (kept as `Action::Chain` inside; written back in the single form when there is one).
+    #[serde(deserialize_with = "one_or_chain", serialize_with = "ser_chain")]
     pub action: Action,
     /// What the shortcut does, in words (the shortcut sheet, Super+/); None: described from the action.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -412,6 +418,54 @@ impl Bind {
             Some(d) if !d.is_empty() => d.to_string(),
             _ => self.action.describe(),
         }
+    }
+}
+
+fn one_or_chain<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Action, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum V {
+        One(Action),
+        Many(Vec<Action>),
+    }
+    Ok(match V::deserialize(d)? {
+        V::One(a) => a,
+        V::Many(mut v) if v.len() == 1 => v.remove(0),
+        V::Many(v) => Action::Chain(v),
+    })
+}
+
+fn ser_chain<S: serde::Serializer>(a: &Action, s: S) -> Result<S::Ok, S::Error> {
+    match a {
+        Action::Chain(v) if v.len() != 1 => v.serialize(s),
+        Action::Chain(v) => v[0].serialize(s),
+        a => a.serialize(s),
+    }
+}
+
+/// A binding mode (a submap): while it is active only its binds (and the global ones) work, other keys are swallowed,
+/// and one of the `exit` keys (Escape by default) leaves it. Entered with the `enter_mode` action.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Mode {
+    pub name: String,
+    /// `[[mode.binds]]`, the same form as `[[bind]]`.
+    #[serde(default, alias = "bind")]
+    pub binds: Vec<Bind>,
+    /// Keys that leave the mode, e.g. "Escape" or "SUPER+r".
+    #[serde(default = "default_mode_exit")]
+    pub exit: Vec<String>,
+}
+
+fn default_mode_exit() -> Vec<String> {
+    vec!["Escape".into()]
+}
+
+/// "SUPER+r" -> ("SUPER", "r"); "Escape" -> ("", "Escape"). A lone "+" is the key itself.
+pub fn split_combo(s: &str) -> (&str, &str) {
+    let s = s.trim();
+    match s.rfind('+') {
+        Some(i) if i > 0 && i + 1 < s.len() => (&s[..i], &s[i + 1..]),
+        _ => ("", s),
     }
 }
 
@@ -487,6 +541,12 @@ pub enum Action {
     FocusWindow(u64),
     /// The next (+1) or previous (-1) window of the focused app, on any workspace (Super+`).
     CycleAppWindows(i32),
+    /// Enter a binding mode (a `[[mode]]`, by name): until it is left only its keys (and the other shortcuts) work.
+    EnterMode(String),
+    /// Leave the binding mode (also its `exit` keys, Escape by default).
+    ExitMode,
+    /// Several actions, in order: what `action = [ ... ]` in a bind becomes.
+    Chain(Vec<Action>),
 }
 
 impl Action {
@@ -545,6 +605,9 @@ impl Action {
             ShowShortcuts => "Show every shortcut".into(),
             FocusWindow(_) => "Focus a window".into(),
             CycleAppWindows(d) => if *d > 0 { "Next window of this app".into() } else { "Previous window of this app".into() },
+            EnterMode(m) => format!("Enter the {m} mode"),
+            ExitMode => "Leave the mode".into(),
+            Chain(v) => v.iter().map(Action::describe).collect::<Vec<_>>().join(", then "),
         }
     }
 
@@ -564,6 +627,7 @@ impl Action {
             | SnapWindow(_) | CycleLayout | GrowMaster | ShrinkMaster | SendKey(_) | FocusWindow(_) | CycleAppWindows(_) => "Windows",
             Workspace(_) | MoveToWorkspace(_) | WorkspaceRel(_) | WorkspaceExisting(_) | MoveToWorkspaceRel(_) | ToggleSpecial | MoveToSpecial
             | FocusMonitor(_) | MoveToMonitor(_) | ToggleOverview | ShowDesktop | ToggleScratchpad(_) => "Workspaces",
+            Chain(v) => v.first().map_or("System", Action::category),
             _ => "System",
         }
     }
@@ -1098,6 +1162,7 @@ impl Default for Config {
             // every screen is used as it comes (add [[monitor]] entries to set a mode, scale or position)
             monitors: vec![],
             binds,
+            modes: vec![],
             mouse_binds: vec![
                 MouseBind { mods: "SUPER".into(), button: MouseButton::Left, action: MouseAction::MoveWindow },
                 MouseBind { mods: "SUPER".into(), button: MouseButton::Right, action: MouseAction::ResizeWindow },
@@ -1253,6 +1318,20 @@ impl Config {
             .iter()
             .filter(|b| !b.key.trim().is_empty())
             .map(|b| BindInfo { mods: b.mods.clone(), key: b.key.clone(), desc: b.describe(), category: b.action.category().into() })
+            .chain(self.modes.iter().flat_map(|m| {
+                let cat = format!("Mode: {}", m.name);
+                m.binds
+                    .iter()
+                    .filter(|b| !b.key.trim().is_empty())
+                    .map(move |b| BindInfo { mods: b.mods.clone(), key: b.key.clone(), desc: b.describe(), category: cat.clone() })
+                    .chain(m.exit.iter().map({
+                        let cat = format!("Mode: {}", m.name);
+                        move |e| {
+                            let (mods, key) = split_combo(e);
+                            BindInfo { mods: mods.into(), key: key.into(), desc: "Leave the mode".into(), category: cat.clone() }
+                        }
+                    }))
+            }))
             .collect()
     }
 
@@ -1550,6 +1629,54 @@ mod round_trip_tests {
         let a = Action::FocusWindow(42);
         assert_eq!(serde_json::to_string(&a).unwrap(), r#"{"type":"focus_window","arg":42}"#);
         assert!(Config::default().binds.iter().any(|b| b.key == "grave" && b.action == Action::CycleAppWindows(1)));
+    }
+
+    #[test]
+    fn one_action_or_several_round_trip() {
+        // the old form (one action, as a sub-table or inline) loads unchanged and is written back as one action
+        let old = "[[bind]]\nmods = \"SUPER\"\nkey = \"b\"\n[bind.action]\ntype = \"exec\"\narg = \"firefox\"\n\n[[bind]]\nmods = \"SUPER\"\nkey = \"x\"\naction = { type = \"close\" }\n";
+        let c = Config::from_toml(old).unwrap();
+        assert_eq!(c.binds[0].action, Action::Exec("firefox".into()));
+        assert_eq!(c.binds[1].action, Action::Close);
+        let t = c.to_toml().unwrap();
+        let back = Config::from_toml(&t).unwrap();
+        assert_eq!(back.binds, c.binds);
+        assert!(!t.contains("chain"), "{t}");
+        // a list of one is the same as one
+        let one = Config::from_toml("[[bind]]\nmods = \"SUPER\"\nkey = \"b\"\naction = [{ type = \"close\" }]\n").unwrap();
+        assert_eq!(one.binds[0].action, Action::Close);
+        // several: kept in order, written back as a list
+        let new = "[[bind]]\nmods = \"SUPER\"\nkey = \"g\"\naction = [{ type = \"workspace\", arg = 2 }, { type = \"exec\", arg = \"firefox\" }]\n";
+        let c = Config::from_toml(new).unwrap();
+        assert_eq!(c.binds[0].action, Action::Chain(vec![Action::Workspace(2), Action::Exec("firefox".into())]));
+        let t = c.to_toml().unwrap();
+        assert_eq!(Config::from_toml(&t).unwrap().binds, c.binds, "{t}");
+        assert_eq!(c.binds[0].describe(), "Go to workspace 2, then Run firefox");
+        // the default config writes no [[mode]] and reads back the same
+        let d = Config::default();
+        let t = d.to_toml().unwrap();
+        assert!(!t.contains("[[mode"));
+        assert_eq!(Config::from_toml(&t).unwrap(), d);
+    }
+
+    #[test]
+    fn binding_modes_load_and_round_trip() {
+        let t = "[[bind]]\nmods = \"SUPER\"\nkey = \"r\"\naction = { type = \"enter_mode\", arg = \"resize\" }\n\n[[mode]]\nname = \"resize\"\n\n[[mode.binds]]\nmods = \"\"\nkey = \"Left\"\naction = { type = \"shrink_master\" }\n\n[[mode.binds]]\nmods = \"\"\nkey = \"Right\"\naction = { type = \"grow_master\" }\n\n[[mode]]\nname = \"apps\"\nexit = [\"Escape\", \"SUPER+a\"]\n\n[[mode.binds]]\nmods = \"\"\nkey = \"f\"\naction = [{ type = \"exec\", arg = \"firefox\" }, { type = \"exit_mode\" }]\n";
+        let c = Config::from_toml(t).unwrap();
+        assert_eq!(c.binds[0].action, Action::EnterMode("resize".into()));
+        assert_eq!(c.modes.len(), 2);
+        assert_eq!(c.modes[0].exit, vec!["Escape".to_string()]);
+        assert_eq!(c.modes[0].binds.len(), 2);
+        assert_eq!(c.modes[1].exit, vec!["Escape".to_string(), "SUPER+a".to_string()]);
+        assert_eq!(c.modes[1].binds[0].action, Action::Chain(vec![Action::Exec("firefox".into()), Action::ExitMode]));
+        let back = Config::from_toml(&c.to_toml().unwrap()).unwrap();
+        assert_eq!(back.modes, c.modes);
+        let list = c.bind_list();
+        assert!(list.iter().any(|b| b.category == "Mode: resize" && b.key == "Left"));
+        assert!(list.iter().any(|b| b.category == "Mode: apps" && b.mods == "SUPER" && b.key == "a" && b.desc == "Leave the mode"));
+        assert_eq!(split_combo("Escape"), ("", "Escape"));
+        assert_eq!(split_combo("SUPER+SHIFT+r"), ("SUPER+SHIFT", "r"));
+        assert_eq!(split_combo("+"), ("", "+"));
     }
 
     #[test]
