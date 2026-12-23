@@ -57,6 +57,8 @@ pub enum Request {
     /// Count as user activity (resets the idle timers): a phone unlocking the PC is not a key press, and without this the idle
     /// lock fires again a few seconds later.
     Activity,
+    /// Every key bind of the live config with its description and group (the shortcut sheet): answered with `Binds`.
+    Binds,
 }
 
 /// Synthetic input, in global logical coordinates for the pointer.
@@ -87,6 +89,8 @@ pub enum Response {
     Error { message: String },
     /// Result of `TakeCapture`: (modifiers like "SUPER+SHIFT", key name).
     Captured { combo: Option<(String, String)> },
+    /// Result of `Binds`.
+    Binds { binds: Vec<oxide_config::BindInfo> },
 }
 
 /// The open Alt+Tab switcher.

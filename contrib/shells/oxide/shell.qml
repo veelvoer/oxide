@@ -10,7 +10,7 @@
 //   Clipboard        clipboard history       Wallpaper    desktop background
 //   assistant.qml       the AI assistant (AIClient + AIPanel): its own program, started next to the shell, so it survives reloads
 //
-// Key binds (Oxide Settings > Shortcuts):  Super+Z quick settings, Super+D launcher, Super+A assistant.
+// Key binds (Oxide Settings > Shortcuts):  Super+Z quick settings, Super+D launcher, Super+A assistant, Super+/ every shortcut (Cheatsheet).
 // They call `quickshell -p ~/.config/oxide/active-shell ipc call <target> <function>` (see IpcHandler below).
 import Quickshell
 import Quickshell.Io
@@ -26,6 +26,7 @@ ShellRoot {
     property bool windowShown: false
     property bool clipboardShown: false
     property bool notifShown: false
+    property bool shortcutsShown: false
     // the console: the full-screen interface for a controller (the Guide button opens it)
     // "Oxide Console" session: the console is the whole desktop (no bar, programs open fullscreen)
     readonly property bool consoleSession: Quickshell.env("OXIDE_CONSOLE") === "1"
@@ -39,7 +40,7 @@ ShellRoot {
     readonly property var recentNotifications: notifs.history.slice(0, 3)
     readonly property var allNotifications: notifs.history
 
-    function closeMenus() { windowShown = false; controlShown = false; calendarShown = false; launcherShown = false; clipboardShown = false; notifShown = false; }
+    function closeMenus() { windowShown = false; controlShown = false; calendarShown = false; launcherShown = false; clipboardShown = false; notifShown = false; shortcutsShown = false; }
     function toggleControl(mouse) { const v = !controlShown; closeMenus(); controlShown = v; openedByMouse = mouse === true; }
     function toggleCalendar(mouse) { const v = !calendarShown; closeMenus(); calendarShown = v; openedByMouse = mouse === true; }
     readonly property bool consoleHasWindows: OxideState.windows.some(w => w.workspace < 100 && w.app_id !== "" && w.app_id !== "oxide-console")
@@ -53,6 +54,8 @@ ShellRoot {
     function toggleNotifications(mouse) { const v = !notifShown; closeMenus(); notifShown = v; openedByMouse = mouse === true; }
     function toggleWindow() { const v = !windowShown; closeMenus(); windowShown = v; }
     function toggleClipboard() { const v = !clipboardShown; closeMenus(); clipboardShown = v; }
+    // the shortcut sheet (Super+/): every bind, searchable
+    function toggleShortcuts() { const v = !shortcutsShown; closeMenus(); shortcutsShown = v; }
     function clearNotifications() { notifs.clear(); }
     function dismissNotification(uid) { notifs.remove(uid); }
 
@@ -87,6 +90,7 @@ ShellRoot {
     ModHost {}
     PopLoader { want: root.windowShown; component: Component { WindowOptions { shown: root.windowShown; onDismissed: root.windowShown = false } } }
     PopLoader { want: root.clipboardShown; component: Component { Clipboard { shown: root.clipboardShown; onDismissed: root.clipboardShown = false } } }
+    PopLoader { want: root.shortcutsShown; component: Component { Cheatsheet { shown: root.shortcutsShown; onDismissed: root.shortcutsShown = false } } }
 
     // `quickshell ipc call shell toggleControl` etc.
     // key binds arrive straight from the compositor: no process has to start first
@@ -101,6 +105,7 @@ ShellRoot {
         function toggleCalendar(): void { root.toggleCalendar(); }
         function toggleLauncher(): void { root.toggleLauncher(); }
         function toggleClipboard(): void { root.toggleClipboard(); }
+        function toggleShortcuts(): void { root.toggleShortcuts(); }
         function toggleWindow(): void { root.toggleWindow(); }
         function toggleNotifications(): void { root.toggleNotifications(); }
         function closeMenus(): void { root.closeMenus(); }

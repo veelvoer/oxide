@@ -68,6 +68,7 @@ const KINDS: &[Kind] = &[
     Kind { label: "Make main area smaller", group: "Layout", make: || Action::ShrinkMaster },
     Kind { label: "Press another key", group: "Keys", make: || Action::SendKey(String::new()) },
     Kind { label: "Reload settings", group: "System", make: || Action::ReloadConfig },
+    Kind { label: "Show every shortcut (cheat sheet)", group: "System", make: || Action::ShowShortcuts },
     Kind { label: "Quit Oxide", group: "System", make: || Action::Quit },
 ];
 
@@ -145,6 +146,7 @@ fn action_icon(a: &Action) -> &'static str {
         Action::ReloadConfig => "refresh",
         Action::SendKey(_) => "keyboard-outline",
         Action::Quit => "power",
+        Action::ShowShortcuts => "keyboard-outline",
     }
 }
 
@@ -194,6 +196,7 @@ fn describe(a: &Action) -> String {
         Action::SendKey(c) if c.is_empty() => "Press another key (not set)".into(),
         Action::SendKey(c) => format!("Press {}", combo_pretty(c)),
         Action::Quit => "Quit Oxide".into(),
+        Action::ShowShortcuts => "Show every shortcut".into(),
     }
 }
 
@@ -380,7 +383,7 @@ pub fn page(app: &mut App, ui: &mut Ui) {
     ui.horizontal(|ui| {
         ui.add(egui::TextEdit::singleline(&mut app.shortcuts.filter).hint_text("Search shortcuts").desired_width(260.0));
         if primary_button(ui, "New shortcut").clicked() {
-            app.cfg.binds.push(Bind { mods: "SUPER".into(), key: String::new(), action: Action::Exec(String::new()) });
+            app.cfg.binds.push(Bind { mods: "SUPER".into(), key: String::new(), action: Action::Exec(String::new()), desc: None });
             app.shortcuts.editing = Some(app.cfg.binds.len() - 1);
             start_capture(app, Rec::Trigger);
             app.shortcuts.filter.clear();
@@ -453,7 +456,10 @@ pub fn page(app: &mut App, ui: &mut Ui) {
             .enumerate()
             .filter(|(_, b)| KINDS[kind_of(&b.action)].group == group)
             .filter(|(_, b)| {
-                filter.is_empty() || describe(&b.action).to_lowercase().contains(&filter) || pretty_key(&b.key).to_lowercase().contains(&filter)
+                filter.is_empty()
+                    || describe(&b.action).to_lowercase().contains(&filter)
+                    || b.desc.as_deref().is_some_and(|d| d.to_lowercase().contains(&filter))
+                    || pretty_key(&b.key).to_lowercase().contains(&filter)
             })
             .map(|(i, _)| i)
             .collect();
@@ -486,7 +492,7 @@ pub fn page(app: &mut App, ui: &mut Ui) {
                             });
                             ui.vertical(|ui| {
                                 ui.add_space(15.0);
-                                ui.label(describe(&b.action));
+                                ui.label(b.desc.clone().filter(|d| !d.trim().is_empty()).unwrap_or_else(|| describe(&b.action)));
                             });
                         });
                     })
@@ -513,7 +519,12 @@ pub fn page(app: &mut App, ui: &mut Ui) {
                         });
                         ui.add_space(4.0);
                         ui.label(RichText::new("Does").small().color(MUTED()));
+                        let before = b.action.clone();
                         ui.horizontal_wrapped(|ui| action_editor(ui, i, &mut b.action));
+                        // a description written for the old action would now be wrong
+                        if b.action != before {
+                            b.desc = None;
+                        }
                         if let Action::SendKey(combo) = &mut b.action {
                             ui.horizontal(|ui| {
                                 ui.add(egui::TextEdit::singleline(combo).desired_width(180.0).hint_text("e.g. alt+Left"));
@@ -522,6 +533,12 @@ pub fn page(app: &mut App, ui: &mut Ui) {
                                     want_rec = Some(if on { Rec::Off } else { Rec::Send });
                                 }
                             });
+                        }
+                        ui.add_space(4.0);
+                        ui.label(RichText::new("Description (the shortcut sheet, Super+/)").small().color(MUTED()));
+                        let mut d = b.desc.clone().unwrap_or_default();
+                        if ui.add(egui::TextEdit::singleline(&mut d).desired_width(320.0).hint_text(describe(&b.action))).changed() {
+                            b.desc = if d.trim().is_empty() { None } else { Some(d) };
                         }
                         ui.add_space(4.0);
                         ui.horizontal(|ui| {

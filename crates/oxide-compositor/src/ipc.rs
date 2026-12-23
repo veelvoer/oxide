@@ -222,6 +222,7 @@ impl Oxide {
                 Response::Ok
             }
             Request::GetState => Response::State { state: self.state_info() },
+            Request::Binds => Response::Binds { binds: self.config.bind_list() },
             Request::Subscribe | Request::SubscribeShell => Response::Ok,
             Request::Input { input } => match {
                 // a phone or watch steering the PC is activity too

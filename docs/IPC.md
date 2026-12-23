@@ -30,6 +30,7 @@ blocks the compositor.
 | `oxide-ctl input move X Y \| click X Y [button] \| dclick X Y \| scroll DX DY \| key NAME [mods…] \| type TEXT` | synthesize input (used by automation and the assistant) |
 | `oxide-ctl unlock` | emergency: drop a screen lock whose locker is gone (crashed or killed; also from another TTY). While the locker still runs it is refused with an error: kill the locker (or the shell) first |
 | `oxide-ctl default-config` | print the complete default config |
+| `oxide-ctl binds [--json]` | every shortcut with its description and group (`Windows`, `Workspaces`, `Apps`, `System`); from the running compositor, else from the file. The shortcut sheet (`Super+/`) reads the JSON form |
 | `oxide-ctl doctor` | check the system for missing tools |
 | `oxide-ctl quit` | quit Oxide |
 
@@ -50,6 +51,7 @@ blocks the compositor.
 | `set_rule` | `app_id`, `rule` (`floating`, `workspace`, `opacity`, `blur`), `clear` (field names) | ok; saved and applied |
 | `capture_key`, `take_capture`, `cancel_capture` | | the shortcut recorder of the settings app |
 | `record` | `dir`, `frames` | test aid: saves rendered frames (see CONTRIBUTING) |
+| `binds` | | `{"status":"binds","binds":[{"mods":"SUPER","key":"q","desc":"Open a terminal","category":"Apps"}, …]}` (the live config) |
 | `force_unlock` | | ok when nothing is locked or the lock's client is gone (then the lock is dropped); an error while the locker is alive |
 
 Errors come back as `{"status":"error","message":"…"}`.
@@ -71,7 +73,8 @@ Errors come back as `{"status":"error","message":"…"}`.
 `{"type": "<name>", "arg": <value>}`: `exec` (string), `close`, `toggle_floating`, `toggle_fullscreen`, `focus_dir` /
 `move_dir` / `focus_monitor` / `move_to_monitor` (`left|right|up|down`), `workspace` / `move_to_workspace` (number),
 `workspace_rel` / `workspace_existing` / `move_to_workspace_rel` (±1), `toggle_special`, `move_to_special`,
-`cycle_layout`, `grow_master`, `shrink_master`, `reload_config`, `send_key` (string), `quit`.
+`cycle_layout`, `grow_master`, `shrink_master`, `reload_config`, `send_key` (string), `show_shortcuts` (the shell's
+shortcut sheet), `quit`.
 
 ## Examples
 

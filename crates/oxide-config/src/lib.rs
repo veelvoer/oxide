@@ -393,6 +393,33 @@ pub struct Bind {
     /// xkb keysym name, e.g. "Return", "q", "1"
     pub key: String,
     pub action: Action,
+    /// What the shortcut does, in words (the shortcut sheet, Super+/); None: described from the action.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub desc: Option<String>,
+}
+
+impl Bind {
+    pub fn new(mods: &str, key: &str, action: Action) -> Self {
+        Self { mods: mods.into(), key: key.into(), action, desc: None }
+    }
+
+    /// The text the shortcut sheet shows: the user's own words, or one made from the action.
+    pub fn describe(&self) -> String {
+        match self.desc.as_deref().map(str::trim) {
+            Some(d) if !d.is_empty() => d.to_string(),
+            _ => self.action.describe(),
+        }
+    }
+}
+
+/// One line of the shortcut sheet (`oxide-ctl binds`, the `binds` IPC request).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct BindInfo {
+    pub mods: String,
+    pub key: String,
+    pub desc: String,
+    /// "Windows", "Workspaces", "Apps", "System", or "Mode: <name>" for the binds of a binding mode.
+    pub category: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -451,6 +478,86 @@ pub enum Action {
     /// Lock the screen now.
     Lock,
     Quit,
+    /// Open or close the shortcut sheet (every bind, searchable).
+    ShowShortcuts,
+}
+
+impl Action {
+    /// What the action does, in words (the shortcut sheet uses it when a bind has no `desc`).
+    pub fn describe(&self) -> String {
+        use Action::*;
+        let dir = |d: &Dir| match d {
+            Dir::Left => "left",
+            Dir::Right => "right",
+            Dir::Up => "up",
+            Dir::Down => "down",
+        };
+        match self {
+            Exec(cmd) => match cmd.trim() {
+                "oxide-ctl launcher" | "oxide-ctl ipc shell toggleLauncher" => "Open the launcher".into(),
+                "oxide-ctl terminal" => "Open a terminal".into(),
+                "oxide-ctl files" => "Open the file manager".into(),
+                "oxide-settings" => "Open Settings".into(),
+                "oxide-ctl lock" => "Lock the screen".into(),
+                c => format!("Run {c}"),
+            },
+            Close => "Close the window".into(),
+            ToggleFloating => "Float or tile the window".into(),
+            ToggleFullscreen => "Fullscreen the window".into(),
+            TogglePin => "Pin the window on every workspace".into(),
+            FocusUrgent => "Go to the window that wants attention".into(),
+            ToggleAbove => "Keep the window above the others".into(),
+            ShowOverlay => "Show the overlay".into(),
+            Console => "Open the console".into(),
+            ConsoleOpen(_) => "Console opened or closed".into(),
+            ShowDesktop => "Show the desktop".into(),
+            FocusDir(d) => format!("Focus the window {}", dir(d)),
+            MoveDir(d) => format!("Move the window {}", dir(d)),
+            Workspace(n) => format!("Go to workspace {n}"),
+            MoveToWorkspace(n) => format!("Move the window to workspace {n}"),
+            WorkspaceRel(d) => if *d > 0 { "Next workspace".into() } else { "Previous workspace".into() },
+            WorkspaceExisting(d) => if *d > 0 { "Next workspace with windows".into() } else { "Previous workspace with windows".into() },
+            MoveToWorkspaceRel(d) => if *d > 0 { "Move the window to the next workspace".into() } else { "Move the window to the previous workspace".into() },
+            ToggleSpecial => "Show or hide the scratchpad".into(),
+            MoveToSpecial => "Move the window to the scratchpad".into(),
+            CycleWindows(d) => if *d > 0 { "Switch to the next window".into() } else { "Switch to the previous window".into() },
+            ToggleWindowMode => "Switch between tiling and floating".into(),
+            SnapWindow(s) => format!("Snap the window: {s}"),
+            FocusMonitor(d) => format!("Focus the monitor {}", dir(d)),
+            MoveToMonitor(d) => format!("Move the window to the monitor {}", dir(d)),
+            CycleLayout => "Change the layout".into(),
+            GrowMaster => "Make the main area bigger".into(),
+            ShrinkMaster => "Make the main area smaller".into(),
+            ReloadConfig => "Reload the settings".into(),
+            SendKey(k) => format!("Press {k}"),
+            ToggleScratchpad(n) => format!("Show or hide the {n} scratchpad"),
+            ToggleOverview => "Overview of all workspaces".into(),
+            SetProfile(p) => format!("Performance profile: {p}"),
+            Lock => "Lock the screen".into(),
+            Quit => "Log out (quit Oxide)".into(),
+            ShowShortcuts => "Show every shortcut".into(),
+        }
+    }
+
+    /// The group of the shortcut sheet the action belongs to: "Windows", "Workspaces", "Apps" or "System".
+    pub fn category(&self) -> &'static str {
+        use Action::*;
+        match self {
+            Exec(cmd) => {
+                let c = cmd.trim();
+                if c.starts_with("wpctl") || c.starts_with("brightnessctl") || c.starts_with("playerctl") || c.contains("lock") || c.contains("grim") {
+                    "System"
+                } else {
+                    "Apps"
+                }
+            }
+            Close | ToggleFloating | ToggleFullscreen | TogglePin | FocusUrgent | ToggleAbove | FocusDir(_) | MoveDir(_) | CycleWindows(_)
+            | SnapWindow(_) | CycleLayout | GrowMaster | ShrinkMaster | SendKey(_) => "Windows",
+            Workspace(_) | MoveToWorkspace(_) | WorkspaceRel(_) | WorkspaceExisting(_) | MoveToWorkspaceRel(_) | ToggleSpecial | MoveToSpecial
+            | FocusMonitor(_) | MoveToMonitor(_) | ToggleOverview | ShowDesktop | ToggleScratchpad(_) => "Workspaces",
+            _ => "System",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -883,91 +990,92 @@ impl Default for Input {
 impl Default for Config {
     fn default() -> Self {
         use Action::*;
-        let b = |mods: &str, key: &str, action| Bind { mods: mods.into(), key: key.into(), action };
+        let b = |mods: &str, key: &str, desc: &str, action| Bind { mods: mods.into(), key: key.into(), action, desc: Some(desc.into()) };
         // Defaults mirror the author's Hyprland setup: IJKL navigation (I up, J left, K down, L right).
         let mut binds = vec![
-            b("SUPER", "q", Exec("oxide-ctl terminal".into())),
-            b("SUPER", "c", Close),
-            b("SUPER", "m", Quit),
-            b("SUPER", "e", Exec("oxide-ctl files".into())),
-            b("SUPER", "v", ToggleFloating),
-            b("SUPER", "f", ToggleFullscreen),
-            b("SUPER", "r", Exec("oxide-ctl launcher".into())),
-            b("ALT", "space", Exec("oxide-ctl launcher".into())),
-            b("SUPER", "comma", Exec("oxide-settings".into())),
-            b("SUPER", "a", Exec("oxide-ctl ipc ai toggle".into())),
-            b("SUPER+SHIFT", "a", Exec("oxide-ctl ipc companion toggle".into())),
-            b("SUPER", "z", Exec("oxide-ctl ipc shell toggleControl".into())),
-            b("SUPER", "o", Exec("oxide-ctl ipc shell toggleWindow".into())),
-            b("SUPER", "d", Exec("oxide-ctl ipc shell toggleLauncher".into())),
+            b("SUPER", "q", "Open a terminal", Exec("oxide-ctl terminal".into())),
+            b("SUPER", "c", "Close the window", Close),
+            b("SUPER", "m", "Log out (quit Oxide)", Quit),
+            b("SUPER", "e", "Open the file manager", Exec("oxide-ctl files".into())),
+            b("SUPER", "v", "Float or tile the window", ToggleFloating),
+            b("SUPER", "f", "Fullscreen the window", ToggleFullscreen),
+            b("SUPER", "r", "Open the launcher", Exec("oxide-ctl launcher".into())),
+            b("ALT", "space", "Open the launcher", Exec("oxide-ctl launcher".into())),
+            b("SUPER", "comma", "Open Settings", Exec("oxide-settings".into())),
+            b("SUPER", "a", "Open the assistant", Exec("oxide-ctl ipc ai toggle".into())),
+            b("SUPER+SHIFT", "a", "Show or hide the companion", Exec("oxide-ctl ipc companion toggle".into())),
+            b("SUPER", "z", "Quick settings", Exec("oxide-ctl ipc shell toggleControl".into())),
+            b("SUPER", "o", "Window options", Exec("oxide-ctl ipc shell toggleWindow".into())),
+            b("SUPER", "d", "Open the launcher", Exec("oxide-ctl ipc shell toggleLauncher".into())),
             // the phone's screen in a window (scrcpy)
-            b("SUPER", "p", Exec("oxide-ctl phone".into())),
-            b("SUPER+SHIFT", "p", Exec("oxide-ctl phone unlock".into())),
+            b("SUPER", "p", "Show the phone's screen", Exec("oxide-ctl phone".into())),
+            b("SUPER+SHIFT", "p", "Unlock the phone", Exec("oxide-ctl phone unlock".into())),
             // Alt + J K I L act as the arrow keys everywhere (add Shift or Ctrl to select or jump words)
-            b("ALT", "j", SendKey("Left".into())),
-            b("ALT", "k", SendKey("Down".into())),
-            b("ALT", "i", SendKey("Up".into())),
-            b("ALT", "l", SendKey("Right".into())),
-            b("ALT+SHIFT", "j", SendKey("shift+Left".into())),
-            b("ALT+SHIFT", "k", SendKey("shift+Down".into())),
-            b("ALT+SHIFT", "i", SendKey("shift+Up".into())),
-            b("ALT+SHIFT", "l", SendKey("shift+Right".into())),
-            b("ALT+CTRL", "j", SendKey("ctrl+Left".into())),
-            b("ALT+CTRL", "l", SendKey("ctrl+Right".into())),
-            b("SUPER+SHIFT", "v", Exec("oxide-ctl ipc shell toggleClipboard".into())),
-            b("SUPER+SHIFT", "x", Exec("oxide-ctl lock".into())),
-            b("SUPER", "n", Exec("oxide-ctl lock".into())),
-            b("", "Print", Exec("grim -g \"$(slurp)\" - | wl-copy".into())),
+            b("ALT", "j", "Left arrow", SendKey("Left".into())),
+            b("ALT", "k", "Down arrow", SendKey("Down".into())),
+            b("ALT", "i", "Up arrow", SendKey("Up".into())),
+            b("ALT", "l", "Right arrow", SendKey("Right".into())),
+            b("ALT+SHIFT", "j", "Select left", SendKey("shift+Left".into())),
+            b("ALT+SHIFT", "k", "Select down", SendKey("shift+Down".into())),
+            b("ALT+SHIFT", "i", "Select up", SendKey("shift+Up".into())),
+            b("ALT+SHIFT", "l", "Select right", SendKey("shift+Right".into())),
+            b("ALT+CTRL", "j", "Word left", SendKey("ctrl+Left".into())),
+            b("ALT+CTRL", "l", "Word right", SendKey("ctrl+Right".into())),
+            b("SUPER+SHIFT", "v", "Clipboard history", Exec("oxide-ctl ipc shell toggleClipboard".into())),
+            b("SUPER+SHIFT", "x", "Lock the screen", Exec("oxide-ctl lock".into())),
+            b("SUPER", "n", "Lock the screen", Exec("oxide-ctl lock".into())),
+            b("", "Print", "Screenshot of an area (copied)", Exec("grim -g \"$(slurp)\" - | wl-copy".into())),
             // focus: arrows and IJKL
-            b("SUPER", "Left", FocusDir(Dir::Left)),
-            b("SUPER", "Right", FocusDir(Dir::Right)),
-            b("SUPER", "Up", FocusDir(Dir::Up)),
-            b("SUPER", "Down", FocusDir(Dir::Down)),
-            b("SUPER", "j", FocusDir(Dir::Left)),
-            b("SUPER", "l", FocusDir(Dir::Right)),
-            b("SUPER", "i", FocusDir(Dir::Up)),
-            b("SUPER", "k", FocusDir(Dir::Down)),
+            b("SUPER", "Left", "Focus the window to the left", FocusDir(Dir::Left)),
+            b("SUPER", "Right", "Focus the window to the right", FocusDir(Dir::Right)),
+            b("SUPER", "Up", "Focus the window above", FocusDir(Dir::Up)),
+            b("SUPER", "Down", "Focus the window below", FocusDir(Dir::Down)),
+            b("SUPER", "j", "Focus the window to the left", FocusDir(Dir::Left)),
+            b("SUPER", "l", "Focus the window to the right", FocusDir(Dir::Right)),
+            b("SUPER", "i", "Focus the window above", FocusDir(Dir::Up)),
+            b("SUPER", "k", "Focus the window below", FocusDir(Dir::Down)),
             // move windows
-            b("SUPER+CTRL", "p", TogglePin),
-            b("SUPER", "u", FocusUrgent),
-            b("SUPER+CTRL", "t", ToggleAbove),
-            b("SUPER+ALT", "d", ShowDesktop),
-            b("SUPER+CTRL", "j", MoveDir(Dir::Left)),
-            b("SUPER+CTRL", "l", MoveDir(Dir::Right)),
-            b("SUPER+CTRL", "i", MoveDir(Dir::Up)),
-            b("SUPER+CTRL", "k", MoveDir(Dir::Down)),
+            b("SUPER+CTRL", "p", "Pin the window on every workspace", TogglePin),
+            b("SUPER", "u", "Go to the window that wants attention", FocusUrgent),
+            b("SUPER+CTRL", "t", "Keep the window above the others", ToggleAbove),
+            b("SUPER+ALT", "d", "Show the desktop", ShowDesktop),
+            b("SUPER+CTRL", "j", "Move the window left", MoveDir(Dir::Left)),
+            b("SUPER+CTRL", "l", "Move the window right", MoveDir(Dir::Right)),
+            b("SUPER+CTRL", "i", "Move the window up", MoveDir(Dir::Up)),
+            b("SUPER+CTRL", "k", "Move the window down", MoveDir(Dir::Down)),
             // workspaces
-            b("SUPER+SHIFT", "l", WorkspaceRel(1)),
-            b("SUPER+SHIFT", "j", WorkspaceRel(-1)),
-            b("SUPER+SHIFT+ALT", "l", MoveToWorkspaceRel(1)),
-            b("SUPER+SHIFT+ALT", "j", MoveToWorkspaceRel(-1)),
-            b("ALT", "Tab", ToggleSpecial),
-            b("SUPER+SHIFT", "s", MoveToSpecial),
+            b("SUPER+SHIFT", "l", "Next workspace", WorkspaceRel(1)),
+            b("SUPER+SHIFT", "j", "Previous workspace", WorkspaceRel(-1)),
+            b("SUPER+SHIFT+ALT", "l", "Move the window to the next workspace", MoveToWorkspaceRel(1)),
+            b("SUPER+SHIFT+ALT", "j", "Move the window to the previous workspace", MoveToWorkspaceRel(-1)),
+            b("ALT", "Tab", "Show or hide the scratchpad", ToggleSpecial),
+            b("SUPER+SHIFT", "s", "Move the window to the scratchpad", MoveToSpecial),
             // layout and monitors (Oxide specific)
-            b("SUPER", "space", CycleLayout),
-            b("SUPER", "Tab", ToggleOverview),
-            b("SUPER", "minus", ShrinkMaster),
-            b("SUPER", "equal", GrowMaster),
-            b("SUPER+SHIFT", "r", ReloadConfig),
-            b("SUPER+SHIFT", "Left", FocusMonitor(Dir::Left)),
-            b("SUPER+SHIFT", "Right", FocusMonitor(Dir::Right)),
-            b("SUPER+CTRL", "Left", MoveToMonitor(Dir::Left)),
-            b("SUPER+CTRL", "Right", MoveToMonitor(Dir::Right)),
+            b("SUPER", "space", "Change the layout", CycleLayout),
+            b("SUPER", "Tab", "Overview of all workspaces", ToggleOverview),
+            b("SUPER", "slash", "Show every shortcut", ShowShortcuts),
+            b("SUPER", "minus", "Make the main area smaller", ShrinkMaster),
+            b("SUPER", "equal", "Make the main area bigger", GrowMaster),
+            b("SUPER+SHIFT", "r", "Reload the settings", ReloadConfig),
+            b("SUPER+SHIFT", "Left", "Focus the monitor to the left", FocusMonitor(Dir::Left)),
+            b("SUPER+SHIFT", "Right", "Focus the monitor to the right", FocusMonitor(Dir::Right)),
+            b("SUPER+CTRL", "Left", "Move the window to the left monitor", MoveToMonitor(Dir::Left)),
+            b("SUPER+CTRL", "Right", "Move the window to the right monitor", MoveToMonitor(Dir::Right)),
             // media and hardware keys
-            b("", "XF86AudioRaiseVolume", Exec("wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+ || pactl set-sink-volume @DEFAULT_SINK@ +5%".into())),
-            b("", "XF86AudioLowerVolume", Exec("wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%- || pactl set-sink-volume @DEFAULT_SINK@ -5%".into())),
-            b("", "XF86AudioMute", Exec("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle || pactl set-sink-mute @DEFAULT_SINK@ toggle".into())),
-            b("", "XF86AudioMicMute", Exec("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle || pactl set-source-mute @DEFAULT_SOURCE@ toggle".into())),
-            b("", "XF86MonBrightnessUp", Exec("brightnessctl -e4 -n2 set 5%+".into())),
-            b("", "XF86MonBrightnessDown", Exec("brightnessctl -e4 -n2 set 5%-".into())),
-            b("", "XF86AudioNext", Exec("playerctl next".into())),
-            b("", "XF86AudioPause", Exec("playerctl play-pause".into())),
-            b("", "XF86AudioPlay", Exec("playerctl play-pause".into())),
-            b("", "XF86AudioPrev", Exec("playerctl previous".into())),
+            b("", "XF86AudioRaiseVolume", "Volume up", Exec("wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+ || pactl set-sink-volume @DEFAULT_SINK@ +5%".into())),
+            b("", "XF86AudioLowerVolume", "Volume down", Exec("wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%- || pactl set-sink-volume @DEFAULT_SINK@ -5%".into())),
+            b("", "XF86AudioMute", "Mute sound", Exec("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle || pactl set-sink-mute @DEFAULT_SINK@ toggle".into())),
+            b("", "XF86AudioMicMute", "Mute the microphone", Exec("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle || pactl set-source-mute @DEFAULT_SOURCE@ toggle".into())),
+            b("", "XF86MonBrightnessUp", "Brighter screen", Exec("brightnessctl -e4 -n2 set 5%+".into())),
+            b("", "XF86MonBrightnessDown", "Dimmer screen", Exec("brightnessctl -e4 -n2 set 5%-".into())),
+            b("", "XF86AudioNext", "Next track", Exec("playerctl next".into())),
+            b("", "XF86AudioPause", "Play or pause", Exec("playerctl play-pause".into())),
+            b("", "XF86AudioPlay", "Play or pause", Exec("playerctl play-pause".into())),
+            b("", "XF86AudioPrev", "Previous track", Exec("playerctl previous".into())),
         ];
         for n in 1..=9u32 {
-            binds.push(b("SUPER", &n.to_string(), Workspace(n)));
-            binds.push(b("SUPER+SHIFT", &n.to_string(), MoveToWorkspace(n)));
+            binds.push(b("SUPER", &n.to_string(), &format!("Go to workspace {n}"), Workspace(n)));
+            binds.push(b("SUPER+SHIFT", &n.to_string(), &format!("Move the window to workspace {n}"), MoveToWorkspace(n)));
         }
         Self {
             config_version: CONFIG_VERSION,
@@ -1128,6 +1236,15 @@ impl Config {
         })
     }
 
+    /// Every shortcut with its description and group, for the shortcut sheet (binds without a key are left out).
+    pub fn bind_list(&self) -> Vec<BindInfo> {
+        self.binds
+            .iter()
+            .filter(|b| !b.key.trim().is_empty())
+            .map(|b| BindInfo { mods: b.mods.clone(), key: b.key.clone(), desc: b.describe(), category: b.action.category().into() })
+            .collect()
+    }
+
     /// True when the bundled Oxide shell is what runs (bar, launcher, wallpaper): its own settings pages apply.
     pub fn default_shell_active(&self) -> bool {
         self.shell.enabled && (!self.own.shell || self.shell.active == "oxide")
@@ -1135,7 +1252,7 @@ impl Config {
 
     /// Older config files do not know the shell shortcuts: add them unless the key is taken.
     pub fn add_missing_shell_binds(&mut self) {
-        for d in Config::default().binds.into_iter().filter(|b| matches!(&b.action, Action::SendKey(_)) || (matches!(&b.action, Action::Exec(c) if c.contains("active-shell") || c.starts_with("oxide-ctl ipc ") || c.starts_with("oxide-ctl phone")) || matches!(&b.action, Action::ToggleOverview))) {
+        for d in Config::default().binds.into_iter().filter(|b| matches!(&b.action, Action::SendKey(_)) || (matches!(&b.action, Action::Exec(c) if c.contains("active-shell") || c.starts_with("oxide-ctl ipc ") || c.starts_with("oxide-ctl phone")) || matches!(&b.action, Action::ToggleOverview | Action::ShowShortcuts))) {
             let taken = self.binds.iter().any(|b| b.mods.eq_ignore_ascii_case(&d.mods) && b.key.eq_ignore_ascii_case(&d.key));
             let has_action = self.binds.iter().any(|b| b.action == d.action);
             if !taken && !has_action {
@@ -1390,10 +1507,40 @@ mod round_trip_tests {
     fn scrolling_and_pin_are_written_by_name() {
         let mut c = Config::default();
         c.general.layout = LayoutKind::Scrolling;
-        c.binds.push(Bind { mods: "SUPER".into(), key: "z".into(), action: Action::TogglePin });
+        c.binds.push(Bind::new("SUPER", "z", Action::TogglePin));
         let t = c.to_toml().unwrap();
         assert!(t.contains("scrolling"));
         assert!(t.contains("toggle_pin"));
         assert_eq!(Config::from_toml(&t).unwrap().general.layout, LayoutKind::Scrolling);
+    }
+
+    #[test]
+    fn every_default_bind_is_described() {
+        let c = Config::default();
+        for b in &c.binds {
+            assert!(b.desc.as_deref().is_some_and(|d| !d.trim().is_empty()), "{}+{} has no description", b.mods, b.key);
+        }
+        assert!(c.binds.iter().any(|b| b.action == Action::ShowShortcuts && b.key == "slash"));
+        // a key is bound only once
+        for (i, b) in c.binds.iter().enumerate() {
+            assert!(!c.binds[..i].iter().any(|o| o.mods == b.mods && o.key == b.key), "{}+{} bound twice", b.mods, b.key);
+        }
+        let list = c.bind_list();
+        assert_eq!(list.len(), c.binds.len());
+        assert!(list.iter().all(|b| ["Windows", "Workspaces", "Apps", "System"].contains(&b.category.as_str())));
+    }
+
+    #[test]
+    fn a_bind_without_desc_is_described_from_its_action() {
+        let t = "[[bind]]\nmods = \"SUPER\"\nkey = \"F1\"\naction = { type = \"workspace\", arg = 4 }\n";
+        let c = Config::from_toml(t).unwrap();
+        assert_eq!(c.binds[0].desc, None);
+        assert_eq!(c.bind_list()[0].desc, "Go to workspace 4");
+        // no `desc = ...` line is written for it
+        assert!(!c.to_toml().unwrap().contains("desc"));
+        let mut c2 = c.clone();
+        c2.binds[0].desc = Some("My workspace".into());
+        let back = Config::from_toml(&c2.to_toml().unwrap()).unwrap();
+        assert_eq!(back.binds[0].describe(), "My workspace");
     }
 }

@@ -20,6 +20,7 @@ follow the key's **position** on the keyboard.
 | `Super+O` | Options for the focused window |
 | `Super+P` | Your phone's screen in a window (scrcpy) |
 | `Super+Tab` | Overview: all workspaces, drag windows between them ([more](WORKFLOW.md)) |
+| `Super+/` | The shortcut sheet: every shortcut of your config, searchable (type part of what it does or of its keys) |
 | hold `Super` | HUD with time, workspaces and shortcuts (when the bar is hidden) |
 | `Super+Shift+V` | Clipboard history |
 | `Super+N`, `Super+Shift+X` | Lock the screen |
@@ -85,9 +86,13 @@ type = "exec"               # run a command
 arg  = "firefox"
 ```
 
+`desc = "Browser"` (optional) is the text the shortcut sheet (`Super+/`) shows; without it a description is made from
+the action. The sheet reads the binds each time it opens, so a new `[[bind]]` shows up as soon as the file is saved.
+
 Actions: `exec` (command), `close`, `toggle_floating`, `toggle_fullscreen`, `focus_dir` / `move_dir` (`left`, `right`,
 `up`, `down`), `workspace` (number), `move_to_workspace`, `workspace_rel`, `workspace_existing`,
 `move_to_workspace_rel`, `toggle_special`, `move_to_special`, `focus_monitor`, `move_to_monitor`, `cycle_layout`,
-`grow_master`, `shrink_master`, `reload_config`, `send_key` (press another key for the app, e.g. `alt+Left`), `quit`.
+`grow_master`, `shrink_master`, `reload_config`, `send_key` (press another key for the app, e.g. `alt+Left`),
+`show_shortcuts` (the shortcut sheet), `quit`.
 Mouse binds are `[[mouse_bind]]` with `button` (`left`, `right`, `middle`) and `action` (`move_window`,
 `resize_window`).
