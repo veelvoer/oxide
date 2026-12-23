@@ -29,6 +29,7 @@ mod tabs;
 mod winit;
 mod wm;
 mod xwayland;
+mod zoom;
 
 use tracing::{error, warn};
 

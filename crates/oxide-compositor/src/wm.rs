@@ -947,6 +947,10 @@ impl Oxide {
         if !self.closing.is_empty() {
             active = true;
         }
+        if self.tick_zoom(now) {
+            active = true;
+        }
+        let anims = &self.config.animations;
         if let Some(wa) = &self.ws_anim {
             let e = now.saturating_sub(wa.start).as_secs_f64() / wa.slow();
             if progress(anims, &anims.workspaces, e).1 {
@@ -961,6 +965,7 @@ impl Oxide {
 
     pub fn animations_running(&self) -> bool {
         self.ws_anim.is_some()
+            || self.zoom_animating()
             || !self.closing.is_empty()
             || self.wins.iter().any(|w| w.held.is_some() || w.mv.is_some() || w.open.is_some() || w.fade_anim.is_some() || w.border_anim.is_some())
     }
@@ -1769,6 +1774,9 @@ impl Oxide {
             Action::GroupNext => self.group_cycle(1),
             Action::GroupPrev => self.group_cycle(-1),
             Action::LeaveGroup => self.leave_group(),
+            Action::ZoomIn => self.zoom_steps(1.0),
+            Action::ZoomOut => self.zoom_steps(-1.0),
+            Action::ZoomReset => self.zoom_reset(),
         }
     }
 
@@ -1866,6 +1874,7 @@ impl Oxide {
             groups: self.groups_info(),
             sticky: self.key_filter.sticky_names(),
             sticky_locked: self.key_filter.locked_names(),
+            zoom: self.focused_zoom(),
             switcher: self.cycle.as_ref().filter(|_| self.config.floating.switcher).map(|(list, idx)| oxide_ipc::Switcher {
                 uids: list.iter().filter_map(|w| self.win_idx(w)).map(|i| self.wins[i].uid).collect(),
                 index: *idx,

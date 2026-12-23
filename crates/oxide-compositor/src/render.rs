@@ -9,7 +9,7 @@ use smithay::{
             solid::SolidColorRenderElement,
             texture::TextureRenderElement,
             surface::{render_elements_from_surface_tree, WaylandSurfaceRenderElement},
-            utils::{Relocate, RelocateRenderElement, RescaleRenderElement},
+            utils::{CropRenderElement, Relocate, RelocateRenderElement, RescaleRenderElement},
             AsRenderElements, Element, Id, Kind,
         },
         gles::{element::PixelShaderElement, GlesRenderer, GlesTexture},
@@ -59,6 +59,13 @@ render_elements! {
     Pixel = PixelShaderElement,
 }
 
+render_elements! {
+    /// What a backend draws for one output: the element list as built, or all of it magnified (screen zoom).
+    pub OutputElement<=GlesRenderer>;
+    Plain = OxideElement,
+    Zoomed = CropRenderElement<RescaleRenderElement<OxideElement>>,
+}
+
 type Surf = WaylandSurfaceRenderElement<GlesRenderer>;
 
 /// Blur is drawn under windows that are translucent (or that a rule asks for).
@@ -75,8 +82,35 @@ fn premul(c: [f32; 4], a: f32) -> [f32; 4] {
 }
 
 impl Oxide {
+    /// Elements for `output`, topmost first, with the screen magnifier applied.
+    ///
+    /// The zoom is a transform of the finished list rather than an offscreen pass: every element (cursor included) is
+    /// wrapped in a `RescaleRenderElement` that scales its geometry, damage and opaque regions by the factor around
+    /// the focus point (the pointer, see `oxide_config::zoom`), then cropped to the output. The backends keep drawing
+    /// an ordinary element list, so winit, DRM (planes, the cursor plane falling back to the primary one when the
+    /// magnified cursor is too big) and screencopy all work unchanged, there is no extra full-screen copy per frame,
+    /// and the damage tracker still sees per-element ids: a change inside a window damages only its magnified area,
+    /// and a pan or zoom change moves every element, which damages the whole output (as it must).
+    pub fn build_elements(&mut self, renderer: &mut GlesRenderer, output: &Output) -> Vec<OutputElement> {
+        let els = self.build_elements_unzoomed(renderer, output);
+        let z = self.zoom_of(output);
+        let geo = self.space.output_geometry(output);
+        let (Some(geo), true, false) = (geo, oxide_config::zoom::is_on(z), self.sampling_bg) else {
+            return els.into_iter().map(OutputElement::from).collect();
+        };
+        let scale = Scale::from(output.current_scale().fractional_scale());
+        let p = self.pointer.current_location() - geo.loc.to_f64();
+        let f = oxide_config::zoom::focus((p.x, p.y), (geo.size.w as f64, geo.size.h as f64));
+        let origin: Point<i32, Physical> = Point::<f64, Logical>::from(f).to_physical(scale).to_i32_round();
+        let crop: Rectangle<i32, Physical> = Rectangle::new((0, 0).into(), geo.size.to_physical_precise_round(scale));
+        els.into_iter()
+            .filter_map(|e| CropRenderElement::from_element(RescaleRenderElement::from_element(e, origin, z), scale, crop))
+            .map(OutputElement::from)
+            .collect()
+    }
+
     /// Elements for `output`, topmost first: cursor, upper layers, windows, lower layers.
-    pub fn build_elements(&mut self, renderer: &mut GlesRenderer, output: &Output) -> Vec<OxideElement> {
+    fn build_elements_unzoomed(&mut self, renderer: &mut GlesRenderer, output: &Output) -> Vec<OxideElement> {
         // animations advance to the moment of this frame, so a frame never repeats the last one (the timer alone beats against the screen)
         if self.animations_running() {
             self.tick_animations();

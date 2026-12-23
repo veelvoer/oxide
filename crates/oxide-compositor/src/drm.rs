@@ -40,7 +40,7 @@ use smithay_drm_extras::drm_scanner::{DrmScanEvent, DrmScanner};
 use tracing::{debug, error, info, warn};
 
 use crate::{
-    render::{OxideElement, clear},
+    render::{OutputElement, clear},
     state::Oxide,
 };
 
@@ -245,7 +245,7 @@ impl Oxide {
             if o.output.current_mode() == Some(WlMode::from(mode)) {
                 continue;
             }
-            match o.drm_output.use_mode(mode, &mut d.renderer, &DrmOutputRenderElements::<_, OxideElement>::default()) {
+            match o.drm_output.use_mode(mode, &mut d.renderer, &DrmOutputRenderElements::<_, OutputElement>::default()) {
                 Ok(()) => o.output.change_current_state(Some(WlMode::from(mode)), None, None, None),
                 Err(e) => warn!("cannot switch {} mode: {e:?}", o.output.name()),
             }
@@ -308,7 +308,7 @@ impl Oxide {
         output.change_current_state(Some(wl_mode), Some(Transform::Normal), Some(OutScale::Fractional(scale)), None);
 
         let planes = d.manager.device().planes(&crtc).ok();
-        let drm_output = match d.manager.initialize_output::<_, OxideElement>(
+        let drm_output = match d.manager.initialize_output::<_, OutputElement>(
             crtc,
             drm_mode,
             &[connector.handle()],
