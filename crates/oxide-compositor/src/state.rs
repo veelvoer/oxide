@@ -335,6 +335,9 @@ pub struct Oxide {
     pub corner_fired: bool,
     /// where programs were the last time (loaded when first needed)
     pub places: Option<serde_json::Map<String, serde_json::Value>>,
+    /// session restore: the places of the windows the relaunched programs will open (app id -> in order), until when
+    pub session_pending: std::collections::HashMap<String, std::collections::VecDeque<(u32, Option<[i32; 4]>)>>,
+    pub session_pending_until: Option<std::time::Instant>,
     /// night light: how warm the screen is now (it fades) and how warm it should be
     pub night_level: f32,
     pub night_target: f32,
@@ -544,6 +547,8 @@ impl Oxide {
             corner_since: None,
             corner_fired: false,
             places: None,
+            session_pending: Default::default(),
+            session_pending_until: None,
             toplevel_mgmt: Default::default(),
             ext_workspace: Default::default(),
             night_level: 0.0,
@@ -893,6 +898,9 @@ impl Oxide {
         for cmd in self.config.exec_once.clone() {
             self.spawn(&cmd);
         }
+        // the programs of the last session (desktop.restore_session), after the autostart ones
+        self.session_restore();
+        self.session_timer_start();
     }
 }
 

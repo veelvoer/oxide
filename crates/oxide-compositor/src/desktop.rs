@@ -203,6 +203,10 @@ impl Oxide {
 
     /// The remembered workspace and place of a program, if any.
     pub fn recall_place(&mut self, app_id: &str) -> Option<(u32, Option<[i32; 4]>)> {
+        // a program started again by session restore: its windows go back where they were
+        if let Some(p) = self.session_recall(app_id) {
+            return Some(p);
+        }
         if !self.config.desktop.restore_places {
             return None;
         }
@@ -210,6 +214,115 @@ impl Oxide {
         let ws = e["ws"].as_u64()? as u32;
         let geo = e["geo"].as_array().filter(|a| a.len() == 4).map(|a| [0, 1, 2, 3].map(|i| a[i].as_i64().unwrap_or(0) as i32));
         Some((ws, geo))
+    }
+}
+
+/// Windows that are never part of a saved session: the shell's own and the wallpaper.
+const SESSION_SKIP: &[&str] = &["org.quickshell", "quickshell", "oxide-wallpaper"];
+
+impl Oxide {
+    /// The open windows as the session file lists them (the commands still to be found), with their process ids.
+    fn session_snapshot(&self) -> Vec<(oxide_config::session::SessionWindow, Option<u32>)> {
+        let scratch: Vec<&str> = self.config.scratchpads.iter().flat_map(|s| s.apps.iter().map(|a| a.app_id.as_str())).collect();
+        let mut out = vec![];
+        for (i, w) in self.wins.iter().enumerate() {
+            let (app_id, title) = crate::wm::window_info(&w.window);
+            // the scratchpads (special and macro workspaces) and the shell are not programs you opened
+            if app_id.is_empty() || w.ws == 0 || w.ws >= oxide_config::SPECIAL_WS || SESSION_SKIP.contains(&app_id.as_str()) || scratch.iter().any(|s| s.eq_ignore_ascii_case(&app_id)) {
+                continue;
+            }
+            let geometry = if w.floating { w.float_geo.map(|g| [g.loc.x, g.loc.y, g.size.w, g.size.h]) } else { None };
+            out.push((
+                oxide_config::session::SessionWindow { app_id, title, workspace: w.ws, floating: w.floating, geometry, fullscreen: w.fullscreen, command: String::new() },
+                self.window_pid(i),
+            ));
+        }
+        out
+    }
+
+    /// Save the session (`desktop.restore_session`) to session.json. The commands are looked up (.desktop files,
+    /// /proc) on a thread; `wait` (at quit) waits for it.
+    pub fn session_save(&self, wait: bool) {
+        if !self.config.desktop.restore_session {
+            return;
+        }
+        let snap = self.session_snapshot();
+        let t = std::thread::spawn(move || {
+            let mut cache: std::collections::HashMap<String, String> = Default::default();
+            let windows = snap
+                .into_iter()
+                .map(|(mut w, pid)| {
+                    w.command = match cache.get(&w.app_id) {
+                        Some(c) => c.clone(),
+                        None => {
+                            let c = oxide_config::session::relaunch_command(&w.app_id, pid);
+                            cache.insert(w.app_id.clone(), c.clone());
+                            c
+                        }
+                    };
+                    w
+                })
+                .collect();
+            let s = oxide_config::session::Session { saved_at: oxide_config::session::now(), windows, ..Default::default() };
+            if let Err(e) = oxide_config::session::save(&s) {
+                tracing::warn!("cannot save the session: {e}");
+            }
+        });
+        if wait {
+            let _ = t.join();
+        }
+    }
+
+    /// Every minute: save the session (not while the last one is still coming back, it would be saved half).
+    pub fn session_timer_start(&mut self) {
+        let _ = self.loop_handle.insert_source(Timer::from_duration(Duration::from_secs(60)), |_, _, state| {
+            let restoring = state.session_pending_until.is_some_and(|t| Instant::now() < t) && state.session_pending.values().any(|q| !q.is_empty());
+            if !restoring {
+                state.session_save(false);
+            }
+            TimeoutAction::ToDuration(Duration::from_secs(60))
+        });
+    }
+
+    /// At login: start the programs of the last session again (each once; not the autostart ones, nor ones already
+    /// open) and remember where their windows go.
+    pub fn session_restore(&mut self) {
+        if !self.config.desktop.restore_session || std::env::var_os("OXIDE_TEST").is_some() {
+            return;
+        }
+        let Some(saved) = oxide_config::session::load() else { return };
+        let mut skip: Vec<String> = SESSION_SKIP.iter().map(|s| s.to_string()).collect();
+        skip.extend(self.config.scratchpads.iter().flat_map(|s| s.apps.iter().map(|a| a.app_id.clone())));
+        for r in oxide_config::session::relaunch_plan(&saved, &self.config.exec_once, &skip) {
+            let open = self.wins.iter().filter(|w| crate::wm::window_info(&w.window).0 == r.app_id).count();
+            if open >= r.windows.len() {
+                continue;
+            }
+            tracing::info!("session restore: {} ({})", r.app_id, r.command);
+            self.spawn(&r.command);
+            let q = self.session_pending.entry(r.app_id.clone()).or_default();
+            q.extend(r.windows.iter().skip(open).map(|w| (w.workspace, w.geometry.filter(|_| w.floating))));
+        }
+        if !self.session_pending.is_empty() {
+            // slow programs get two minutes to open their windows; after that they open where the layout puts them
+            self.session_pending_until = Some(Instant::now() + Duration::from_secs(120));
+        }
+    }
+
+    /// The saved place of the next window of `app_id` that session restore started.
+    fn session_recall(&mut self, app_id: &str) -> Option<(u32, Option<[i32; 4]>)> {
+        if self.session_pending_until.is_none_or(|t| Instant::now() >= t) {
+            self.session_pending.clear();
+            self.session_pending_until = None;
+            return None;
+        }
+        let q = self.session_pending.get_mut(app_id)?;
+        let p = q.pop_front();
+        if q.is_empty() {
+            self.session_pending.remove(app_id);
+        }
+        let (ws, geo) = p?;
+        (ws > 0 && ws < oxide_config::SPECIAL_WS).then_some((ws, geo))
     }
 }
 

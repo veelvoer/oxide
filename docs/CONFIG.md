@@ -31,6 +31,7 @@ and are saved). The settings app and the file are two views of the same data.
 | Key | Default | |
 |---|---|---|
 | `restore_places` | `false` | programs open where you last had them |
+| `restore_session` | `false` | the programs open at logout start again at login, on their workspace (and floating place); saved to `$XDG_STATE_HOME/oxide/session.json` every minute and at quit; `oxide-ctl session save\|show\|clear` |
 | `hot_corners.enabled`, `.delay_ms` (350) | `false` | corners of the screen run an action after the pointer rests there |
 | `hot_corners.top_left` ... `bottom_right` | `"overview"` / empty | `overview`, `launcher`, `control`, `notifications`, `scratchpad`, `pin`, `lock` or empty |
 | `night.enabled` | `false` | warm tint in the evening |

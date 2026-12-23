@@ -212,6 +212,8 @@ pub fn run(config: Config) -> Result<(), Box<dyn std::error::Error>> {
             state.queue_redraw(false);
         }
     })?;
+    // quit or logout: the windows are still there, save where they are (desktop.restore_session)
+    state.session_save(true);
     state.stop_shell();
     Ok(())
 }

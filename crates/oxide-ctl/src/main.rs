@@ -275,12 +275,14 @@ fn main() {
             }
         },
         // `oxide-ctl session console|desktop`: which session this login comes back as; the session wrapper starts again at once
+        // `oxide-ctl session save|show|clear`: the saved session (desktop.restore_session)
+        Some("session") if matches!(a.get(1).map(String::as_str), Some("save" | "show" | "clear")) => tools::session(&a[1]),
         // the screen chooser of xdg-desktop-portal-wlr when no slurp/menu is installed: the focused screen
         Some("focused-output") => tools::focused_output(),
         Some("session") => {
             let mode = a.get(1).map(String::as_str).unwrap_or("");
             if mode != "console" && mode != "desktop" {
-                eprintln!("usage: oxide-ctl session console | desktop");
+                eprintln!("usage: oxide-ctl session console | desktop | save | show | clear");
                 std::process::exit(2)
             }
             let dir = oxide_config::Config::path().with_file_name("");
