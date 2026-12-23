@@ -81,6 +81,8 @@ ShellRoot {
     Loader { active: !root.consoleSession; sourceComponent: Hud {} }
     ConfigError {}
     WhatsNew {}
+    // first login: a one-time welcome card (never in the console session, never over the lock screen)
+    Loader { active: !root.consoleSession; sourceComponent: Welcome { blocked: lockScreen.locked } }
     UpdateOffer {}
     ModHost {}
     PopLoader { want: root.windowShown; component: Component { WindowOptions { shown: root.windowShown; onDismissed: root.windowShown = false } } }

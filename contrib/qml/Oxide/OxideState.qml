@@ -24,6 +24,8 @@ Singleton {
     property var configError: null
     property var whatsNew: null
     property bool superHeld: false
+    // the shell asks for the HUD without Super being held (the welcome card's "Show me the shortcuts"); Hud.qml clears it
+    property bool hudShown: false
     // performance profile in force ("eco" | "normal" | "performance"), what was chosen, and mains power
     property string profile: "normal"
     property string profileChoice: "normal"

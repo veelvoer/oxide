@@ -25,6 +25,10 @@ Focus a window and press `Super+O` (or click the window title in the bar). A pan
 
 ## The shell
 
+At your first login a small card shows three hints (hold `Super` for all shortcuts; `Super+R` apps, `Super+,`
+settings, `Super+Z` quick settings; the look is in *Settings → Theme*). It shows once: "Got it" or "Show me the
+shortcuts" remembers that in `~/.local/state/oxide/welcome-seen` (delete the file to see it again).
+
 * **Bar** (top): launcher button, workspaces, window title, clock (click for the calendar), tray, quick settings
   (Wi-Fi, Bluetooth, sound, battery), notifications, assistant. Change what it shows and where in
   *Settings → Bar* by dragging modules around.
@@ -34,7 +38,11 @@ Focus a window and press `Super+O` (or click the window title in the bar). A pan
   list), Do not disturb, volume, brightness, notifications, Lock / Log out / Restart / Shut down.
 * **Clipboard history** (`Super+Shift+V`): everything you copied, searchable; Enter pastes it back, Delete
   removes one.
-* **Lock** (`Super+N`): your login password unlocks it.
+* **Notifications** (the bell): Up/Down choose one, Enter or a click opens it to show the whole message, Delete
+  dismisses it.
+* **Lock** (`Super+N`): your login password unlocks it; a line under the field warns when Caps Lock is on.
+* **Keyboard in panels**: Esc closes every panel; Tab moves between buttons, switches and sliders (a ring shows
+  which), Space or Enter presses, arrows move a slider. In the calendar, Left/Right change the month.
 * **Assistant** (`Super+A`): an AI that can operate the computer, with you in control. See [ASSISTANT.md](ASSISTANT.md).
 
 ## Settings (`Super+,`)

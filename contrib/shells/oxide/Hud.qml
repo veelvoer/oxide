@@ -7,7 +7,13 @@ import Oxide
 
 PanelWindow {
     id: win
-    readonly property bool on: BarConfig.hud && OxideState.superHeld
+    readonly property bool on: (BarConfig.hud && OxideState.superHeld) || OxideState.hudShown
+    // asked for without Super (the welcome card): stays a few seconds, or until Super is pressed and let go
+    Timer { interval: 8000; running: OxideState.hudShown; onTriggered: OxideState.hudShown = false }
+    Connections {
+        target: OxideState
+        function onSuperHeldChanged() { if (!OxideState.superHeld && OxideState.hudShown) OxideState.hudShown = false; }
+    }
     property real t: on ? 1 : 0
     Behavior on t { NumberAnimation { duration: (win.on ? (Theme.expressive ? 320 : 140) : 90) * Theme.motionScale; easing.type: win.on && Theme.expressive ? Easing.OutBack : Easing.OutCubic; easing.overshoot: 1.1 } }
 
