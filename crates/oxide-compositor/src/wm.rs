@@ -1670,6 +1670,23 @@ impl Oxide {
             Action::FocusWindow(uid) => {
                 let _ = self.window_op(*uid, "focus", None, None);
             }
+            Action::EnterMode(name) => {
+                if self.mode_binds.iter().any(|(m, _)| m == name) {
+                    self.active_mode = Some(name.clone());
+                } else {
+                    tracing::warn!("enter_mode: there is no [[mode]] named {name:?}");
+                }
+                self.broadcast_state();
+            }
+            Action::ExitMode => {
+                self.active_mode = None;
+                self.broadcast_state();
+            }
+            Action::Chain(actions) => {
+                for a in actions {
+                    self.dispatch_action(a);
+                }
+            }
             Action::SnapWindow(z) => self.snap_window(z),
             Action::ToggleWindowMode => {
                 let mut c = self.user_config.clone();
@@ -1820,6 +1837,7 @@ impl Oxide {
             config_error: self.config_error.clone(),
             whats_new: self.whats_new.clone(),
             super_held: self.super_held || self.overlay_until.is_some(),
+            mode: self.active_mode.clone(),
             switcher: self.cycle.as_ref().filter(|_| self.config.floating.switcher).map(|(list, idx)| oxide_ipc::Switcher {
                 uids: list.iter().filter_map(|w| self.win_idx(w)).map(|i| self.wins[i].uid).collect(),
                 index: *idx,

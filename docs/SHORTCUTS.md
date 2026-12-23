@@ -87,6 +87,16 @@ type = "exec"               # run a command
 arg  = "firefox"
 ```
 
+Several actions on one key: give `action` a list. They run in order; a file with one action keeps the single form.
+
+```toml
+[[bind]]
+mods = "SUPER+SHIFT"
+key = "b"
+action = [{ type = "workspace", arg = 3 }, { type = "exec", arg = "firefox" }]
+desc = "Browser on workspace 3"
+```
+
 `desc = "Browser"` (optional) is the text the shortcut sheet (`Super+/`) shows; without it a description is made from
 the action. The sheet reads the binds each time it opens, so a new `[[bind]]` shows up as soon as the file is saved.
 
@@ -95,5 +105,44 @@ Actions: `exec` (command), `close`, `toggle_floating`, `toggle_fullscreen`, `foc
 `move_to_workspace_rel`, `toggle_special`, `move_to_special`, `focus_monitor`, `move_to_monitor`, `cycle_layout`,
 `grow_master`, `shrink_master`, `reload_config`, `send_key` (press another key for the app, e.g. `alt+Left`),
 `show_shortcuts` (the shortcut sheet), `cycle_windows` / `cycle_app_windows` (±1), `focus_window` (a window uid), `quit`.
+`enter_mode` (a mode's name) / `exit_mode`: see below.
 Mouse binds are `[[mouse_bind]]` with `button` (`left`, `right`, `middle`) and `action` (`move_window`,
 `resize_window`).
+
+## Binding modes
+
+A mode (a "submap") gives keys a second meaning for a while: enter it with a shortcut, then plain keys do the mode's
+things, every other key is held back from the apps (modifiers still pass, and the normal shortcuts keep working), and
+`Escape` (or the mode's `exit` keys) leaves it. The bar shows the mode's name while it is active. None is set up by
+default; this one makes `Super+Shift+M` a resize mode where the arrow keys change the main area:
+
+```toml
+[[bind]]
+mods = "SUPER+SHIFT"
+key = "m"
+action = { type = "enter_mode", arg = "resize" }
+desc = "Resize mode"
+
+[[mode]]
+name = "resize"
+exit = ["Escape", "Return"]
+
+[[mode.binds]]
+mods = ""
+key = "Left"
+action = { type = "shrink_master" }
+
+[[mode.binds]]
+mods = ""
+key = "Right"
+action = { type = "grow_master" }
+
+[[mode.binds]]
+mods = ""
+key = "space"
+action = [{ type = "cycle_layout" }, { type = "exit_mode" }]
+desc = "Next layout and leave"
+```
+
+The shortcut sheet (`Super+/`) lists a mode's keys under "Mode: resize".
+

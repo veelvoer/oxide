@@ -135,6 +135,11 @@ See [ANIMATIONS.md](ANIMATIONS.md).
 See [SHORTCUTS.md](SHORTCUTS.md). When a new version adds a shell shortcut (such as `Super+O`) or an `Alt+I/J/K/L` key remap, it is added to an
 existing file automatically, unless the key is already used by one of yours. Other defaults only apply to new files.
 
+## `[[mode]]`
+
+Binding modes (submaps): `name`, `[[mode.binds]]` in the `[[bind]]` form, and `exit` (keys that leave it, default
+`["Escape"]`). Enter one with the `enter_mode` action. See [SHORTCUTS.md](SHORTCUTS.md#binding-modes).
+
 ## `[[rule]]`
 
 Window rules; see [WINDOW-OPTIONS.md](WINDOW-OPTIONS.md).

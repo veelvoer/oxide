@@ -27,7 +27,7 @@ Row {
     // the modules that exist: one file Mod<Id>.qml in this folder per id (ModHost is the mods loader, not a module).
     // Add an id here when you add a module file. Anything else in bar.json (unknown ids, ids that are not lower-case
     // words, entries that are not objects) shows nothing and is reported in the shell's log.
-    readonly property var known: ["assistant", "bell", "clipboard", "clock", "cpu", "launcher", "media", "memory", "power",
+    readonly property var known: ["assistant", "bell", "clipboard", "clock", "cpu", "launcher", "media", "memory", "mode", "power",
                                   "separator", "spacer", "status", "tray", "window", "workspaces"]
     function valid(m) {
         return m !== null && typeof m === "object" && !Array.isArray(m) && typeof m.id === "string"
@@ -40,6 +40,10 @@ Row {
             if (lane.valid(m)) out.push(m);
             else console.warn("bar.json: skipped a module that is not known or not valid:", JSON.stringify(m));
         }
+        // the binding-mode pill (only seen while a mode is active) follows the workspaces unless the layout places it
+        // itself, or the workspaces say "mode": false
+        const ws = out.findIndex(m => m.id === "workspaces");
+        if (ws >= 0 && out[ws].mode !== false && !out.some(m => m.id === "mode")) out.splice(ws + 1, 0, { "id": "mode" });
         return out;
     }
     function fileFor(id) {
