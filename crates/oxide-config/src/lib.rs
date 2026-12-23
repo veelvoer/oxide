@@ -7,6 +7,7 @@ pub mod mods;
 pub mod presets;
 pub mod risk;
 pub mod sync;
+pub mod a11y_keys;
 pub mod ai;
 pub mod anim;
 pub mod autotheme;
@@ -69,6 +70,8 @@ pub struct Config {
     pub desktop: DesktopCfg,
     /// Performance profile, lid and idle behaviour.
     pub power: PowerCfg,
+    /// Sticky, slow and bounce keys, and the middle-click paste switch.
+    pub accessibility: AccessibilityCfg,
     pub exec_once: Vec<String>,
     pub env: Vec<(String, String)>,
 }
@@ -347,6 +350,35 @@ impl Default for Animations {
             workspaces: Anim::new(4.5, "spring", "slide"),
             border: Anim::new(4.0, "ease", ""),
         }
+    }
+}
+
+/// Keyboard and mouse help (`[accessibility]`). The key filters apply to the physical keyboard only: keys sent by
+/// `oxide-ctl input`, the phone app and send-key binds are not filtered.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct AccessibilityCfg {
+    /// Sticky keys: Shift, Ctrl, Alt or Super pressed and let go on its own stays on for the next key; pressed twice
+    /// it stays on until pressed a third time.
+    pub sticky_keys: bool,
+    /// Slow keys: a key counts only after it was held this long (ms); 0 = off.
+    pub slow_keys_ms: u32,
+    /// Bounce keys: a key pressed again within this time (ms) after it was let go is ignored; 0 = off.
+    pub bounce_keys_ms: u32,
+    /// Middle-click pastes the last selected text (the primary selection). Off: apps are not offered it.
+    pub middle_click_paste: bool,
+}
+
+impl Default for AccessibilityCfg {
+    fn default() -> Self {
+        Self { sticky_keys: false, slow_keys_ms: 0, bounce_keys_ms: 0, middle_click_paste: true }
+    }
+}
+
+impl AccessibilityCfg {
+    /// Any of the key filters is on.
+    pub fn filters_keys(&self) -> bool {
+        self.sticky_keys || self.slow_keys_ms > 0 || self.bounce_keys_ms > 0
     }
 }
 
@@ -1181,6 +1213,7 @@ impl Default for Config {
             floating: FloatingCfg::default(),
             desktop: DesktopCfg::default(),
             power: PowerCfg::default(),
+            accessibility: AccessibilityCfg::default(),
             exec_once: vec![],
             shell: ShellCfg::default(),
             theme: theme::ThemeCfg::default(),
@@ -1416,6 +1449,25 @@ pub fn parse_color(s: &str) -> Option<[f32; 4]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn accessibility_defaults_and_parse() {
+        let d = Config::default().accessibility;
+        assert!(!d.sticky_keys && d.slow_keys_ms == 0 && d.bounce_keys_ms == 0 && d.middle_click_paste);
+        assert!(!d.filters_keys());
+        // a file without the section, and one with only some keys
+        let c: Config = toml::from_str("").unwrap();
+        assert_eq!(c.accessibility, AccessibilityCfg::default());
+        let c: Config = toml::from_str("[accessibility]\nsticky_keys = true\nslow_keys_ms = 300\n").unwrap();
+        assert!(c.accessibility.sticky_keys && c.accessibility.middle_click_paste);
+        assert_eq!((c.accessibility.slow_keys_ms, c.accessibility.bounce_keys_ms), (300, 0));
+        assert!(c.accessibility.filters_keys());
+        // round trip
+        let mut c = Config::default();
+        c.accessibility = AccessibilityCfg { sticky_keys: true, slow_keys_ms: 0, bounce_keys_ms: 250, middle_click_paste: false };
+        let back: Config = toml::from_str(&toml::to_string(&c).unwrap()).unwrap();
+        assert_eq!(back.accessibility, c.accessibility);
+    }
 
     #[test]
     fn merge_keeps_both_edits() {
