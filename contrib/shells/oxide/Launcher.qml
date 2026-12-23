@@ -9,7 +9,7 @@ Pop {
     id: root
     place: "center"
     contentWidth: 560
-    contentHeight: 76 + list.height + (list.count > 0 ? 14 : 0)
+    contentHeight: 76 + list.height + (list.count > 0 ? 14 : 0) + (noMatch.visible ? noMatch.height + 10 : 0)
     wantsKeyboard: true
     warm: true
 
@@ -113,7 +113,7 @@ Pop {
                 anchors.verticalCenter: parent.verticalCenter
                 color: Theme.text
                 selectionColor: Theme.accent
-                font.pixelSize: 17
+                font.pixelSize: Theme.textTitle
                 clip: true
                 onTextChanged: { root.query = text; list.currentIndex = 0; }
                 Keys.onDownPressed: list.currentIndex = Math.min(list.count - 1, list.currentIndex + 1)
@@ -127,7 +127,9 @@ Pop {
                 anchors.verticalCenter: parent.verticalCenter
                 text: "Search apps, do math, or type > to run a command"
                 color: Theme.muted
-                font.pixelSize: 16
+                font.pixelSize: Theme.textTitle
+                elide: Text.ElideRight
+                width: parent.width - 64
             }
         }
 
@@ -187,8 +189,10 @@ Pop {
                     }
                     Column {
                         anchors.verticalCenter: parent.verticalCenter
-                        Txt { text: item.modelData.name; color: Theme.text; font { pixelSize: item.modelData.kind === "calc" ? 18 : 15; weight: Font.Medium; family: item.modelData.kind === "calc" ? Theme.mono : Theme.sans } }
-                        Txt { visible: text !== ""; text: item.modelData.sub || ""; color: Theme.muted; font.pixelSize: 12 }
+                        // long names and descriptions end in "..." instead of running out of the row
+                        width: item.width - 12 - 30 - 14 - 12
+                        Txt { width: parent.width; elide: Text.ElideRight; text: item.modelData.name; color: Theme.text; font { pixelSize: item.modelData.kind === "calc" ? Theme.textTitle : Theme.textBody; weight: Font.Medium; family: item.modelData.kind === "calc" ? Theme.mono : Theme.sans } }
+                        Txt { visible: text !== ""; width: parent.width; elide: Text.ElideRight; text: item.modelData.sub || ""; color: Theme.muted; font.pixelSize: Theme.textSmall }
                     }
                 }
                 // one highlight only: moving the pointer onto a row selects it (a row that merely appears under a still pointer does not)
@@ -196,6 +200,22 @@ Pop {
                 TapHandler { onTapped: { list.currentIndex = item.index; root.launch(); } }
                 Arrive { when: root.shown; order: item.index }
                 Elastic { radius: item.height / 2 }
+            }
+        }
+        // something typed and nothing found (web search off, or an empty command)
+        Item {
+            id: noMatch
+            x: 14; y: 72
+            width: parent.width - 28; height: 44
+            visible: root.query.trim() !== "" && list.count === 0
+            Icon { x: 16; anchors.verticalCenter: parent.verticalCenter; name: "magnify"; size: 18; color: Theme.muted }
+            Txt {
+                x: 48; width: parent.width - 60
+                anchors.verticalCenter: parent.verticalCenter
+                elide: Text.ElideRight
+                text: "No matches"
+                color: Theme.muted
+                font.pixelSize: Theme.textBody
             }
         }
     }
