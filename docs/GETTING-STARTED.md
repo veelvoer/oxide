@@ -34,8 +34,12 @@ shortcuts" remembers that in `~/.local/state/oxide/welcome-seen` (delete the fil
   *Settings → Bar* by dragging modules around.
 * **Launcher** (`Super+R`, `Alt+Space` or `Super+D`): type to search apps and open windows (a window that matches is listed first; Enter goes to it, on its workspace), do maths (`2+3*4`), run a command
   (start with `>`), or search the web. Arrows and Enter pick; Esc closes.
-* **Quick settings** (`Super+Z`): Wi-Fi and Bluetooth (click the round icon to switch, the tile to see the
-  list), Do not disturb, volume, brightness, notifications, Lock / Log out / Restart / Shut down.
+* **Quick settings** (`Super+Z`): Wi-Fi (or *Wired* on a cable) and Bluetooth (click the round icon to switch, the
+  tile to see the list; a lock marks secured networks), VPN, airplane mode, Do not disturb, volume and microphone
+  (the arrow lists the devices), brightness, notifications, Lock / Log out / Restart / Shut down. A missing service
+  (NetworkManager, PipeWire, brightnessctl) shows *Not available* and the fix instead of a dead control.
+* **Shortcut sheet** (`Super+/`): every shortcut of your config with what it does; type to search. See
+  [SHORTCUTS.md](SHORTCUTS.md).
 * **Clipboard history** (`Super+Shift+V`): everything you copied, searchable; Enter pastes it back, Delete
   removes one.
 * **Notifications** (the bell): Up/Down choose one, Enter or a click opens it to show the whole message, Delete

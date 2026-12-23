@@ -33,7 +33,8 @@ Scenes work because the pieces compose: "prepare for gaming, close what I do not
 
 ### Safety
 
-Looking, moving windows, arranging, settings of the shell, notifications and tasks happen at once (they can be undone). It asks first before closing a window, deleting files for good, overwriting a file that exists, changing compositor settings, running commands that are not read-only, and anything with `sudo`-like power (which it cannot do at all). The permission mode in Settings > Assistant (ask / safe / full) still applies. Each question shows in the bubble with Allow and No.
+Looking, moving windows, arranging, settings of the shell, notifications and tasks happen at once (they can be undone). It asks first before closing a window, deleting files for good, overwriting a file that exists, changing compositor settings, running commands that are not read-only, and anything with `sudo`-like power (which it cannot do at all). The permission mode in Settings > Assistant (ask / safe / full) still applies; in the default *safe* mode the table in
+[ASSISTANT.md](ASSISTANT.md) is what runs without asking, and everything else asks. Each question shows in the bubble with Allow and No.
 
 ## Voice
 

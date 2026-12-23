@@ -3,6 +3,8 @@
 The "shell" is everything you see besides windows: bar, launcher, panels, notifications, lock screen, wallpaper.
 Oxide ships one ([Quickshell](https://quickshell.org)-based, in `contrib/shells/oxide`) and runs whichever
 Quickshell config you choose.
+Bars and shells made for other compositors (waybar, ironbar, DankMaterialShell, Noctalia) get the windows and
+workspaces through standard protocols: see [THIRD-PARTY-SHELLS.md](THIRD-PARTY-SHELLS.md).
 
 ## Use your own
 

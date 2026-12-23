@@ -6,7 +6,9 @@
 * Real hardware: run `oxide-session` from a TTY. If the screen stays black, `~/.cache/oxide/oxide.log` says why;
   `RUST_LOG=debug` and `OXIDE_DRM_DEVICE=/dev/dri/cardN` help. Please include `oxide-ctl doctor`.
 
-Note: CI (`.github/workflows/ci.yml`) builds and runs the unit tests only. The testbed (nested compositor under kwin_wayland) needs a graphical session and is run by hand.
+Note: CI (`.github/workflows/ci.yml`, read-only token) builds the workspace and runs the unit tests, and runs
+`shellcheck` (errors only) on the session scripts and a QML syntax check on the shell. It does not build the Android
+or Wear OS apps, and nothing in CI starts the compositor on a GPU or a real session. The testbed (nested compositor under kwin_wayland) needs a graphical session and is run by hand.
 
 ## Manual connectivity checklist
 

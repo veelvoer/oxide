@@ -22,11 +22,13 @@ Oxide is iron and rust. Surfaces are warm iron grays; the accent is rust; the se
 | warn (brass) | `#d9a441` |
 | bad | `#c8504a` |
 
-Accent is for: the primary button, the selected item, the focused window. Not for decoration.
+Accent is for: the primary button, the selected item, the focused window, the keyboard focus ring (2 px). Not for
+decoration. The high-contrast palette (WCAG AA, tested) follows the same roles.
 
 ## Type
-IBM Plex Sans for everything, IBM Plex Mono for keys, values, clock digits and paths. Sizes: 13 (small), 14.5 (body),
-22 (page title). Weight changes (Regular / Medium) carry hierarchy, not size jumps. Sentence case for text; section labels above groups are small, uppercase and letter-spaced.
+IBM Plex Sans for everything, IBM Plex Mono for keys, values, clock digits and paths. Shell sizes are the tokens
+`Theme.textSmall` 12, `textBody` 14, `textTitle` 18, `textDisplay` 22, all multiplied by `Theme.textScale` (the
+Accessibility text size, 0.8 to 1.6). New text uses a token; some older shell text still has a fixed size. Weight changes (Regular / Medium) carry hierarchy, not size jumps. Sentence case for text; section labels above groups are small, uppercase and letter-spaced.
 
 ## Shape
 Radius is a scale, not a constant: controls 4, rows and groups 8, popups 10. Pills only for tiny tags.

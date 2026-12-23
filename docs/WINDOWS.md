@@ -25,6 +25,11 @@ else on the PC.
 | **Away from home** | the same as on Linux: encrypted notes on ntfy with the PC's address on whatever network it is on, and optionally router forwarding (UPnP). Only paired phones get in. |
 | **Several PCs** | pair as many PCs as you like (Linux with Oxide, Windows, both). |
 
+Each paired phone has its own permissions, ticked in the window under the phone's name: *input* (touchpad,
+keyboard), *media*, *power* (lock, sleep, restart, shut down), *run* (open programs and non-web addresses) and
+*clipboard*. **run is off by default**: tick it only for a phone you trust, since it can start any program. Changes
+count at once. Pairing uses the same pairing v2 (CPace) as Oxide, see [PHONE.md](PHONE.md).
+
 Not available on Windows: jumping to virtual desktop number N (only one by one), the exact volume slider, the media
 title, GPU load, Wake-on-LAN *for this PC* works if the BIOS and network card allow it (the app shows its address).
 
