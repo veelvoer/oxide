@@ -290,6 +290,10 @@ pub struct Oxide {
     pub wallpaper: Option<crate::wallpaper::Wallpaper>,
     /// Super is down with no other key pressed since (the ambient HUD shows)
     pub super_held: bool,
+    /// Sticky, slow and bounce keys (`[accessibility]`), applied to the physical keyboard only.
+    pub key_filter: oxide_config::a11y_keys::KeyFilter,
+    /// `[accessibility] middle_click_paste`: the primary-selection global is shown to clients only while this is on.
+    pub primary_ok: std::sync::Arc<std::sync::atomic::AtomicBool>,
     pub super_down: Option<std::time::Instant>,
     pub super_combo: bool,
     /// scratchpad apps that were started and are expected to map: (app id, group workspace, when)
@@ -478,7 +482,12 @@ impl Oxide {
 
         smithay::wayland::relative_pointer::RelativePointerManagerState::new::<Self>(&dh);
         smithay::wayland::pointer_constraints::PointerConstraintsState::new::<Self>(&dh);
-        let primary_selection_state = PrimarySelectionState::new::<Self>(&dh);
+        // middle-click paste off: clients that connect meanwhile do not see the primary selection at all
+        let primary_ok = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(config.accessibility.middle_click_paste));
+        let primary_selection_state = {
+            let ok = primary_ok.clone();
+            PrimarySelectionState::new_with_filter::<Self, _>(&dh, move |_| ok.load(std::sync::atomic::Ordering::Relaxed))
+        };
         let mut s = Self {
             display_handle: dh.clone(),
             loop_handle: loop_handle.clone(),
@@ -519,6 +528,8 @@ impl Oxide {
             wallpaper: None,
             next_uid: 0,
             super_held: false,
+            key_filter: oxide_config::a11y_keys::KeyFilter::new((&config.accessibility).into()),
+            primary_ok,
             super_down: None,
             super_combo: false,
             group_pending: vec![],
@@ -771,6 +782,7 @@ impl Oxide {
         }
         self.cursor.reload(&cfg.general.cursor_theme, cfg.general.cursor_size);
         self.configure_all_inputs();
+        self.apply_accessibility();
         self.drm_apply_modes();
         self.apply_monitors();
         self.arrange();

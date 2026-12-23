@@ -1838,6 +1838,8 @@ impl Oxide {
             whats_new: self.whats_new.clone(),
             super_held: self.super_held || self.overlay_until.is_some(),
             mode: self.active_mode.clone(),
+            sticky: self.key_filter.sticky_names(),
+            sticky_locked: self.key_filter.locked_names(),
             switcher: self.cycle.as_ref().filter(|_| self.config.floating.switcher).map(|(list, idx)| oxide_ipc::Switcher {
                 uids: list.iter().filter_map(|w| self.win_idx(w)).map(|i| self.wins[i].uid).collect(),
                 index: *idx,

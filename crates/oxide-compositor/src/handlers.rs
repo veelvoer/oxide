@@ -397,7 +397,8 @@ impl SeatHandler for Oxide {
         let dh = &self.display_handle;
         let client = focused.and_then(|s| dh.get_client(s.id()).ok());
         set_data_device_focus(dh, seat, client.clone());
-        set_primary_focus(dh, seat, client);
+        // middle-click paste off: no app is offered the primary selection
+        set_primary_focus(dh, seat, client.filter(|_| self.config.accessibility.middle_click_paste));
         self.activate_inhibitor_for(focused);
     }
 

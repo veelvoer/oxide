@@ -137,6 +137,12 @@ pub struct State {
     /// The binding mode in force (a `[[mode]]` name; the bar shows it), None for the normal binds.
     #[serde(default)]
     pub mode: Option<String>,
+    /// Sticky keys: the modifiers that are on for the next key or locked ("shift", "ctrl", "alt", "super").
+    #[serde(default)]
+    pub sticky: Vec<String>,
+    /// The ones of `sticky` that are locked (pressed twice) rather than on for one key.
+    #[serde(default)]
+    pub sticky_locked: Vec<String>,
 }
 
 fn yes() -> bool {
