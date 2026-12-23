@@ -96,33 +96,91 @@ then use *Reach this PC from anywhere* or Tailscale.
 Also used when present: the PC's global IPv6 addresses and VPN addresses (Tailscale, ZeroTier). If your provider
 gives no public IPv4 address (CGNAT), IPv6 or a VPN is the way.
 
-From the internet the PC only accepts paired phones (the key is checked before anything else happens), never
-pairing, at most a few handshakes at a time.
+From the internet the PC only accepts paired phones (the phone must prove the pairing key right after the PC did,
+before the PC does anything for it), never pairing, at most six handshakes at a time.
 
 ## Pair
 
-On the PC: *Settings → Phone → Pair a phone* shows a 6-digit code for two minutes. In the app: **Add PC**, pick the
-PC from the list (or type its address), type the code. That's it; the PC appears on the home screen from then on.
+On the PC: *Settings → Phone → Pair a phone* shows a QR code and a 6-digit code for two minutes. In the app:
+**Add PC**, then either pick the PC from the list (or type its address) and type the code, or paste the pairing link
+from the QR code (*Paste a pairing link*; scan the code with the camera app and copy its text, or paste it into the
+address field). The PC appears on the home screen from then on.
+
+The QR code holds `oxide-pair:2?h=<ip:port>&id=<pc_id>&s=<secret>`: a 128-bit secret instead of the 6 digits, and the
+PC's id, so the phone refuses any other device answering at that address.
 
 ## Security
 
-* Only paired phones can connect. Pairing needs the code shown on the PC's screen, so someone on your network
-  cannot pair without seeing your screen; three wrong codes end the pairing window.
-* Pairing uses an X25519 key exchange with the code mixed in; afterwards every session derives fresh
-  ChaCha20-Poly1305 keys, so everything (screen, keys you type, clipboard) is encrypted.
-* *Settings → Phone → Paired phones → Forget* revokes a phone at once. The PC keeps the keys in
-  `~/.config/oxide/remote.json` (readable only by you).
+**Pairing (v2).** Phone and PC run CPace, a password-authenticated key exchange over ristretto255, with the code (or
+the QR secret) as the password:
+
+1. Phone → PC: `PairHello2` (phone id and name, a random nonce, mode `code` or `qr`). Discovery answers are not
+   trusted for anything: whoever answers still has to know the code.
+2. PC → phone: `PairChallenge2` (PC id and name, its nonce, `Y_c = y_c·G`). `G` is derived from the password, both
+   nonces and both ids. `Y_c` is a random point whatever the code is.
+3. Phone → PC: `PairProof2` (`Y_p`, and an HMAC over the whole transcript with a key derived from `K = y_p·Y_c`).
+4. The PC computes `K = y_c·Y_p`, checks the HMAC in constant time, stores the phone, voids the code, and answers
+   `PairOk2` with its own HMAC; the phone checks it **before** it stores the PC.
+
+Someone in the middle (for example a fake discovery answer) can test exactly one guess per run, and nothing recorded
+can be used to test codes offline. Limits on the PC: local network only, three failed proofs void the code, 120 s,
+one phone per code, 20 s from the challenge to the proof, at most 16 unfinished handshakes from the local network,
+hello messages at most 4 KiB, 10 s to send one. Settings → Phone shows failures ("someone typed a wrong code",
+locked out after three, expired).
+
+**Old phone apps.** Pairing v1 (X25519 with the code only in the key derivation) let an attacker in the middle get
+the phone's proof and crack the 6 digits offline in about a second. The PC refuses it ("This phone app is too old for
+secure pairing. Update Oxide Remote.") unless *Allow pairing from old phone apps* (`allow_legacy_pairing` in
+`remote.json`, `oxide-remoted legacy on|off`) is on. Phones paired before keep working: the long-term key and the
+session keys did not change.
+
+**Sessions.** The phone sends a nonce; the PC answers with its nonce and `HMAC(kc, "pc")`, `kc` derived from the
+long-term key and both nonces. The phone checks it before it shows *Connected* (otherwise: "Another device answered
+at this PC's address"), then sends `HMAC(kc, "phone")`. Only after checking that the PC does anything for the phone
+(store, clipboard, addresses). Every frame after that is ChaCha20-Poly1305 with fresh keys per direction. The phone
+pings every 10 s and reconnects by itself (1, 2, 4, 8, 16, 30 s) when the link drops.
+
+**Permissions.** Each paired phone has its own, in *Settings → Phone → Paired phones* (or
+`oxide-remoted perm <id> <name> on|off`):
+
+| permission | allows | default |
+|---|---|---|
+| input (Control) | the screen, pointer, keys, text, workspaces and other window actions | on |
+| media | play/pause, volume, brightness | on |
+| power | lock, suspend, reboot, shut down, log out, wake other PCs | on |
+| clipboard | read and set the clipboard, clipboard sync | on |
+| unlock | unlock the PC (also needs *Let my phone unlock this PC*) | on |
+| run (Run commands) | `run`, compositor actions that start programs, opening non-web addresses, the assistant | **off** |
+
+While the PC is locked, `run` and compositor actions are refused unless this phone may unlock it (otherwise `run`
+could start `oxide-ctl unlock`). Permissions are checked on every message, so a change counts at once. A watch
+(through the phone) can only send pointer, keys, media and a few safe actions; never commands, the clipboard,
+unlocking or the screen.
+
+**Forget** (*Settings → Phone → Paired phones*) deletes the phone's key and closes its open sessions at once. The PC
+keeps the keys in `~/.config/oxide/remote.json`, created readable only by you.
+
+**Clipboard.** Clips a password manager marks as secret (`x-kde-passwordManagerHint` on the PC,
+`EXTRA_IS_SENSITIVE` on Android) are never synced; text from the PC is marked sensitive on the phone. The clipboard
+never goes to a watch.
+
+**What counts as the local network.** Pairing is allowed from private addresses (10/8, 172.16/12, 192.168/16),
+link-local, IPv6 ULA, and also 100.64/10, which is where Tailscale (and carrier-grade NAT) puts its peers. So any
+device on your tailnet counts as local and can try to pair while a code is shown (it still needs the code). If you
+share a tailnet or VPN with people you do not trust, only press *Pair a phone* when you are about to pair, and cancel
+it afterwards.
+
 * Without *Reach this PC from anywhere*, oxide-remoted is only reachable on your local network. With it, only
   the TCP port is forwarded, and only paired phones get past the first message.
 
 ## Command line
 
-`oxide-remoted pair | status | forget <id> | rename <name> | cancel`.
+`oxide-remoted pair | status | cancel | forget <id> | rename <name> | perm <id> <name> on|off | legacy on|off`.
 
 
 ## Unlocking, clipboard, other PCs
 
-* **Unlock from the phone:** Settings > Phone > "Let my phone unlock this PC" (off by default). The app's PC tab has an Unlock tile; the phone asks for its fingerprint, face, PIN or pattern first and only then tells the PC.
+* **Unlock from the phone:** Settings > Phone > "Let my phone unlock this PC" (off by default), and the phone's own *Unlock* permission. The app's PC tab has an Unlock tile; the phone asks for its fingerprint, face, PIN or pattern first and only then tells the PC.
 * **Clipboard sync:** Settings > Phone > "Share the clipboard" on the PC, and "Share the clipboard with my PCs" in the app. Text only; it goes through the encrypted link. The phone can only read its clipboard while the app is open (an Android rule).
 * **PC to PC:** `oxide-remote-desktop` is the same app in a window. On the PC you want to reach switch on "Let my phone connect" and press "Show code"; in Oxide Remote on the other PC pair with that code, like a phone. Then connect to see its screen, control it and use the quick actions. Both PCs run Oxide (or the Windows host).
 

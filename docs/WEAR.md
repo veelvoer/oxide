@@ -69,7 +69,9 @@ while the gyro pad (or its test) is on screen.
 
 Watch <-> phone: Bluetooth (RFCOMM service of the phone app, encrypted by Android; the watch also proves itself with a
 token it got when it was paired). Phone <-> PC: as always (home network or the internet route). Away from home that
-works through the phone's mobile data. If the watch says "Looking for your phone", check that Bluetooth is on and that
+works through the phone's mobile data. The phone passes on only what a watch needs (pointer, keys, media, lock, suspend and safe
+window actions): never commands, the clipboard or unlocking, and it checks on every message that the watch is still
+paired (forget it on the phone and its connection ends). If the watch says "Looking for your phone", check that Bluetooth is on and that
 "Let my watch connect" is on in the phone app.
 
 ## Build and install
