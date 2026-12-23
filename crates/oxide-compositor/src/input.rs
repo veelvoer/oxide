@@ -725,6 +725,16 @@ impl Oxide {
         let amount = |axis| {
             event.amount(axis).unwrap_or_else(|| event.amount_v120(axis).unwrap_or(0.0) * 15.0 / 120.0)
         };
+        if self.current_mods() == MOD_LOGO | MOD_CTRL {
+            // Super + Ctrl + wheel zooms the screen (up = in), one step per wheel notch
+            self.scroll_accum += amount(Axis::Vertical);
+            while self.scroll_accum.abs() >= 15.0 {
+                let step = if self.scroll_accum > 0.0 { 1.0 } else { -1.0 };
+                self.scroll_accum -= 15.0 * step;
+                self.zoom_steps(-step);
+            }
+            return;
+        }
         if self.config.general.scroll_workspaces && self.current_mods() == MOD_LOGO {
             // Super + wheel switches workspace instead of scrolling the client
             self.scroll_accum += amount(Axis::Vertical);

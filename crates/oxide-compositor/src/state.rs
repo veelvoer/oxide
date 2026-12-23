@@ -157,6 +157,9 @@ pub struct Monitor {
     pub prev_ws: u32,
     /// a macro scratchpad shown over this monitor's workspace (its workspace id)
     pub overlay: Option<u32>,
+    /// screen magnifier factor drawn now (1.0 = off); `zoom_anim` moves it toward its target
+    pub zoom: f64,
+    pub zoom_anim: Option<Tween<f64>>,
 }
 
 pub struct CompiledBind {
@@ -824,7 +827,7 @@ impl Oxide {
         }
         let used: Vec<u32> = self.monitors.iter().map(|m| m.ws).collect();
         let ws = (1..).find(|n| !used.contains(n)).unwrap_or(1);
-        self.monitors.push(Monitor { output, ws, prev_ws: ws, overlay: None });
+        self.monitors.push(Monitor { output, ws, prev_ws: ws, overlay: None, zoom: 1.0, zoom_anim: None });
     }
 
     /// Run once the socket and ipc are up: env and autostart.

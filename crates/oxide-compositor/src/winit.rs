@@ -20,13 +20,13 @@ use tracing::{error, warn};
 
 use crate::state::{Oxide, WinitData};
 
-use crate::render::{clear, OxideElement};
+use crate::render::{clear, OutputElement};
 use smithay::backend::renderer::element::utils::{Relocate, RelocateRenderElement};
 
 smithay::render_elements! {
     /// An output's elements moved to that output's place in the one big test window.
     pub ShiftedElement<=GlesRenderer>;
-    Inner = RelocateRenderElement<OxideElement>,
+    Inner = RelocateRenderElement<OutputElement>,
 }
 
 
