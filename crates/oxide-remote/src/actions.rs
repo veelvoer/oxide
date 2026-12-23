@@ -40,7 +40,8 @@ pub fn action(name: &str, arg: Option<&str>) -> Result<(), String> {
     match name {
         "lock" => run("oxide-ctl", &["lock"]).or_else(|_| run("loginctl", &["lock-session"])),
         "unlock" => {
-            // only when the PC's owner allowed it (Settings > Phone); the phone asks for its biometrics before it sends this
+            // only when the PC's owner allowed it (Settings > Phone, checked with the phone's permissions in the server
+            // too); the phone asks for its biometrics before it sends this
             if !oxide_config::Config::load().map(|c| c.remote.phone_unlock).unwrap_or(false) {
                 return Err("Unlocking from the phone is off. Switch it on in Oxide Settings > Phone.".into());
             }
@@ -106,6 +107,12 @@ pub fn action(name: &str, arg: Option<&str>) -> Result<(), String> {
         }
         other => Err(format!("unknown action {other}")),
     }
+}
+
+/// Whether the screen is locked now: the lock screen leaves a marker in the runtime directory while it is up.
+pub fn pc_locked() -> bool {
+    let dir = std::env::var_os("XDG_RUNTIME_DIR").map(std::path::PathBuf::from).unwrap_or_else(std::env::temp_dir);
+    std::fs::read_dir(dir).map(|rd| rd.flatten().any(|e| e.file_name().to_string_lossy().starts_with("oxide-locked"))).unwrap_or(false)
 }
 
 pub fn clipboard() -> String {

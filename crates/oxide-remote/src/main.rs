@@ -5,6 +5,7 @@
 //!   oxide-remoted status       paired phones, as JSON
 //!   oxide-remoted forget ID    unpair a phone
 //!   oxide-remoted rename NAME  the name phones see
+//!   oxide-remoted perm ID NAME on|off  a permission of one phone (input, media, power, run, unlock, clipboard)
 //!   oxide-remoted legacy on|off  accept v1 pairing from old phone apps (off: it can be cracked by an attacker in the middle)
 mod actions;
 mod assistant;
@@ -56,7 +57,7 @@ fn control(shared: server::Shared) {
                     serde_json::json!({
                         "name": s.pc_name, "id": s.pc_id, "macs": store::macs(), "pairing": waiting, "pair": pairing, "reach": reach,
                         "allow_legacy_pairing": s.allow_legacy_pairing,
-                        "phones": s.phones.iter().map(|p| serde_json::json!({"id": p.id, "name": p.name, "paired": p.paired, "last_seen": p.last_seen})).collect::<Vec<_>>(),
+                        "phones": s.phones.iter().map(|p| serde_json::json!({"id": p.id, "name": p.name, "paired": p.paired, "last_seen": p.last_seen, "perms": p.perms})).collect::<Vec<_>>(),
                     })
                     .to_string()
                 }
@@ -65,6 +66,21 @@ fn control(shared: server::Shared) {
                     s.phones.retain(|p| p.id != id.trim());
                     s.save();
                     "{\"ok\":true}".into()
+                }
+                // a permission of one paired phone: "perm ID NAME on|off"
+                ("perm", Some(rest)) => {
+                    let w: Vec<&str> = rest.split_whitespace().collect();
+                    let mut s = shared.store.lock().unwrap();
+                    let ok = match w.as_slice() {
+                        [id, name, v @ ("on" | "off")] => s.phones.iter_mut().find(|p| p.id == *id).is_some_and(|p| p.perms.set(name, *v == "on")),
+                        _ => false,
+                    };
+                    if ok {
+                        s.save();
+                        "{\"ok\":true}".into()
+                    } else {
+                        "{\"error\":\"usage: perm ID NAME on|off (input, media, power, run, unlock, clipboard)\"}".into()
+                    }
                 }
                 ("rename", Some(name)) => {
                     let mut s = shared.store.lock().unwrap();
@@ -124,10 +140,11 @@ fn main() {
         Some("status") => ask("status"),
         Some("cancel") => ask("cancel"),
         Some("forget") if args.len() > 1 => ask(&format!("forget {}", args[1])),
+        Some("perm") if args.len() > 3 => ask(&format!("perm {} {} {}", args[1], args[2], args[3])),
         Some("legacy") if args.len() > 1 => ask(&format!("legacy {}", args[1])),
         Some("rename") if args.len() > 1 => ask(&format!("rename {}", args[1..].join(" "))),
         Some("-h" | "--help" | "help") | Some(_) => {
-            eprintln!("usage: oxide-remoted [pair|status|cancel|forget ID|rename NAME|legacy on|off]");
+            eprintln!("usage: oxide-remoted [pair|status|cancel|forget ID|rename NAME|perm ID NAME on|off|legacy on|off]");
             std::process::exit(if args.is_empty() { 0 } else { 2 })
         }
         None => {}
