@@ -20,6 +20,8 @@ mod lock;
 mod ipc;
 mod render;
 mod screencopy;
+mod toplevel_mgmt;
+mod ext_workspace;
 mod shell;
 mod shaders;
 mod state;
