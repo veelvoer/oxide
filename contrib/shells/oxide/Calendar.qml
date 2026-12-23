@@ -4,12 +4,24 @@ import QtQuick
 Pop {
     id: root
     closeOnLeave: true
+    // keyboard: Escape closes, Left / Right (Page Up / Page Down) change the month, Home goes back to this month
+    wantsKeyboard: true
     place: "top-center"
     contentWidth: 330
     contentHeight: 378
 
     property date shownMonth: new Date()
-    onShownChanged: if (shown) shownMonth = new Date()
+    onShownChanged: if (shown) { shownMonth = new Date(); keys.forceActiveFocus(); }
+    function step(n) { shownMonth = new Date(shownMonth.getFullYear(), shownMonth.getMonth() + n, 1); }
+    Item {
+        id: keys
+        focus: true
+        Keys.onPressed: e => {
+            if (e.key === Qt.Key_Left || e.key === Qt.Key_PageUp) { root.step(-1); e.accepted = true; }
+            else if (e.key === Qt.Key_Right || e.key === Qt.Key_PageDown) { root.step(1); e.accepted = true; }
+            else if (e.key === Qt.Key_Home) { root.shownMonth = new Date(); e.accepted = true; }
+        }
+    }
 
     readonly property var monthStart: new Date(shownMonth.getFullYear(), shownMonth.getMonth(), 1)
     // Monday-first offset of the 1st

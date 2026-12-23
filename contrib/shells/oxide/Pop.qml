@@ -116,5 +116,6 @@ PanelWindow {
         onTriggered: win.dismissed()
     }
 
-    Shortcut { sequence: "Escape"; enabled: win.shown && win.modal; onActivated: win.dismissed() }
+    // Escape closes every popup (it reaches us while the popup has the keyboard: set wantsKeyboard)
+    Shortcut { sequence: "Escape"; enabled: win.shown; onActivated: win.dismissed() }
 }

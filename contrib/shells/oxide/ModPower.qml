@@ -5,5 +5,6 @@ IconButton {
     property var opts: ({})
     property var shell
     icon: "power"
+    tip: "Quick settings and power"
     onClicked: shell.toggleControl(true)
 }

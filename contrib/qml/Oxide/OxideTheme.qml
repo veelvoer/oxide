@@ -38,6 +38,13 @@ Singleton {
     readonly property string sans: "IBM Plex Sans"
     readonly property string mono: "IBM Plex Mono"
 
+    // type: a small set of sizes (DESIGN.md); textScale makes them all bigger or smaller together
+    property real textScale: 1
+    readonly property int textSmall: Math.round(12 * textScale)
+    readonly property int textBody: Math.round(14 * textScale)
+    readonly property int textTitle: Math.round(18 * textScale)
+    readonly property int textDisplay: Math.round(22 * textScale)
+
     // shape: a scale, not one radius for everything
     // all derived from one roundness value (Settings > Theme), 0 is square
     property real roundness: 8

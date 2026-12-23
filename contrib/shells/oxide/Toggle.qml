@@ -14,7 +14,14 @@ Rectangle {
     radius: height / 2
     color: checked ? Theme.accent : (m3 ? Theme.surfaceHighest : Theme.raised)
     border.width: m3 ? 2 : 1
-    border.color: checked ? Theme.accent : (m3 ? Theme.outline : Theme.line)
+    // hover: the outline of an off switch brightens a little
+    border.color: checked ? Theme.accent : (press.containsMouse ? (m3 ? Theme.muted : Theme.outline) : (m3 ? Theme.outline : Theme.line))
+    // keyboard: Tab reaches it, Space / Enter flip it; disabled: dimmed and inert
+    activeFocusOnTab: true
+    Keys.onPressed: e => {
+        if (e.key === Qt.Key_Space || e.key === Qt.Key_Return || e.key === Qt.Key_Enter) { root.toggled(!root.checked); e.accepted = true; }
+    }
+    opacity: enabled ? 1 : 0.38
     Behavior on color { ColorAnimation { duration: Theme.normal } }
     Behavior on border.color { ColorAnimation { duration: Theme.normal } }
 
@@ -44,7 +51,9 @@ Rectangle {
         id: press
         anchors.fill: parent
         anchors.margins: -4
+        hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
         onClicked: root.toggled(!root.checked)
     }
+    FocusRing {}
 }
