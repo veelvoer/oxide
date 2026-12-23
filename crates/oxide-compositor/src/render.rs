@@ -66,6 +66,9 @@ render_elements! {
     Zoomed = CropRenderElement<RescaleRenderElement<OxideElement>>,
 }
 
+/// An element of another output, scaled and moved into place on the screen that mirrors it.
+pub type MirrorElement = CropRenderElement<RelocateRenderElement<RescaleRenderElement<OutputElement>>>;
+
 type Surf = WaylandSurfaceRenderElement<GlesRenderer>;
 
 /// Blur is drawn under windows that are translucent (or that a rule asks for).
@@ -106,6 +109,29 @@ impl Oxide {
         els.into_iter()
             .filter_map(|e| CropRenderElement::from_element(RescaleRenderElement::from_element(e, origin, z), scale, crop))
             .map(OutputElement::from)
+            .collect()
+    }
+
+    /// What the mirroring screen `mirror` draws: the finished picture of `source`, fitted without distortion.
+    ///
+    /// The same kind of transform as the zoom. The elements ask for their geometry with the scale of the output they
+    /// are drawn on, so the mirror takes over the source's scale (no client sees it: a mirror has no wl_output).
+    pub fn mirror_elements(&mut self, renderer: &mut GlesRenderer, source: &Output, mirror: &Output) -> Vec<MirrorElement> {
+        let (Some(src), Some(dst)) = (source.current_mode(), mirror.current_mode()) else { return vec![] };
+        let factor = source.current_scale().fractional_scale();
+        if (mirror.current_scale().fractional_scale() - factor).abs() > f64::EPSILON {
+            mirror.change_current_state(None, None, Some(smithay::output::Scale::Fractional(factor)), None);
+        }
+        let scale = Scale::from(factor);
+        let (f, x, y, w, h) = oxide_config::displays::letterbox((src.size.w, src.size.h), (dst.size.w, dst.size.h));
+        // windows reach past the edge of the source; they must not reach into the bars
+        let picture: Rectangle<i32, Physical> = Rectangle::new((x, y).into(), (w, h).into());
+        self.build_elements(renderer, source)
+            .into_iter()
+            .filter_map(|e| {
+                let e = RescaleRenderElement::from_element(e, (0, 0).into(), f);
+                CropRenderElement::from_element(RelocateRenderElement::from_element(e, (x, y), Relocate::Relative), scale, picture)
+            })
             .collect()
     }
 

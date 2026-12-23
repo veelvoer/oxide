@@ -13,6 +13,7 @@ mod cursor;
 mod desktop;
 mod pad;
 mod drm;
+mod displays;
 mod handlers;
 mod inject;
 mod input;

@@ -282,6 +282,11 @@ pub struct Oxide {
     pub on_drm: bool,
     /// the nested test window holds several monitors (outputs are not flipped; screenshots read bottom-up like DRM)
     pub winit_multi: bool,
+    /// the outputs of the nested window and what each is used for (the DRM backend keeps its own list)
+    pub winit_outputs: Vec<(Output, oxide_config::displays::Role)>,
+    /// display settings being tried, not confirmed yet, and how many times that was done
+    pub display_test: Option<crate::displays::DisplayTest>,
+    pub display_tests: u64,
     /// theme that follows the wallpaper: when the background layer last changed (first, last), the last wallpaper.json seen
     pub bg_dirty: Option<(std::time::Instant, std::time::Instant)>,
     pub auto_stamp: String,
@@ -526,6 +531,9 @@ impl Oxide {
             bypass_binds: false,
             on_drm: false,
             winit_multi: false,
+            winit_outputs: vec![],
+            display_test: None,
+            display_tests: 0,
             bg_dirty: None,
             auto_stamp: String::new(),
             sampling_bg: false,
@@ -752,6 +760,10 @@ impl Oxide {
 
     /// Install a new config and apply everything that can change live.
     pub fn apply_config(&mut self, config: Config) {
+        // other display settings from somewhere else end a running test: those are what is wanted now
+        if config.monitors != self.user_config.monitors {
+            self.display_test = None;
+        }
         // whatever changed the theme (Settings, the assistant, a preset, the file): the shell, kitty, fish and GTK follow
         let theme_changed = config.theme != self.user_config.theme || config.own != self.user_config.own;
         self.user_config = config;
@@ -791,7 +803,7 @@ impl Oxide {
         self.cursor.reload(&cfg.general.cursor_theme, cfg.general.cursor_size);
         self.configure_all_inputs();
         self.apply_accessibility();
-        self.drm_apply_modes();
+        self.sync_outputs();
         self.apply_monitors();
         self.arrange();
         self.update_borders();
@@ -959,9 +971,7 @@ impl Oxide {
 impl Oxide {
     /// Forget an output (unplugged); windows stay on their workspace.
     pub fn remove_monitor(&mut self, output: &Output) {
-        if let Some(g) = output.user_data().get::<smithay::reexports::wayland_server::backend::GlobalId>() {
-            self.display_handle.remove_global::<Oxide>(g.clone());
-        }
+        self.drop_output_global(output);
         self.space.unmap_output(output);
         // things that remember a monitor by its index: close them on the monitor that goes, shift the later ones
         if let Some(gone) = self.monitors.iter().position(|m| &m.output == output) {
@@ -1035,7 +1045,11 @@ impl Oxide {
     pub fn apply_monitors(&mut self) {
         let cfgs = self.config.monitors.clone();
         let mut next_x = 0;
-        for m in &self.monitors {
+        // in the order they are connected: a screen that was off for a while returns to its place, not to the end
+        let order = self.connected_names();
+        let mut monitors: Vec<&Monitor> = self.monitors.iter().collect();
+        monitors.sort_by_key(|m| order.iter().position(|n| *n == m.output.name()));
+        for m in monitors {
             let c = cfgs.iter().find(|c| c.name == m.output.name());
             // an output with no entry (or whose entry was removed) goes back to scale 1, it does not keep the last one
             let scale = c.map_or(1.0, |c| c.scale.clamp(0.25, 8.0));
