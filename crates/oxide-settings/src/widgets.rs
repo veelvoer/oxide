@@ -335,9 +335,18 @@ pub fn slider_row<N: egui::emath::Numeric>(
         ui.visuals_mut().widgets.hovered.weak_bg_fill = DEEP();
         ui.style_mut().text_styles.insert(egui::TextStyle::Button, egui::FontId::monospace(13.0));
         // right to left: the track, then the number before it
-        track(ui, value, range.clone(), 200.0);
+        let w = track_width(ui, name);
+        track(ui, value, range.clone(), w);
         number(ui, value, range, suffix);
     });
+}
+
+/// How long a slider row's track is: 200, shorter in a narrow window so the number does not cover the name.
+fn track_width(ui: &Ui, name: &str) -> f32 {
+    let body = egui::TextStyle::Body.resolve(ui.style());
+    let name_w = ui.painter().layout_no_wrap(name.to_string(), body, TEXT()).size().x;
+    // icon, name, gap, number, gap
+    (ui.available_width() - 34.0 - name_w - 12.0 - NUMBER_W - 10.0).clamp(60.0, 200.0)
 }
 
 /// The number next to a slider: drag it or type into it.
@@ -615,7 +624,8 @@ pub fn commit_slider_row(
 ) -> Option<f32> {
     let mut committed = None;
     row(ui, name, help, last, |ui| {
-        let t = track(ui, value, range.clone(), 200.0);
+        let w = track_width(ui, name);
+        let t = track(ui, value, range.clone(), w);
         let n = number(ui, value, range, suffix);
         if t.drag_stopped() || (t.changed() && !t.dragged()) || n.drag_stopped() || (n.changed() && !n.dragged() && !n.has_focus()) || n.lost_focus() {
             committed = Some(*value);

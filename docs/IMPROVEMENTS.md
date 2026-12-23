@@ -58,7 +58,7 @@ DRM session; the Android app changes were not compiled; the Settings app changes
 | C8 | Assistant: stream that ends early is shown as success and the user message and tool history are dropped; 500/502/504 not retried; `retry-after` ignored; Stop does not cancel a stalled read for up to 180 s; offline error is a raw transport string; panel shows nothing when `oxide-ai` dies. | `api.rs:300-451`, `AIClient.qml:149` | M | fixed |
 | C9 | Updater: no network timeout or low-speed limit, stale lock and `running` flag, older tags offered as updates with a misleading message, rollback writes the new version stamp before backing up. | `update.rs:54-65,150,175`, `install.sh:13-25` | S | fixed |
 | C10 | A broken `oxide.toml` can be overwritten with defaults (`unwrap_or_default` then save); config from a newer version loses keys on save; preset undo keeps one step only. | `oxide-ctl/main.rs:112`, `lib.rs:1011`, `presets.rs:117` | S | fixed |
-| C11 | Displays: modes are typed, not picked; no mirror / disable; no EDID make/model. | `pages.rs:638`, `drm.rs:300` | L | open |
+| C11 | Displays: modes are typed, not picked; no mirror / disable; no EDID make/model. | `pages.rs:638`, `drm.rs:300` | L | fixed (modes, off, mirror, make/model; tested nested only, not on real screens) |
 | C12 | CI: no fmt, clippy, shellcheck, qmllint, phone/wear builds, no permissions block, actions not pinned. | `ci.yml` | M | fixed (clippy for real mistakes, phone and watch builds, emulator test, pinned actions; no fmt check on purpose: the code is not rustfmt-formatted) |
 | C13 | Docs out of date (see section D). | `docs/*.md` | S | fixed |
 
@@ -122,7 +122,7 @@ Finding → commit(s), in the order of the tables (`git show <hash>` for the det
 | C8 | 1aaffea, ea7421d |
 | C9 | bdc3bb3 |
 | C10 | e0772a1, 2ae5b81 (five undo steps) |
-| C11 | none |
+| C11 | 4eb0b2f and the commit after it |
 | C12 | df4a7b7, 5b00172 |
 | C13 | 6e0e69d, 428dd74, 109b3f8, bd30b11, bdc3bb3, a1a04c1, 59e1caf, and the docs pass after them |
 
