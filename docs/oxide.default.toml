@@ -620,6 +620,74 @@ type = "move_dir"
 arg = "down"
 
 [[bind]]
+mods = "SUPER"
+key = "g"
+desc = "Make the window a tab group (or ungroup it)"
+
+[bind.action]
+type = "toggle_group"
+
+[[bind]]
+mods = "SUPER+SHIFT"
+key = "g"
+desc = "Take the window out of its tab group"
+
+[bind.action]
+type = "leave_group"
+
+[[bind]]
+mods = "SUPER"
+key = "bracketright"
+desc = "Next tab of the group"
+
+[bind.action]
+type = "group_next"
+
+[[bind]]
+mods = "SUPER"
+key = "bracketleft"
+desc = "Previous tab of the group"
+
+[bind.action]
+type = "group_prev"
+
+[[bind]]
+mods = "SUPER+ALT"
+key = "j"
+desc = "Put the window to the left into this tab group"
+
+[bind.action]
+type = "move_into_group"
+arg = "left"
+
+[[bind]]
+mods = "SUPER+ALT"
+key = "l"
+desc = "Put the window to the right into this tab group"
+
+[bind.action]
+type = "move_into_group"
+arg = "right"
+
+[[bind]]
+mods = "SUPER+ALT"
+key = "i"
+desc = "Put the window above into this tab group"
+
+[bind.action]
+type = "move_into_group"
+arg = "up"
+
+[[bind]]
+mods = "SUPER+ALT"
+key = "k"
+desc = "Put the window below into this tab group"
+
+[bind.action]
+type = "move_into_group"
+arg = "down"
+
+[[bind]]
 mods = "SUPER+SHIFT"
 key = "l"
 desc = "Next workspace"

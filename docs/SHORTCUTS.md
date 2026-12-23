@@ -35,6 +35,10 @@ follow the key's **position** on the keyboard.
 | `Super+F` | Fullscreen |
 | `Super+Arrows` or `Super+I/J/K/L` | Focus up / left / down / right |
 | `Super+Ctrl+I/J/K/L` | Move the window |
+| `Super+G` | Make the window a tab group: one tile, one window shown, tabs above it (again: ungroup) ([more](GROUPS.md)) |
+| `Super+Alt+I/J/K/L` | Put the window above / left / below / right into this tab group |
+| `Super+]`, `Super+[` | Next / previous tab of the group |
+| `Super+Shift+G` | Take the window out of its tab group |
 | `` Super+` `` | Next window of the same app (on any workspace) |
 | `Super+Space` | Switch dwindle ↔ master layout (for this workspace) |
 | `Super+-`, `Super+=` | Shrink / grow the main area |
