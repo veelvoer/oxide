@@ -5,7 +5,7 @@
 | Setting | What it does | Stored as |
 |---|---|---|
 | High contrast | Switches to the high-contrast palette (dark or light, following *Mode*). Turning it off brings back the palette you had before. | `[theme] preset = "high-contrast"`, the previous one in `contrast_return` |
-| Text size | 80 % to 160 % for the text in the bar, launcher and panels (text that uses the shell's type tokens; some older labels keep a fixed size for now). | `[theme] text_scale` (0.8 to 1.6), written to `theme.json` as `text_scale` |
+| Text size | 80 % to 160 % for the text in the bar, launcher, panels and the console. | `[theme] text_scale` (0.8 to 1.6), written to `theme.json` as `text_scale` |
 | Reduce motion | Windows, panels and workspaces change without moving or zooming. The same switch as *Animations → Enabled*, inverted. | `[animations] enabled = false` |
 | Sticky keys | Shift, Ctrl, Alt or Super pressed and let go on its own stays on for the next key. | `[accessibility] sticky_keys` |
 | Slow keys | A key counts only after it was held this long (0 = off). | `[accessibility] slow_keys_ms` |
