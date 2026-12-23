@@ -20,7 +20,7 @@ Scope {
     property string failure: ""
     // the password was right: the lock plays its goodbye, then it opens
     property bool leaving: false
-    readonly property int flightMs: 720
+    readonly property int flightMs: 720 * Theme.motionScale
     // one marker per compositor (a nested test window must not lock the real session)
     readonly property string marker: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/oxide-locked-" + (Quickshell.env("WAYLAND_DISPLAY") || "x")
 
