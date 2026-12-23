@@ -66,7 +66,7 @@ Errors come back as `{"status":"error","message":"…"}`.
                "focused": true, "geometry": [4, 40, 950, 1000], "rule": null}],
   "outputs": [{"name": "DP-1", "width": 1920, "height": 1080, "x": 0, "y": 0, "scale": 1.0, "refresh": 144.0,
                "workspace": 1, "focused": true}],
-  "mode": null }
+  "mode": null, "sticky": ["shift"], "sticky_locked": [] }
 ```
 
 ## Actions

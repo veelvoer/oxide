@@ -26,6 +26,10 @@ Singleton {
     property bool superHeld: false
     // the binding mode in force (a [[mode]] of oxide.toml, e.g. "resize"); "" for the normal shortcuts
     property string mode: ""
+    // sticky keys: the modifiers that are on for the next key or locked ("shift", "ctrl", "alt", "super"), and which
+    // of those are locked
+    property var sticky: []
+    property var stickyLocked: []
     // the shell asks for the HUD without Super being held (the welcome card's "Show me the shortcuts"); Hud.qml clears it
     property bool hudShown: false
     // performance profile in force ("eco" | "normal" | "performance"), what was chosen, and mains power
@@ -95,6 +99,8 @@ Singleton {
                     root.whatsNew = s.whats_new || null;
                     root.superHeld = !!s.super_held;
                     root.mode = s.mode || "";
+                    root.sticky = s.sticky || [];
+                    root.stickyLocked = s.sticky_locked || [];
                     root.profile = s.profile || "normal";
                     root.profileChoice = s.profile_choice || "normal";
                     root.onAc = s.on_ac !== false;
