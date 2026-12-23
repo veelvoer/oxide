@@ -27,6 +27,38 @@ PanelWindow {
 
     // everything scales with the screen: u is "one pixel on a 1920 x 1080 screen"
     readonly property real u: Math.max(0.5, Math.min(width / 1920, height / 1080))
+    // the same for text: it also follows the text scale
+    readonly property real ts: u * Theme.textScale
+
+    // ------------------------------------------------------------------ colours
+    // The console is always dark (it is looked at from a couch, over artwork), also with a light theme. The accent and the
+    // tints are the theme's: what is selected is filled with `accent` and written on in `ink`.
+    readonly property color base: "#08090d"                                  // the screen behind everything
+    readonly property color panel: Qt.tint("#14171f", Theme.alpha(Theme.accent, 0.06))
+    readonly property color fg: "#eceef4"                                    // text and icons
+    readonly property color fgSoft: "#b9bfcc"                                // second lines and values
+    readonly property color accent: onDark(Theme.accent)
+    readonly property color ink: base                                        // on top of accent, good and bad
+    readonly property color good: onDark(Theme.good)
+    readonly property color bad: onDark(Theme.bad)
+    // a see-through light layer: cards, rows, buttons
+    function layer(a) { return Theme.alpha(fg, a); }
+    // a see-through dark layer, so text stays readable on artwork
+    function shade(a) { return Theme.alpha(base, a); }
+    function luminance(c) {
+        const f = v => v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+        return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b);
+    }
+    // a theme colour made light enough for 6:1 against `base` (the accents of light themes are dark)
+    function onDark(c) {
+        let out = c;
+        for (let l = c.hslLightness; l < 0.95 && (luminance(out) + 0.05) / (luminance(base) + 0.05) < 6; l += 0.02)
+            out = Qt.hsla(Math.max(0, c.hslHue), c.hslSaturation, l, 1);
+        return out;
+    }
+    // a theme colour as a deep, calm one for the background
+    function deep(c) { return Qt.hsla(Math.max(0, c.hslHue), Math.min(0.62, c.hslSaturation), 0.42, 1); }
+    component Label: Txt { color: win.fg }
     // 0 -> 1 while it opens (everything slides in a little), back while it closes
     property real t: shown ? 1 : 0
     Behavior on t { NumberAnimation { duration: win.shown ? 420 * Theme.motionScale : 160 * Theme.motionScale; easing.type: Easing.OutCubic } }
@@ -244,10 +276,13 @@ PanelWindow {
     }
 
     // ------------------------------------------------------------------ the background: the selected game's artwork over soft moving colour
-    property color tint: Qt.hsla(currentGame ? hue(currentGame.title) : (page === 0 ? 0.04 : 0.06), 0.62, 0.42, 1)
+    // (a game has a colour of its own, made from its title; everywhere else it is the theme's)
+    property color tint: currentGame ? Qt.hsla(hue(currentGame.title), 0.62, 0.42, 1) : deep(Theme.accent)
+    readonly property color tint2: currentGame ? Qt.hsla((tint.hslHue + 0.55) % 1, 0.6, 0.4, 1) : deep(Theme.tertiary)
+    readonly property color tint3: currentGame ? Qt.hsla((tint.hslHue + 0.12) % 1, 0.7, 0.45, 1) : deep(Theme.accentSoft)
     Behavior on tint { ColorAnimation { duration: 600 * Theme.motionScale } }
 
-    Rectangle { anchors.fill: parent; color: "#08090d"; opacity: win.t }
+    Rectangle { anchors.fill: parent; color: win.base; opacity: win.t }
 
     // soft drifting colour blobs (they carry the look when a game has no artwork)
     Item {
@@ -275,8 +310,8 @@ PanelWindow {
                 NumberAnimation { to: win.height * (sy - dy) - height / 2; duration: ms * 1.3; easing.type: Easing.InOutSine } }
         }
         Orb { sx: 0.15; sy: 0.25; dx: 0.08; dy: 0.12 }
-        Orb { sx: 0.85; sy: 0.75; dx: 0.1; dy: 0.08; ms: 17000; opacity: 0.30; c: Qt.hsla((win.tint.hslHue + 0.55) % 1, 0.6, 0.4, 1) }
-        Orb { sx: 0.55; sy: 0.1; dx: 0.12; dy: 0.1; ms: 21000; width: win.height * 0.5; opacity: 0.22; c: Qt.hsla((win.tint.hslHue + 0.12) % 1, 0.7, 0.45, 1) }
+        Orb { sx: 0.85; sy: 0.75; dx: 0.1; dy: 0.08; ms: 17000; opacity: 0.30; c: win.tint2 }
+        Orb { sx: 0.55; sy: 0.1; dx: 0.12; dy: 0.1; ms: 21000; width: win.height * 0.5; opacity: 0.22; c: win.tint3 }
     }
 
     // artwork: two layers that cross-fade, with a slow zoom
@@ -312,19 +347,19 @@ PanelWindow {
         opacity: win.t
         gradient: Gradient {
             orientation: Gradient.Horizontal
-            GradientStop { position: 0.0; color: Qt.rgba(0.03, 0.035, 0.05, 0.86) }
-            GradientStop { position: 0.55; color: Qt.rgba(0.03, 0.035, 0.05, 0.35) }
-            GradientStop { position: 1.0; color: Qt.rgba(0.03, 0.035, 0.05, 0.15) }
+            GradientStop { position: 0.0; color: win.shade(0.86) }
+            GradientStop { position: 0.55; color: win.shade(0.35) }
+            GradientStop { position: 1.0; color: win.shade(0.15) }
         }
     }
     Rectangle {
         anchors.fill: parent
         opacity: win.t
         gradient: Gradient {
-            GradientStop { position: 0.0; color: Qt.rgba(0.03, 0.035, 0.05, 0.55) }
-            GradientStop { position: 0.35; color: "transparent" }
-            GradientStop { position: 0.6; color: Qt.rgba(0.03, 0.035, 0.05, 0.2) }
-            GradientStop { position: 1.0; color: Qt.rgba(0.03, 0.035, 0.05, 0.92) }
+            GradientStop { position: 0.0; color: win.shade(0.55) }
+            GradientStop { position: 0.35; color: win.shade(0) }
+            GradientStop { position: 0.6; color: win.shade(0.2) }
+            GradientStop { position: 1.0; color: win.shade(0.92) }
         }
     }
 
@@ -360,11 +395,10 @@ PanelWindow {
             spacing: 16 * win.u
             Rectangle {
                 width: 56 * win.u; height: width; radius: width / 2
-                color: win.tint
-                Behavior on color { ColorAnimation { duration: 600 * Theme.motionScale } }
-                Txt { anchors.centerIn: parent; text: (Quickshell.env("USER") || "?").charAt(0).toUpperCase(); font.pixelSize: 28 * win.u; font.weight: Font.Bold; color: "white" }
+                color: win.accent
+                Label { anchors.centerIn: parent; text: (Quickshell.env("USER") || "?").charAt(0).toUpperCase(); font.pixelSize: 28 * win.ts; font.weight: Font.Bold; color: win.ink }
             }
-            Txt { anchors.verticalCenter: parent.verticalCenter; text: Quickshell.env("USER") || ""; font.pixelSize: 24 * win.u; font.weight: Font.Medium }
+            Label { anchors.verticalCenter: parent.verticalCenter; text: Quickshell.env("USER") || ""; font.pixelSize: 24 * win.ts; font.weight: Font.Medium }
         }
         Row {
             id: pageBar
@@ -383,17 +417,17 @@ PanelWindow {
                     Rectangle {
                         anchors.fill: parent
                         radius: height / 2
-                        color: on ? "white" : Qt.rgba(1, 1, 1, 0.08)
+                        color: on ? win.accent : win.layer(0.08)
                         Behavior on color { ColorAnimation { duration: 200 * Theme.motionScale } }
                     }
-                    Icon { x: 16 * win.u; anchors.verticalCenter: parent.verticalCenter; name: modelData.icon; size: 32 * win.u; color: on ? "#101218" : "#cfd3dc" }
-                    Txt {
+                    Icon { x: 16 * win.u; anchors.verticalCenter: parent.verticalCenter; name: modelData.icon; size: 32 * win.u; color: on ? win.ink : win.fg }
+                    Label {
                         id: lbl
                         x: 64 * win.u; anchors.verticalCenter: parent.verticalCenter
                         text: modelData.name
                         opacity: on ? 1 : 0
                         Behavior on opacity { NumberAnimation { duration: 200 * Theme.motionScale } }
-                        color: "#101218"; font.pixelSize: 24 * win.u; font.weight: Font.DemiBold
+                        color: win.ink; font.pixelSize: 24 * win.ts; font.weight: Font.DemiBold
                     }
                 }
             }
@@ -402,20 +436,20 @@ PanelWindow {
             anchors { right: parent.right; rightMargin: 80 * win.u }
             y: 44 * win.u; height: 56 * win.u
             spacing: 20 * win.u
-            Icon { anchors.verticalCenter: parent.verticalCenter; name: "controller"; size: 30 * win.u; color: "#cfd3dc" }
-            Icon { anchors.verticalCenter: parent.verticalCenter; name: Sys.wifiIcon; size: 28 * win.u; color: "#cfd3dc" }
-            Icon { anchors.verticalCenter: parent.verticalCenter; name: Sys.volumeIcon; size: 28 * win.u; color: "#cfd3dc" }
+            Icon { anchors.verticalCenter: parent.verticalCenter; name: "controller"; size: 30 * win.u; color: win.fg }
+            Icon { anchors.verticalCenter: parent.verticalCenter; name: Sys.wifiIcon; size: 28 * win.u; color: win.fg }
+            Icon { anchors.verticalCenter: parent.verticalCenter; name: Sys.volumeIcon; size: 28 * win.u; color: win.fg }
             Row {
                 visible: Sys.hasBattery
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 6 * win.u
-                Icon { anchors.verticalCenter: parent.verticalCenter; name: Sys.batteryIcon; size: 28 * win.u; color: "#cfd3dc" }
-                Txt { anchors.verticalCenter: parent.verticalCenter; text: Sys.batteryPct + "%"; font.pixelSize: 22 * win.u; color: "#cfd3dc" }
+                Icon { anchors.verticalCenter: parent.verticalCenter; name: Sys.batteryIcon; size: 28 * win.u; color: win.fg }
+                Label { anchors.verticalCenter: parent.verticalCenter; text: Sys.batteryPct + "%"; font.pixelSize: 22 * win.ts; color: win.fg }
             }
-            Txt {
+            Label {
                 id: clock
                 anchors.verticalCenter: parent.verticalCenter
-                font.pixelSize: 36 * win.u; font.weight: Font.Medium
+                font.pixelSize: 36 * win.ts; font.weight: Font.Medium
                 text: Qt.formatTime(new Date(), "HH:mm")
                 Timer { running: win.shown; repeat: true; interval: 10000; triggeredOnStart: true; onTriggered: clock.text = Qt.formatTime(new Date(), "HH:mm") }
             }
@@ -454,32 +488,32 @@ PanelWindow {
                             layer.enabled: visible
                             layer.effect: MultiEffect { shadowEnabled: true; shadowColor: "white"; shadowOpacity: 0.85; shadowBlur: 1.0; shadowScale: 1.04 }
                         }
-                        Txt {
+                        Label {
                             visible: logoImg.status !== Image.Ready
                             anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
                             text: win.current ? win.current.title : ""
-                            font.pixelSize: 64 * win.u; font.weight: Font.Bold
+                            font.pixelSize: 64 * win.ts; font.weight: Font.Bold
                             wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight
                         }
                     }
-                    Txt {
+                    Label {
                         width: parent.width
                         text: win.currentGame ? (win.playing(win.currentGame.id) ? "Playing now" : win.ago(win.currentGame.last)) + (win.gb(win.currentGame.size) ? "  ·  " + win.gb(win.currentGame.size) : "")
                               : win.current ? (win.current.sub || "") : ""
-                        color: win.currentGame && win.playing(win.currentGame.id) ? Theme.good : "#b9bfcc"
-                        font.pixelSize: 26 * win.u
+                        color: win.currentGame && win.playing(win.currentGame.id) ? win.good : win.fgSoft
+                        font.pixelSize: 26 * win.ts
                     }
                     Item { width: 1; height: 8 * win.u }
                     Rectangle {
                         visible: !!win.current
                         width: playLbl.implicitWidth + 120 * win.u; height: 68 * win.u; radius: height / 2
-                        color: "white"
+                        color: win.accent
                         Row {
                             anchors.centerIn: parent
                             spacing: 14 * win.u
-                            Rectangle { width: 36 * win.u; height: width; radius: width / 2; color: "#101218"; anchors.verticalCenter: parent.verticalCenter
-                                Txt { anchors.centerIn: parent; text: "A"; color: "white"; font.pixelSize: 20 * win.u; font.weight: Font.Bold } }
-                            Txt { id: playLbl; anchors.verticalCenter: parent.verticalCenter; color: "#101218"; font.pixelSize: 28 * win.u; font.weight: Font.DemiBold
+                            Rectangle { width: 36 * win.u; height: width; radius: width / 2; color: win.ink; anchors.verticalCenter: parent.verticalCenter
+                                Label { anchors.centerIn: parent; text: "A"; color: win.accent; font.pixelSize: 20 * win.ts; font.weight: Font.Bold } }
+                            Label { id: playLbl; anchors.verticalCenter: parent.verticalCenter; color: win.ink; font.pixelSize: 28 * win.ts; font.weight: Font.DemiBold
                                 text: win.currentGame ? (win.playing(win.currentGame.id) ? "Resume" : "Play") : win.current && win.current.kind === "app" ? "Open" : "Go" }
                         }
                     }
@@ -508,11 +542,11 @@ PanelWindow {
             Item {
                 anchors.fill: parent
                 visible: win.page === 1
-                Txt { x: 120 * win.u; y: 0; text: "Library"; font.pixelSize: 56 * win.u; font.weight: Font.Bold }
-                Txt { x: 120 * win.u; y: 70 * win.u; text: win.libraryGames.length + " games"; color: "#b9bfcc"; font.pixelSize: 24 * win.u }
+                Label { x: 120 * win.u; y: 0; text: "Library"; font.pixelSize: 56 * win.ts; font.weight: Font.Bold }
+                Label { x: 120 * win.u; y: 70 * win.ts; text: win.libraryGames.length + " games"; color: win.fgSoft; font.pixelSize: 24 * win.ts }
                 GridView {
                     id: libGrid
-                    anchors { fill: parent; topMargin: 130 * win.u; leftMargin: 100 * win.u; rightMargin: 100 * win.u }
+                    anchors { fill: parent; topMargin: 40 * win.u + 90 * win.ts; leftMargin: 100 * win.u; rightMargin: 100 * win.u }
                     cellWidth: 250 * win.u; cellHeight: 370 * win.u
                     model: win.libraryGames
                     clip: true
@@ -531,11 +565,13 @@ PanelWindow {
             Item {
                 anchors.fill: parent
                 visible: win.page === 2
-                Txt { x: 120 * win.u; y: 0; text: "Apps"; font.pixelSize: 56 * win.u; font.weight: Font.Bold }
+                Label { x: 120 * win.u; y: 0; text: "Apps"; font.pixelSize: 56 * win.ts; font.weight: Font.Bold }
                 GridView {
                     id: appGrid
-                    anchors { fill: parent; topMargin: 110 * win.u; leftMargin: 100 * win.u; rightMargin: 100 * win.u }
-                    cellWidth: 230 * win.u; cellHeight: 250 * win.u
+                    anchors { fill: parent; topMargin: 30 * win.u + 80 * win.ts; leftMargin: 100 * win.u; rightMargin: 100 * win.u }
+                    cellWidth: 150 * win.u + 80 * win.ts; cellHeight: tileH + 30 * win.u
+                    // room for an icon, two lines of name and a line under it
+                    readonly property real tileH: 162 * win.u + 100 * win.ts
                     model: win.apps
                     clip: true
                     highlightMoveDuration: 200 * Theme.motionScale
@@ -544,7 +580,7 @@ PanelWindow {
                         required property int index
                         readonly property bool cur: GridView.isCurrentItem
                         width: appGrid.cellWidth; height: appGrid.cellHeight
-                        Tile { anchors.centerIn: parent; tw: 200 * win.u; th: 220 * win.u; sel: parent.cur && win.page === 2; modelData: parent.modelData; index: parent.index }
+                        Tile { anchors.centerIn: parent; tw: appGrid.cellWidth - 30 * win.u; th: appGrid.tileH; sel: parent.cur && win.page === 2; modelData: parent.modelData; index: parent.index }
                     }
                 }
             }
@@ -553,18 +589,18 @@ PanelWindow {
             Item {
                 anchors.fill: parent
                 visible: win.page === 3
-                Txt { x: 120 * win.u; y: 0; text: "Running"; font.pixelSize: 56 * win.u; font.weight: Font.Bold }
-                Txt { visible: win.running.length === 0; anchors.centerIn: parent; text: "Nothing is open"; color: "#b9bfcc"; font.pixelSize: 32 * win.u }
+                Label { x: 120 * win.u; y: 0; text: "Running"; font.pixelSize: 56 * win.ts; font.weight: Font.Bold }
+                Label { visible: win.running.length === 0; anchors.centerIn: parent; text: "Nothing is open"; color: win.fgSoft; font.pixelSize: 32 * win.ts }
                 ListView {
                     id: runView
                     anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter }
-                    height: 300 * win.u
+                    height: appGrid.tileH + 40 * win.u
                     orientation: ListView.Horizontal
                     model: win.running
                     spacing: 22 * win.u
                     leftMargin: 120 * win.u
                     highlightMoveDuration: 220 * Theme.motionScale
-                    delegate: Tile { tw: 360 * win.u; th: 230 * win.u; sel: ListView.isCurrentItem && win.page === 3 }
+                    delegate: Tile { tw: 360 * win.u; th: appGrid.tileH; sel: ListView.isCurrentItem && win.page === 3 }
                 }
             }
 
@@ -572,10 +608,10 @@ PanelWindow {
             Item {
                 anchors.fill: parent
                 visible: win.page === 4
-                Txt { x: 120 * win.u; y: 0; text: "Settings"; font.pixelSize: 56 * win.u; font.weight: Font.Bold }
+                Label { x: 120 * win.u; y: 0; text: "Settings"; font.pixelSize: 56 * win.ts; font.weight: Font.Bold }
                 ListView {
                     id: setList
-                    anchors { fill: parent; topMargin: 110 * win.u; leftMargin: 120 * win.u; rightMargin: 120 * win.u }
+                    anchors { fill: parent; topMargin: 30 * win.u + 80 * win.ts; leftMargin: 120 * win.u; rightMargin: 120 * win.u }
                     model: win.settingRows
                     spacing: 10 * win.u
                     clip: true
@@ -588,7 +624,7 @@ PanelWindow {
             Item {
                 anchors.fill: parent
                 visible: win.page === 5
-                Txt { x: 120 * win.u; y: 0; text: "Power"; font.pixelSize: 56 * win.u; font.weight: Font.Bold }
+                Label { x: 120 * win.u; y: 0; text: "Power"; font.pixelSize: 56 * win.ts; font.weight: Font.Bold }
                 ListView {
                     id: powerList
                     anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter }
@@ -607,13 +643,13 @@ PanelWindow {
                         Rectangle {
                             width: 230 * win.u; height: 230 * win.u; radius: width / 2
                             anchors.verticalCenter: parent.verticalCenter
-                            color: arm ? Theme.bad : sel ? "white" : Qt.rgba(1, 1, 1, 0.09)
+                            color: arm ? win.bad : sel ? win.accent : win.layer(0.09)
                             scale: sel ? 1.12 : 0.94
                             Behavior on color { ColorAnimation { duration: 180 * Theme.motionScale } }
                             Behavior on scale { NumberAnimation { duration: 240 * Theme.motionScale; easing.type: Theme.spatialType; easing.overshoot: 1.4 } }
-                            Icon { anchors.centerIn: parent; anchors.verticalCenterOffset: -14 * win.u; name: modelData.icon; size: 84 * win.u; color: arm ? "white" : sel ? "#101218" : "#e4e7ee" }
-                            Txt { anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 34 * win.u }
-                                text: arm ? "Press A again" : modelData.title; font.pixelSize: 22 * win.u; font.weight: Font.Medium; color: arm ? "white" : sel ? "#101218" : "#e4e7ee" }
+                            Icon { anchors.centerIn: parent; anchors.verticalCenterOffset: -14 * win.u; name: modelData.icon; size: 84 * win.u; color: arm || sel ? win.ink : win.fg }
+                            Label { anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 34 * win.u }
+                                text: arm ? "Press A again" : modelData.title; font.pixelSize: 22 * win.ts; font.weight: Font.Medium; color: arm || sel ? win.ink : win.fg }
                         }
                     }
                 }
@@ -631,10 +667,10 @@ PanelWindow {
                 Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
                     width: Math.max(52 * win.u, g.implicitWidth + 26 * win.u); height: 52 * win.u; radius: height / 2
-                    color: Qt.rgba(1, 1, 1, 0.14)
-                    Txt { id: g; anchors.centerIn: parent; text: parent.parent.pad; font { pixelSize: 24 * win.u; weight: Font.Bold } }
+                    color: win.layer(0.14)
+                    Label { id: g; anchors.centerIn: parent; text: parent.parent.pad; font { pixelSize: 24 * win.ts; weight: Font.Bold } }
                 }
-                Txt { anchors.verticalCenter: parent.verticalCenter; text: parent.what; color: "#d3d8e2"; font.pixelSize: 30 * win.u; font.weight: Font.Medium }
+                Label { anchors.verticalCenter: parent.verticalCenter; text: parent.what; color: win.fg; font.pixelSize: 30 * win.ts; font.weight: Font.Medium }
             }
             Hint { pad: "A"; what: win.page === 4 || win.page === 5 ? "Choose" : "Select" }
             Hint { pad: "B"; what: win.page === 0 && !win.quick ? "Back to the desktop" : "Back" }
@@ -646,7 +682,7 @@ PanelWindow {
     // ------------------------------------------------------------------ the quick menu
     Rectangle {
         id: quickPanel
-        width: 560 * win.u
+        width: 200 * win.u + 360 * win.ts
         height: parent.height - 130 * win.u - 70 * win.u
         y: 130 * win.u
         x: win.quick ? parent.width - width - 50 * win.u : parent.width + 20 * win.u
@@ -656,9 +692,9 @@ PanelWindow {
         Behavior on opacity { NumberAnimation { duration: 160 * Theme.motionScale } }
         visible: opacity > 0.01 && x < parent.width
         radius: 36 * win.u
-        color: Qt.rgba(0.08, 0.09, 0.12, 0.94)
-        border { width: 1; color: Qt.rgba(1, 1, 1, 0.1) }
-        Txt { x: 36 * win.u; y: 30 * win.u; text: "Quick menu"; font.pixelSize: 34 * win.u; font.weight: Font.Bold }
+        color: Theme.alpha(win.panel, 0.94)
+        border { width: 1; color: win.layer(0.1) }
+        Label { x: 36 * win.u; y: 30 * win.u; text: "Quick menu"; font.pixelSize: 34 * win.ts; font.weight: Font.Bold }
         ListView {
             id: quickList
             anchors { fill: parent; topMargin: 100 * win.u; leftMargin: 24 * win.u; rightMargin: 24 * win.u; bottomMargin: 24 * win.u }
@@ -673,7 +709,7 @@ PanelWindow {
     readonly property bool splashed: !shell || !shell.consoleSession || shell.consoleSplashed
     Rectangle {
         anchors.fill: parent
-        color: "#08090d"
+        color: win.base
         visible: !win.splashed || opacity > 0.01
         opacity: win.splashed ? 0 : 1
         Behavior on opacity { NumberAnimation { duration: 700 * Theme.motionScale } }
@@ -682,9 +718,9 @@ PanelWindow {
             spacing: 18 * win.u
             scale: win.splashed ? 1.15 : 1.0
             Behavior on scale { NumberAnimation { duration: 900 * Theme.motionScale; easing.type: Easing.OutCubic } }
-            Rectangle { anchors.horizontalCenter: parent.horizontalCenter; width: 120 * win.u; height: width; radius: 28 * win.u; color: Theme.accent
-                Rectangle { anchors.centerIn: parent; width: parent.width * 0.5; height: width; radius: 8 * win.u; color: "#08090d" } }
-            Txt { anchors.horizontalCenter: parent.horizontalCenter; text: "OXIDE"; font.pixelSize: 64 * win.u; font.weight: Font.Bold; font.letterSpacing: 18 * win.u }
+            Rectangle { anchors.horizontalCenter: parent.horizontalCenter; width: 120 * win.u; height: width; radius: 28 * win.u; color: win.accent
+                Rectangle { anchors.centerIn: parent; width: parent.width * 0.5; height: width; radius: 8 * win.u; color: win.base } }
+            Label { anchors.horizontalCenter: parent.horizontalCenter; text: "OXIDE"; font.pixelSize: 64 * win.ts; font.weight: Font.Bold; font.letterSpacing: 18 * win.u }
         }
         Timer { running: win.session && win.shown && !win.splashed; interval: 1800; onTriggered: win.shell.consoleSplashed = true }
     }
@@ -692,7 +728,7 @@ PanelWindow {
     // ------------------------------------------------------------------ starting a game
     Rectangle {
         anchors.fill: parent
-        color: "#08090d"
+        color: win.base
         opacity: win.launching ? 0.94 : 0
         visible: opacity > 0.01
         Behavior on opacity { NumberAnimation { duration: 260 * Theme.motionScale } }
@@ -706,22 +742,22 @@ PanelWindow {
                 Behavior on scale { NumberAnimation { duration: 500 * Theme.motionScale; easing.type: Theme.spatialType } }
                 Image { anchors.fill: parent; source: win.launching && win.launching.cover ? "file://" + win.launching.cover : ""; fillMode: Image.PreserveAspectCrop; asynchronous: true }
             }
-            Txt { anchors.horizontalCenter: parent.horizontalCenter; text: win.launching ? win.launching.title : ""; font.pixelSize: 42 * win.u; font.weight: Font.Bold }
-            Txt { id: starting; anchors.horizontalCenter: parent.horizontalCenter; text: "Starting"; color: "#b9bfcc"; font.pixelSize: 24 * win.u
+            Label { anchors.horizontalCenter: parent.horizontalCenter; text: win.launching ? win.launching.title : ""; font.pixelSize: 42 * win.ts; font.weight: Font.Bold }
+            Label { id: starting; anchors.horizontalCenter: parent.horizontalCenter; text: "Starting"; color: win.fgSoft; font.pixelSize: 24 * win.ts
                 property int dots: 0
                 Timer { running: !!win.launching; repeat: true; interval: 400; onTriggered: starting.dots = (starting.dots + 1) % 4 }
                 onDotsChanged: text = "Starting" + ".".repeat(dots) }
             // an endless bar
             Rectangle {
                 anchors.horizontalCenter: parent.horizontalCenter
-                width: 360 * win.u; height: 6 * win.u; radius: 3 * win.u; color: Qt.rgba(1, 1, 1, 0.12); clip: true
+                width: 360 * win.u; height: 6 * win.u; radius: 3 * win.u; color: win.layer(0.12); clip: true
                 Rectangle {
-                    width: parent.width * 0.35; height: parent.height; radius: height / 2; color: "white"
+                    width: parent.width * 0.35; height: parent.height; radius: height / 2; color: win.accent
                     SequentialAnimation on x { running: !!win.launching && Theme.motionScale > 0; loops: Animation.Infinite
                         NumberAnimation { from: -120 * win.u; to: 360 * win.u; duration: 1300 * Theme.motionScale; easing.type: Easing.InOutQuad } }
                 }
             }
-            Txt { anchors.horizontalCenter: parent.horizontalCenter; text: "B  cancel"; color: "#8b92a1"; font.pixelSize: 20 * win.u }
+            Label { anchors.horizontalCenter: parent.horizontalCenter; text: "B  cancel"; color: win.fgSoft; font.pixelSize: 20 * win.ts }
         }
     }
 
@@ -754,8 +790,8 @@ PanelWindow {
             Behavior on height { NumberAnimation { duration: 260 * Theme.motionScale; easing.type: Easing.OutCubic } }
             radius: 22 * win.u
             clip: true
-            color: Qt.rgba(1, 1, 1, 0.08)
-            border { width: tile.sel ? 4 * win.u : 0; color: "white" }
+            color: win.layer(0.08)
+            border { width: tile.sel ? 4 * win.u : 0; color: win.accent }
             // a game: its cover, or a coloured tile with the first letter
             Rectangle {
                 anchors.fill: parent
@@ -764,7 +800,7 @@ PanelWindow {
                     GradientStop { position: 0; color: Qt.hsla(win.hue(tile.m ? tile.m.title : ""), 0.55, 0.38, 1) }
                     GradientStop { position: 1; color: Qt.hsla(win.hue(tile.m ? tile.m.title : ""), 0.6, 0.18, 1) }
                 }
-                Txt { anchors.centerIn: parent; text: tile.m && tile.game ? tile.m.title.charAt(0).toUpperCase() : ""; font.pixelSize: 120 * win.u; font.weight: Font.Bold; color: Qt.rgba(1, 1, 1, 0.5) }
+                Label { anchors.centerIn: parent; text: tile.m && tile.game ? tile.m.title.charAt(0).toUpperCase() : ""; font.pixelSize: 120 * win.ts; font.weight: Font.Bold; color: win.layer(0.5) }
             }
             Image {
                 anchors.fill: parent
@@ -778,13 +814,14 @@ PanelWindow {
             Rectangle {
                 visible: tile.game && !!win.playing(tile.m.id)
                 x: 12 * win.u; y: 12 * win.u; height: 34 * win.u; width: pl.implicitWidth + 30 * win.u; radius: height / 2
-                color: Theme.good
-                Txt { id: pl; anchors.centerIn: parent; text: "Playing"; color: "#08210f"; font.pixelSize: 17 * win.u; font.weight: Font.Bold }
+                color: win.good
+                Label { id: pl; anchors.centerIn: parent; text: "Playing"; color: win.ink; font.pixelSize: 17 * win.ts; font.weight: Font.Bold }
             }
             // an app: its icon; a door: a big icon; a window: its name
-            Txt { visible: !tile.game && !!tile.m && tile.m.kind === "app"; anchors { horizontalCenter: parent.horizontalCenter; top: parent.top; topMargin: 26 * win.u }
-                text: tile.m && tile.m.title ? tile.m.title.charAt(0).toUpperCase() : ""; font.pixelSize: 90 * win.u; font.weight: Font.Bold; color: Qt.rgba(1, 1, 1, 0.12) }
+            Label { visible: !!tile.m && tile.m.kind === "app" && appIcon.status !== Image.Ready; anchors { horizontalCenter: parent.horizontalCenter; top: parent.top; topMargin: 26 * win.u }
+                text: tile.m && tile.m.title ? tile.m.title.charAt(0).toUpperCase() : ""; font.pixelSize: 90 * win.ts; font.weight: Font.Bold; color: win.layer(0.12) }
             Image {
+                id: appIcon
                 visible: !!tile.m && tile.m.kind === "app"
                 anchors { horizontalCenter: parent.horizontalCenter; top: parent.top; topMargin: 30 * win.u }
                 width: 96 * win.u; height: width
@@ -792,16 +829,16 @@ PanelWindow {
                 sourceSize: Qt.size(192, 192)
             }
             Icon { visible: !!tile.m && tile.m.kind === "page"; anchors { horizontalCenter: parent.horizontalCenter; top: parent.top; topMargin: 70 * win.u }
-                name: tile.m && tile.m.icon ? tile.m.icon : ""; size: 100 * win.u; color: "white" }
+                name: tile.m && tile.m.kind === "page" ? tile.m.icon : ""; size: 100 * win.u; color: win.fg }
             Icon { visible: !!tile.m && tile.m.kind === "window"; anchors { horizontalCenter: parent.horizontalCenter; top: parent.top; topMargin: 40 * win.u }
-                name: tile.m && tile.m.focused ? "play" : "view-grid-outline"; size: 80 * win.u; color: tile.m && tile.m.focused ? Theme.good : "#cfd3dc" }
+                name: tile.m && tile.m.focused ? "play" : "view-grid-outline"; size: 80 * win.u; color: tile.m && tile.m.focused ? win.good : win.fg }
             // names of everything that has no cover
             Column {
                 visible: !tile.game
                 anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 18 * win.u }
                 spacing: 2 * win.u
-                Txt { width: parent.width; text: tile.m ? tile.m.title : ""; font.pixelSize: 27 * win.u; font.weight: Font.DemiBold; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight; horizontalAlignment: Text.AlignHCenter }
-                Txt { width: parent.width; visible: tile.m && !!tile.m.sub; text: tile.m && tile.m.sub ? tile.m.sub : ""; font.pixelSize: 17 * win.u; color: "#b9bfcc"; elide: Text.ElideRight; horizontalAlignment: Text.AlignHCenter }
+                Label { width: parent.width; text: tile.m ? tile.m.title : ""; font.pixelSize: 27 * win.ts; font.weight: Font.DemiBold; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight; horizontalAlignment: Text.AlignHCenter }
+                Label { width: parent.width; visible: tile.m && !!tile.m.sub; text: tile.m && tile.m.sub ? tile.m.sub : ""; font.pixelSize: 17 * win.ts; color: win.fgSoft; elide: Text.ElideRight; horizontalAlignment: Text.AlignHCenter }
             }
         }
     }
@@ -819,23 +856,25 @@ PanelWindow {
         Rectangle {
             anchors.fill: parent
             radius: height / 2
-            color: row.sel ? "white" : Qt.rgba(1, 1, 1, 0.07)
+            color: row.sel ? win.accent : win.layer(0.07)
             Behavior on color { ColorAnimation { duration: 160 * Theme.motionScale } }
         }
-        Icon { x: 30 * win.u; anchors.verticalCenter: parent.verticalCenter; name: row.modelData.icon; size: 34 * win.u; color: row.sel ? "#101218" : "#e4e7ee" }
-        Txt { x: 88 * win.u; anchors.verticalCenter: parent.verticalCenter; text: row.modelData.title; font.pixelSize: (compact ? 24 : 28) * win.u; font.weight: Font.Medium; color: row.sel ? "#101218" : "#e4e7ee" }
+        Icon { x: 30 * win.u; anchors.verticalCenter: parent.verticalCenter; name: row.modelData.icon; size: 34 * win.u; color: row.sel ? win.ink : win.fg }
+        Label { x: 88 * win.u; anchors.verticalCenter: parent.verticalCenter; width: parent.width - x - 52 * win.u - (row.slider < 0 ? val.implicitWidth : sld.width); elide: Text.ElideRight; text: row.modelData.title; font.pixelSize: (compact ? 24 : 28) * win.ts; font.weight: Font.Medium; color: row.sel ? win.ink : win.fg }
         // value, or a slider
-        Txt {
+        Label {
+            id: val
             visible: row.slider < 0
             anchors { right: parent.right; rightMargin: 36 * win.u; verticalCenter: parent.verticalCenter }
-            text: win.rowValue(row.modelData.key); font.pixelSize: (compact ? 22 : 26) * win.u; color: row.sel ? "#3a4050" : "#b9bfcc"
+            text: win.rowValue(row.modelData.key); font.pixelSize: (compact ? 22 : 26) * win.ts; color: row.sel ? win.ink : win.fgSoft
         }
         Item {
+            id: sld
             visible: row.slider >= 0
             anchors { right: parent.right; rightMargin: 36 * win.u; verticalCenter: parent.verticalCenter }
             width: (compact ? 190 : 380) * win.u; height: 30 * win.u
-            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: 8 * win.u; radius: height / 2; color: row.sel ? "#c9cdd8" : Qt.rgba(1, 1, 1, 0.16) }
-            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width * Math.max(0, Math.min(1, row.slider)); height: 8 * win.u; radius: height / 2; color: row.sel ? "#101218" : "white"
+            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: 8 * win.u; radius: height / 2; color: row.sel ? Theme.alpha(win.ink, 0.28) : win.layer(0.16) }
+            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width * Math.max(0, Math.min(1, row.slider)); height: 8 * win.u; radius: height / 2; color: row.sel ? win.ink : win.accent
                 Behavior on width { NumberAnimation { duration: 120 * Theme.motionScale } } }
         }
     }
