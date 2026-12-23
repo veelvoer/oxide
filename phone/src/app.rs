@@ -61,6 +61,8 @@ struct Live {
     connected: Option<String>,
     route: Option<Route>,
     error: Option<String>,
+    /// the connection dropped and the session tries again by itself: (the PC cannot be found, why)
+    reconnecting: Option<(bool, String)>,
     stats: Option<Stats>,
     info: Option<PcInfo>,
     cpu_hist: VecDeque<f32>,
@@ -367,6 +369,7 @@ impl App {
             connected: None,
             route: None,
             error: None,
+            reconnecting: None,
             stats: None,
             info: None,
             cpu_hist: VecDeque::new(),
@@ -626,6 +629,7 @@ impl App {
                     l.connected = Some(pc_name);
                     l.route = Some(route);
                     l.error = None;
+                    l.reconnecting = None;
                     let _ = l.session.to_pc.send(ToPc::Info);
                     let _ = l.session.to_pc.send(ToPc::Stats);
                 }
@@ -695,10 +699,17 @@ impl App {
                     l.last_frame = Some(Instant::now());
                     let _ = l.session.to_pc.send(ToPc::FrameAck { seq });
                 }
+                Event::Reconnecting { waiting, reason } => {
+                    // the session tries again by itself; what was streaming is asked for again on Connected
+                    l.connected = None;
+                    l.streaming = None;
+                    l.reconnecting = Some((waiting, reason));
+                }
                 Event::Closed(e) => {
                     l.error = Some(e);
                     l.connected = None;
                     l.streaming = None;
+                    l.reconnecting = None;
                 }
             }
         }
@@ -1304,6 +1315,8 @@ impl App {
                 p.good,
             ),
             Some(l) if l.error.is_some() => ("Not connected".to_string(), p.bad),
+            Some(Live { reconnecting: Some((true, _)), .. }) => ("Waiting for the PC".to_string(), p.warn),
+            Some(Live { reconnecting: Some((false, _)), .. }) => ("Reconnecting…".to_string(), p.warn),
             _ => ("Connecting…".to_string(), p.warn),
         };
         let can_full = self.tab == Tab::Screen && self.live.as_ref().is_some_and(|l| l.texture.is_some());
@@ -1336,6 +1349,12 @@ impl App {
                 });
             });
             return;
+        }
+        // the connection dropped: the session tries again by itself (the numbers below are from before)
+        if let Some((waiting, why)) = self.live.as_ref().and_then(|l| l.reconnecting.clone()) {
+            let text = if waiting { format!("Waiting for the PC. {why}") } else { format!("Reconnecting… ({why})") };
+            ui.add(egui::Label::new(RichText::new(text).size(13.5).color(p.warn)).wrap());
+            ui.add_space(6.0);
         }
         match self.tab {
             Tab::Screen => self.screen(ui),

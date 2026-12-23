@@ -37,6 +37,17 @@ impl Packet {
     }
 }
 
+/// Largest picture side accepted from the other side.
+pub const MAX_SIDE: u32 = 8192;
+
+/// Bytes of one RGBA picture of w x h, None for a size that is zero, too big or overflows.
+pub fn picture_bytes(w: u32, h: u32) -> Option<usize> {
+    if w == 0 || h == 0 || w > MAX_SIDE || h > MAX_SIDE {
+        return None;
+    }
+    (w as usize).checked_mul(h as usize)?.checked_mul(4)
+}
+
 /// Is ffmpeg there?
 pub fn available() -> bool {
     Command::new("ffmpeg").arg("-version").stdout(Stdio::null()).stderr(Stdio::null()).status().map(|s| s.success()).unwrap_or(false)
@@ -119,6 +130,8 @@ pub struct Decoder {
 impl Decoder {
     pub fn start(w: u32, h: u32) -> std::io::Result<Decoder> {
         let (w, h) = (w & !1, h & !1);
+        // the size comes from the other side: no zero, nothing above 8192x8192, no overflow
+        let size = picture_bytes(w, h).ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData, "bad video size"))?;
         let mut c = Command::new("ffmpeg");
         c.args(["-loglevel", "error", "-flags", "low_delay", "-threads", "1", "-probesize", "32", "-analyzeduration", "0", "-f", "h264", "-i", "-"]);
         c.args(["-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "rgba", "-"]);
@@ -126,7 +139,6 @@ impl Decoder {
         let stdin = child.stdin.take().ok_or_else(|| std::io::Error::other("no stdin"))?;
         let mut stdout = child.stdout.take().ok_or_else(|| std::io::Error::other("no stdout"))?;
         let (tx, frames) = channel();
-        let size = (w * h * 4) as usize;
         std::thread::spawn(move || loop {
             let mut f = vec![0u8; size];
             if stdout.read_exact(&mut f).is_err() || tx.send(f).is_err() {
@@ -163,6 +175,14 @@ mod tests {
     fn packet_roundtrip() {
         let p = Packet { width: 1920, height: 1080, start: true, data: vec![0, 0, 1, 9] };
         assert_eq!(Packet::decode(&p.encode()), Some(p));
+    }
+
+    #[test]
+    fn picture_sizes_are_checked() {
+        assert_eq!(picture_bytes(1920, 1080), Some(1920 * 1080 * 4));
+        assert_eq!(picture_bytes(0, 1080), None);
+        assert_eq!(picture_bytes(65535, 65535), None);
+        assert!(Decoder::start(u32::MAX, u32::MAX).is_err());
     }
 
     /// Frames go in, come out the other end with the right size and colors, and the delay of one frame is small.

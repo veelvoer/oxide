@@ -86,7 +86,14 @@ impl Store {
             let _ = std::fs::create_dir_all(d);
         }
         let tmp = p.with_extension("json.tmp");
-        if std::fs::write(&tmp, serde_json::to_string_pretty(self).unwrap_or_default()).is_ok() {
+        let _ = std::fs::remove_file(&tmp);
+        let mut o = std::fs::OpenOptions::new();
+        o.write(true).create_new(true);
+        // elsewhere than Windows: readable only by you from the first byte (it holds the phones' keys)
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+        let written = o.open(&tmp).and_then(|mut f| std::io::Write::write_all(&mut f, serde_json::to_string_pretty(self).unwrap_or_default().as_bytes()));
+        if written.is_ok() {
             let _ = std::fs::rename(&tmp, &p);
         }
     }

@@ -134,6 +134,8 @@ pub fn serve(dir: &Path, phone_name: &str, mut input: impl Read, output: impl Wr
     let out: Out = Arc::new(Mutex::new(Box::new(output)));
     let mut authed = false;
     let mut watch_name = String::new();
+    let mut watch_token = String::new();
+    let mut last_check: Option<(Instant, bool)> = None;
     let session_gen = Arc::new(AtomicU64::new(0));
     let mut to_pc: Option<std::sync::mpsc::Sender<ToPc>> = None;
     let mut glide: Option<std::sync::mpsc::Sender<Pipe>> = None;
@@ -144,6 +146,8 @@ pub fn serve(dir: &Path, phone_name: &str, mut input: impl Read, output: impl Wr
                 if !token.is_empty() && watches(dir).iter().any(|w| w.token == token) {
                     authed = true;
                     watch_name = name;
+                    watch_token = token;
+                    last_check = None;
                     send(&out, &WatchResp::Welcome { phone: phone_name.to_string() });
                 } else {
                     send(&out, &WatchResp::NeedPairing);
@@ -152,6 +156,8 @@ pub fn serve(dir: &Path, phone_name: &str, mut input: impl Read, output: impl Wr
             WatchReq::Pair { code } => match try_pair(dir, &watch_name_or(&watch_name), &code) {
                 Ok(token) => {
                     authed = true;
+                    watch_token = token.clone();
+                    last_check = None;
                     send(&out, &WatchResp::Paired { token });
                     send(&out, &WatchResp::Welcome { phone: phone_name.to_string() });
                 }
@@ -160,6 +166,14 @@ pub fn serve(dir: &Path, phone_name: &str, mut input: impl Read, output: impl Wr
                 }
             },
             _ if !authed => {
+                send(&out, &WatchResp::NeedPairing);
+            }
+            // checked again on every message: a watch forgotten on the phone loses its sessions at once
+            _ if !still_paired(dir, &watch_token, &mut last_check) => {
+                authed = false;
+                session_gen.fetch_add(1, Ordering::SeqCst);
+                to_pc = None;
+                glide = None;
                 send(&out, &WatchResp::NeedPairing);
             }
             WatchReq::Ping => {
@@ -194,7 +208,9 @@ pub fn serve(dir: &Path, phone_name: &str, mut input: impl Read, output: impl Wr
                         }
                         let resp = match ev {
                             Event::Connected { pc_name, .. } => Some(WatchResp::Opened { name: pc_name }),
-                            Event::Msg(ToPhone::Whereabouts(_)) => None,
+                            // never to the watch: addresses, the clipboard (it can be a password), pongs
+                            Event::Msg(ToPhone::Whereabouts(_) | ToPhone::Clipboard { .. } | ToPhone::Pong) => None,
+                            Event::Reconnecting { waiting, .. } => Some(WatchResp::Toast { text: if waiting { "Waiting for the PC…".into() } else { "Reconnecting…".into() } }),
                             Event::Msg(m) => Some(WatchResp::Msg { msg: m }),
                             Event::Closed(reason) => Some(WatchResp::Closed { reason }),
                             Event::Moved(_) | Event::Frame { .. } => None,
@@ -249,6 +265,18 @@ pub fn serve(dir: &Path, phone_name: &str, mut input: impl Read, output: impl Wr
         }
     }
     session_gen.fetch_add(1, Ordering::SeqCst);
+}
+
+/// Whether the watch's token is still in the list (read again at most every half second: pointer moves come fast).
+fn still_paired(dir: &Path, token: &str, last: &mut Option<(Instant, bool)>) -> bool {
+    if let Some((at, ok)) = *last {
+        if at.elapsed() < Duration::from_millis(500) {
+            return ok;
+        }
+    }
+    let ok = !token.is_empty() && watches(dir).iter().any(|w| w.token == token);
+    *last = Some((Instant::now(), ok));
+    ok
 }
 
 fn watch_name_or(n: &str) -> String {

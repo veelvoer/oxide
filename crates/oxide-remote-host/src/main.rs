@@ -386,6 +386,7 @@ fn main() -> eframe::Result {
         reach: Default::default(),
         log: Default::default(),
         local_handshakes: Default::default(),
+        live: Default::default(),
         remote_handshakes: Default::default(),
     };
     shared.sampler.start();

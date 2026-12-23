@@ -229,7 +229,26 @@ pub enum Event {
     Msg(ToPhone),
     /// a decoded screen frame (RGBA) with the PC screen's full size
     Frame { seq: u64, rgba: Vec<u8>, w: usize, h: usize, full: (u32, u32), bytes: usize },
+    /// the connection is gone and the phone tries again by itself (`waiting`: the PC cannot be found at all)
+    Reconnecting { waiting: bool, reason: String },
+    /// for good (the PC refused, or someone else answered at its address): no automatic retry
     Closed(String),
+}
+
+/// Waits between automatic reconnects, in seconds (the last one repeats).
+const BACKOFF: [u64; 6] = [1, 2, 4, 8, 16, 30];
+/// The phone pings this often; the PC answers, so a silent connection is a dead one.
+const PING_EVERY: Duration = Duration::from_secs(10);
+/// No frame for this long (pongs included): the connection is dead.
+const READ_TIMEOUT: Duration = Duration::from_secs(25);
+
+/// How one connection ended.
+enum End {
+    /// the app closed the session
+    App,
+    /// try again (`found`: the PC answered at all)
+    Retry { reason: String, found: bool },
+    Stop(String),
 }
 
 /// Decoded video pictures sent to the UI and not yet taken: a viewer that is behind skips pictures instead of queueing them.
@@ -240,104 +259,180 @@ pub struct Session {
     pub events: Receiver<Event>,
 }
 
-/// Open an encrypted session with `pc`. `wake` is called whenever an event arrives (to repaint the UI).
+/// Open an encrypted session with `pc`. `wake` is called whenever an event arrives (to repaint the UI). The session
+/// pings the PC, notices a dead connection within [`READ_TIMEOUT`] and reconnects by itself (with [`BACKOFF`]) until
+/// the app drops it; only a refusal or a PC that cannot prove the pairing key ends it for good.
 pub fn open(pc: &Pc, phone_id: &str, wake: impl Fn() + Send + Sync + 'static) -> Session {
     let (to_pc, out_rx) = channel::<ToPc>();
     let (ev_tx, events) = channel();
     let pc = pc.clone();
     let phone_id = phone_id.to_string();
     let wake = std::sync::Arc::new(wake);
+    let out_rx = std::sync::Arc::new(std::sync::Mutex::new(out_rx));
     std::thread::spawn(move || {
-        let r = (|| -> Result<(), String> {
-            let (mut c, found) = connect_any(&pc)?;
-            if let Some(w) = found.moved {
-                let _ = ev_tx.send(Event::Moved(w));
-            }
-            let (route, host) = (found.route, found.host);
-            let ltk: [u8; 32] = unhex(&pc.ltk).and_then(|v| v.try_into().ok()).ok_or("broken pairing; pair again")?;
-            // the PC proves the pairing key before anything is shown as connected
-            let cs = handshake::session_client(&mut c, &phone_id, &ltk).map_err(|e| e.message())?;
-            let (mut seal, mut open, pc_name) = (cs.seal, cs.open, cs.pc_name);
-            let _ = ev_tx.send(Event::Connected { pc_name, route, host });
-            wake();
-            // writer: everything the UI sends
-            let mut w = c.try_clone().map_err(|e| e.to_string())?;
-            std::thread::spawn(move || {
-                while let Ok(m) = out_rx.recv() {
-                    let sealed = seal.seal(&json_body(&m));
-                    if write_frame(&mut w, &sealed).is_err() {
-                        break;
+        let mut attempt = 0usize;
+        loop {
+            match connect_once(&pc, &phone_id, &ev_tx, &out_rx, &wake, &mut attempt) {
+                End::App => return,
+                End::Stop(reason) => {
+                    let _ = ev_tx.send(Event::Closed(reason));
+                    wake();
+                    return;
+                }
+                End::Retry { reason, found } => {
+                    if ev_tx.send(Event::Reconnecting { waiting: !found, reason }).is_err() {
+                        return;
+                    }
+                    wake();
+                    let wait = Duration::from_secs(BACKOFF[attempt.min(BACKOFF.len() - 1)]);
+                    attempt += 1;
+                    let until = Instant::now() + wait;
+                    while Instant::now() < until {
+                        std::thread::sleep(Duration::from_millis(200));
+                        // what the app sent meanwhile is stale (it asks again when it sees Connected); gone: stop
+                        let rx = out_rx.lock().unwrap();
+                        loop {
+                            match rx.try_recv() {
+                                Ok(_) => continue,
+                                Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                                Err(std::sync::mpsc::TryRecvError::Disconnected) => return,
+                            }
+                        }
                     }
                 }
-                let _ = w.shutdown(std::net::Shutdown::Both);
-            });
-            // reader: answers and frames
-            let mut video: Option<(oxide_remote_proto::video::Decoder, (u32, u32))> = None;
-            let mut video_seq = 0u64;
-            loop {
-                let sealed = read_frame(&mut c).map_err(|e| format!("Connection lost: {e}"))?;
-                let body = open.open(&sealed).ok_or("A damaged or forged message arrived; the connection was closed.")?;
-                match body.first() {
-                    Some(&KIND_JSON) => {
-                        if let Ok(m) = serde_json::from_slice::<ToPhone>(&body[1..]) {
-                            let _ = ev_tx.send(Event::Msg(m));
-                        }
-                    }
-                    Some(&oxide_remote_proto::video::KIND_VIDEO) => {
-                        // H.264 from another PC: every piece goes to the decoder as it arrives, the pictures come out on their own thread
-                        if let Some(p) = oxide_remote_proto::video::Packet::decode(&body) {
-                            let size = (p.width & !1, p.height & !1);
-                            if p.start || video.as_ref().is_none_or(|(_, s)| *s != size) {
-                                video = None;
-                                if let Ok(mut d) = oxide_remote_proto::video::Decoder::start(size.0, size.1) {
-                                    let pics = d.pictures();
-                                    let (ev_tx, wake) = (ev_tx.clone(), wake.clone());
-                                    std::thread::spawn(move || {
-                                        let mut seq = 0u64;
-                                        while let Ok(rgba) = pics.recv() {
-                                            if PENDING_FRAMES.load(std::sync::atomic::Ordering::Relaxed) >= 2 {
-                                                continue;
-                                            }
-                                            seq += 1;
-                                            PENDING_FRAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                                            let bytes = rgba.len() / 40;
-                                            if ev_tx.send(Event::Frame { seq, rgba, w: size.0 as usize, h: size.1 as usize, full: size, bytes }).is_err() {
-                                                break;
-                                            }
-                                            wake();
-                                        }
-                                    });
-                                    video = Some((d, size));
-                                    video_seq += 1;
-                                }
-                            }
-                            if let Some((d, _)) = video.as_mut() {
-                                if d.feed(&p.data).is_err() {
-                                    video = None;
-                                }
-                            }
-                        }
-                        let _ = video_seq;
-                    }
-                    Some(&KIND_FRAME) => {
-                        if let Some(f) = Frame::decode(&body) {
-                            let bytes = f.jpeg.len();
-                            if let Ok(img) = image::load_from_memory_with_format(&f.jpeg, image::ImageFormat::Jpeg) {
-                                let img = img.to_rgba8();
-                                let (w, h) = (img.width() as usize, img.height() as usize);
-                                let _ = ev_tx.send(Event::Frame { seq: f.seq, rgba: img.into_raw(), w, h, full: (f.width, f.height), bytes });
-                            }
-                        }
-                    }
-                    _ => {}
-                }
-                wake();
             }
-        })();
-        let _ = ev_tx.send(Event::Closed(r.err().unwrap_or_else(|| "closed".into())));
-        wake();
+        }
     });
     Session { to_pc, events }
+}
+
+/// One connection, from finding the PC until it ends.
+fn connect_once(
+    pc: &Pc,
+    phone_id: &str,
+    ev_tx: &Sender<Event>,
+    out_rx: &std::sync::Arc<std::sync::Mutex<Receiver<ToPc>>>,
+    wake: &std::sync::Arc<impl Fn() + Send + Sync + 'static>,
+    attempt: &mut usize,
+) -> End {
+    let Ok(ltk) = unhex(&pc.ltk).and_then(|v| <[u8; 32]>::try_from(v).ok()).ok_or(()) else { return End::Stop("broken pairing; pair again".into()) };
+    let (mut c, found) = match connect_any(pc) {
+        Ok(x) => x,
+        Err(e) => return End::Retry { reason: e, found: false },
+    };
+    if let Some(w) = found.moved {
+        let _ = ev_tx.send(Event::Moved(w));
+    }
+    let (route, host) = (found.route, found.host);
+    let _ = c.set_read_timeout(Some(READ_TIMEOUT));
+    // the PC proves the pairing key before anything is shown as connected
+    let cs = match handshake::session_client(&mut c, phone_id, &ltk) {
+        Ok(cs) => cs,
+        Err(handshake::SessionError::Io(e)) => return End::Retry { reason: format!("Connection lost: {e}"), found: true },
+        Err(e) => return End::Stop(e.message()),
+    };
+    let (mut seal, mut open, pc_name) = (cs.seal, cs.open, cs.pc_name);
+    *attempt = 0;
+    let _ = ev_tx.send(Event::Connected { pc_name, route, host });
+    wake();
+    // writer: everything the UI sends, and a ping when it has been quiet
+    let app_gone = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let ended = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let Ok(mut w) = c.try_clone() else { return End::Retry { reason: "Connection lost".into(), found: true } };
+    {
+        let (out_rx, app_gone, ended) = (out_rx.clone(), app_gone.clone(), ended.clone());
+        std::thread::spawn(move || {
+            let mut last = Instant::now();
+            while !ended.load(std::sync::atomic::Ordering::SeqCst) {
+                let m = out_rx.lock().unwrap().recv_timeout(Duration::from_millis(500));
+                let m = match m {
+                    Ok(m) => m,
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) if last.elapsed() >= PING_EVERY => ToPc::Ping,
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
+                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                        app_gone.store(true, std::sync::atomic::Ordering::SeqCst);
+                        break;
+                    }
+                };
+                last = Instant::now();
+                if write_frame(&mut w, &seal.seal(&json_body(&m))).is_err() {
+                    break;
+                }
+            }
+            // the reader ends too
+            let _ = w.shutdown(std::net::Shutdown::Both);
+        });
+    }
+    let r = (|| -> Result<(), String> {
+        // reader: answers and frames
+        let mut video: Option<(oxide_remote_proto::video::Decoder, (u32, u32))> = None;
+        let mut video_seq = 0u64;
+        loop {
+            let sealed = read_frame(&mut c).map_err(|e| format!("Connection lost: {e}"))?;
+            let body = open.open(&sealed).ok_or("A damaged or forged message arrived; the connection was closed.")?;
+            match body.first() {
+                Some(&KIND_JSON) => {
+                    if let Ok(m) = serde_json::from_slice::<ToPhone>(&body[1..]) {
+                        let _ = ev_tx.send(Event::Msg(m));
+                    }
+                }
+                Some(&oxide_remote_proto::video::KIND_VIDEO) => {
+                    // H.264 from another PC: every piece goes to the decoder as it arrives, the pictures come out on their own thread
+                    if let Some(p) = oxide_remote_proto::video::Packet::decode(&body) {
+                        let size = (p.width & !1, p.height & !1);
+                        if p.start || video.as_ref().is_none_or(|(_, s)| *s != size) {
+                            video = None;
+                            if let Ok(mut d) = oxide_remote_proto::video::Decoder::start(size.0, size.1) {
+                                let pics = d.pictures();
+                                let (ev_tx, wake) = (ev_tx.clone(), wake.clone());
+                                std::thread::spawn(move || {
+                                    let mut seq = 0u64;
+                                    while let Ok(rgba) = pics.recv() {
+                                        if PENDING_FRAMES.load(std::sync::atomic::Ordering::Relaxed) >= 2 {
+                                            continue;
+                                        }
+                                        seq += 1;
+                                        PENDING_FRAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                                        let bytes = rgba.len() / 40;
+                                        if ev_tx.send(Event::Frame { seq, rgba, w: size.0 as usize, h: size.1 as usize, full: size, bytes }).is_err() {
+                                            break;
+                                        }
+                                        wake();
+                                    }
+                                });
+                                video = Some((d, size));
+                                video_seq += 1;
+                            }
+                        }
+                        if let Some((d, _)) = video.as_mut() {
+                            if d.feed(&p.data).is_err() {
+                                video = None;
+                            }
+                        }
+                    }
+                    let _ = video_seq;
+                }
+                Some(&KIND_FRAME) => {
+                    if let Some(f) = Frame::decode(&body) {
+                        let bytes = f.jpeg.len();
+                        if let Ok(img) = image::load_from_memory_with_format(&f.jpeg, image::ImageFormat::Jpeg) {
+                            let img = img.to_rgba8();
+                            let (w, h) = (img.width() as usize, img.height() as usize);
+                            let _ = ev_tx.send(Event::Frame { seq: f.seq, rgba: img.into_raw(), w, h, full: (f.width, f.height), bytes });
+                        }
+                    }
+                }
+                _ => {}
+            }
+            wake();
+        }
+    })();
+    ended.store(true, std::sync::atomic::Ordering::SeqCst);
+    let _ = c.shutdown(std::net::Shutdown::Both);
+    if app_gone.load(std::sync::atomic::Ordering::SeqCst) {
+        return End::App;
+    }
+    End::Retry { reason: r.err().unwrap_or_else(|| "closed".into()), found: true }
 }
 
 /// Send a few messages in a short session (for example: ask one PC to wake another).

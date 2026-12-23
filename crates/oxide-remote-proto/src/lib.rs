@@ -19,6 +19,7 @@
 pub mod cpace;
 pub mod handshake;
 pub mod perms;
+pub mod sender;
 pub mod watch;
 
 use std::io::{Read, Write};
