@@ -1,8 +1,8 @@
 //! Unix-socket IPC server (see oxide-ipc for the protocol).
-use std::io::{BufRead, BufReader, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use oxide_ipc::{Request, Response};
@@ -58,37 +58,109 @@ fn listen(handle: &LoopHandle<'static, Oxide>) {
     OUR_INO.store(std::fs::metadata(&path).map(|m| m.ino()).unwrap_or(0), Ordering::Relaxed);
     listener.set_nonblocking(true).ok();
     info!("ipc listening on {}", path.display());
-    let res = handle.insert_source(Generic::new(listener, Interest::READ, Mode::Level), |_, listener, state| {
+    let h = handle.clone();
+    let res = handle.insert_source(Generic::new(listener, Interest::READ, Mode::Level), move |_, listener, _state| {
         while let Ok((stream, _)) = listener.accept() {
-            stream.set_nonblocking(false).ok();
-            stream.set_read_timeout(Some(Duration::from_millis(200))).ok();
-            let mut line = String::new();
-            if BufReader::new(&stream).read_line(&mut line).is_err() {
-                continue;
-            }
-            let resp = match serde_json::from_str::<Request>(&line) {
-                Ok(r @ (Request::Subscribe | Request::SubscribeShell)) => {
-                    let shell = matches!(r, Request::SubscribeShell);
-                    // keep the stream: it receives a `state` line now and on every change
-                    let resp = Response::State { state: state.state_info() };
-                    let mut out = serde_json::to_string(&resp).unwrap_or_default();
-                    out.push('\n');
-                    if stream.set_nonblocking(true).is_ok() && (&stream).write_all(out.as_bytes()).is_ok() {
-                        state.ipc_subs.push(crate::state::Sub { stream, out: vec![], latest: None, shell, stuck: None });
-                    }
-                    continue;
-                }
-                Ok(req) => state.handle_ipc(req),
-                Err(e) => Response::Error { message: format!("bad request: {e}") },
-            };
-            let mut out = serde_json::to_string(&resp).unwrap_or_default();
-            out.push('\n');
-            let _ = (&stream).write_all(out.as_bytes());
+            serve(&h, stream);
         }
         Ok(PostAction::Continue)
     });
     if let Err(e) = res {
         warn!("ipc source: {e}");
+    }
+}
+
+/// longest request line; a client that sends more is dropped
+const MAX_LINE: usize = 1 << 20;
+/// at most this many `subscribe` connections at once
+const MAX_SUBS: usize = 32;
+/// at most this many connections waiting for their request line
+const MAX_CONNS: usize = 64;
+static CONNS: AtomicUsize = AtomicUsize::new(0);
+
+/// One open connection (counted while its event source lives).
+struct Conn;
+impl Drop for Conn {
+    fn drop(&mut self) {
+        CONNS.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+/// Read a connection's request without blocking the compositor: the stream is its own event source and its bytes are
+/// collected until a whole line is there (a slow or silent client costs nothing but a file descriptor).
+fn serve(handle: &LoopHandle<'static, Oxide>, stream: UnixStream) {
+    if CONNS.load(Ordering::Relaxed) >= MAX_CONNS {
+        return warn!("ipc: too many open connections, refusing one");
+    }
+    if stream.set_nonblocking(true).is_err() {
+        return;
+    }
+    CONNS.fetch_add(1, Ordering::Relaxed);
+    let conn = Conn;
+    let mut buf: Vec<u8> = Vec::new();
+    let res = handle.insert_source(Generic::new(stream, Interest::READ, Mode::Level), move |_, stream, state| {
+        let _conn = &conn;
+        let s: &UnixStream = stream;
+        let mut chunk = [0u8; 8192];
+        loop {
+            match (&*s).read(&mut chunk) {
+                Ok(0) => {
+                    // closed without a newline: what came is the request
+                    if !buf.is_empty() {
+                        answer(state, s, &buf);
+                    }
+                    return Ok(PostAction::Remove);
+                }
+                Ok(n) => {
+                    buf.extend_from_slice(&chunk[..n]);
+                    if let Some(end) = buf.iter().position(|&b| b == b'\n') {
+                        answer(state, s, &buf[..end]);
+                        return Ok(PostAction::Remove);
+                    }
+                    if buf.len() > MAX_LINE {
+                        warn!("ipc: request longer than 1 MiB, dropping the client");
+                        return Ok(PostAction::Remove);
+                    }
+                }
+                Err(e) if e.kind() == ErrorKind::WouldBlock => return Ok(PostAction::Continue),
+                Err(e) if e.kind() == ErrorKind::Interrupted => {}
+                Err(_) => return Ok(PostAction::Remove),
+            }
+        }
+    });
+    if let Err(e) = res {
+        warn!("ipc connection source: {e}");
+    }
+}
+
+/// Answer one request line. A subscriber keeps a copy of the stream (non-blocking, see `flush_subs`); any other reply is
+/// written with a short timeout so a client that does not read cannot hold the compositor.
+fn answer(state: &mut Oxide, stream: &UnixStream, line: &[u8]) {
+    let line = String::from_utf8_lossy(line);
+    let resp = match serde_json::from_str::<Request>(line.trim()) {
+        Ok(r @ (Request::Subscribe | Request::SubscribeShell)) => {
+            if state.ipc_subs.len() >= MAX_SUBS {
+                Response::Error { message: format!("too many subscribers (at most {MAX_SUBS})") }
+            } else {
+                let shell = matches!(r, Request::SubscribeShell);
+                // keep the stream: it receives a `state` line now and on every change
+                let resp = Response::State { state: state.state_info() };
+                let mut out = serde_json::to_string(&resp).unwrap_or_default();
+                out.push('\n');
+                if let Ok(stream) = stream.try_clone() {
+                    state.ipc_subs.push(crate::state::Sub { stream, out: out.into_bytes(), latest: None, shell, stuck: None });
+                    state.flush_subs();
+                }
+                return;
+            }
+        }
+        Ok(req) => state.handle_ipc(req),
+        Err(e) => Response::Error { message: format!("bad request: {e}") },
+    };
+    let mut out = serde_json::to_string(&resp).unwrap_or_default();
+    out.push('\n');
+    if stream.set_nonblocking(false).is_ok() && stream.set_write_timeout(Some(Duration::from_millis(500))).is_ok() {
+        let _ = (&*stream).write_all(out.as_bytes());
     }
 }
 
@@ -257,7 +329,6 @@ impl Oxide {
     /// Write what the subscribers can take now. A full socket is not an error: what is left waits (a line that was half written is
     /// finished first, then the newest state). Dropped only when the connection is gone, or has taken nothing for ten seconds.
     pub fn flush_subs(&mut self) {
-        use std::io::{ErrorKind, Write};
         self.ipc_subs.retain_mut(|s| {
             loop {
                 if s.out.is_empty() {

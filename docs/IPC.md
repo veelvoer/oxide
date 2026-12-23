@@ -1,8 +1,13 @@
 # IPC and scripting
 
-Oxide listens on a Unix socket, `$XDG_RUNTIME_DIR/oxide.sock` (override with `OXIDE_SOCKET`). The protocol is
-newline-delimited JSON: send one request, read one response (`subscribe` keeps the connection open and pushes a
-`state` response after every change).
+Oxide listens on a Unix socket, `$XDG_RUNTIME_DIR/oxide.sock` (override with `OXIDE_SOCKET`). Without
+`XDG_RUNTIME_DIR` it is `/tmp/oxide-<uid>/oxide.sock`; that directory is created with mode 0700 and is not used when it
+is not a directory owned by you (then IPC is off: set `XDG_RUNTIME_DIR`). The protocol is newline-delimited JSON: send
+one request, read one response (`subscribe` keeps the connection open and pushes a `state` response after every change).
+
+Limits: a request line is at most 1 MiB (a longer one closes the connection), at most 32 subscribers at once (the
+33rd gets an error), and a client that does not read its reply within half a second loses it. Reading requests never
+blocks the compositor.
 
 ## oxide-ctl
 
