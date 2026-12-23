@@ -141,6 +141,7 @@ pub fn desktop(app: &mut App, ui: &mut Ui) {
     });
     card(ui, "Places", |ui| {
         toggle_row(ui, "Remember where programs were", "A program opens on the workspace where you last had it (and, when it floats, in the same place).", true, &mut d.restore_places);
+        toggle_row(ui, "Reopen programs at login", "The programs that were open when you logged out start again, each on its workspace (and, when it floated, in the same place).", true, &mut d.restore_session);
     });
 }
 

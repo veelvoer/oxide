@@ -202,6 +202,66 @@ fn portal_checks(family: &str) {
     }
 }
 
+/// `oxide-ctl session save|show|clear`: the session restored at login (`desktop.restore_session`).
+pub fn session(cmd: &str) -> ! {
+    use oxide_config::session;
+    match cmd {
+        "save" => {
+            let windows = match oxide_ipc::call(&oxide_ipc::Request::GetState) {
+                Ok(oxide_ipc::Response::State { state }) => state.windows,
+                _ => {
+                    eprintln!("Oxide is not answering");
+                    std::process::exit(1)
+                }
+            };
+            let cfg = oxide_config::Config::load().unwrap_or_default();
+            let scratch: Vec<String> = cfg.scratchpads.iter().flat_map(|s| s.apps.iter().map(|a| a.app_id.clone())).collect();
+            let mut cache = std::collections::HashMap::<String, String>::new();
+            let windows = windows
+                .into_iter()
+                .filter(|w| !w.app_id.is_empty() && w.workspace > 0 && w.workspace < oxide_config::SPECIAL_WS)
+                .filter(|w| !["org.quickshell", "quickshell", "oxide-wallpaper"].contains(&w.app_id.as_str()) && !scratch.iter().any(|s| s.eq_ignore_ascii_case(&w.app_id)))
+                .map(|w| {
+                    let command = cache.entry(w.app_id.clone()).or_insert_with(|| session::relaunch_command(&w.app_id, None)).clone();
+                    session::SessionWindow { geometry: w.floating.then_some(w.target), app_id: w.app_id, title: w.title, workspace: w.workspace, floating: w.floating, fullscreen: w.fullscreen, command }
+                })
+                .collect();
+            let s = session::Session { saved_at: session::now(), windows, ..Default::default() };
+            match session::save(&s) {
+                Ok(()) => println!("saved {} windows to {}", s.windows.len(), session::path().display()),
+                Err(e) => {
+                    eprintln!("cannot save: {e}");
+                    std::process::exit(1)
+                }
+            }
+            if !cfg.desktop.restore_session {
+                println!("note: desktop.restore_session is off, nothing is reopened at login (Settings > Desktop > Reopen programs at login)");
+            }
+        }
+        "show" => match session::load() {
+            Some(s) => {
+                println!("{} ({} windows)", session::path().display(), s.windows.len());
+                for w in &s.windows {
+                    let place = match (w.floating, w.geometry) {
+                        (true, Some(g)) => format!("floating {}x{} at {},{}", g[2], g[3], g[0], g[1]),
+                        _ => "tiled".into(),
+                    };
+                    println!("  ws {:<3} {:<28} {}{}  -> {}", w.workspace, w.app_id, place, if w.fullscreen { ", fullscreen" } else { "" }, if w.command.is_empty() { "(no command: not reopened)" } else { &w.command });
+                }
+            }
+            None => println!("no saved session ({})", session::path().display()),
+        },
+        _ => {
+            if let Err(e) = session::clear() {
+                eprintln!("cannot remove {}: {e}", session::path().display());
+                std::process::exit(1)
+            }
+            println!("cleared");
+        }
+    }
+    std::process::exit(0)
+}
+
 /// Print the name of the focused screen (xdg-desktop-portal-wlr's chooser when nothing better is installed).
 pub fn focused_output() -> ! {
     if let Ok(oxide_ipc::Response::State { state }) = oxide_ipc::call(&oxide_ipc::Request::GetState) {

@@ -18,6 +18,7 @@ pub mod import_niri;
 pub mod import_sway;
 pub mod material;
 pub mod portals;
+pub mod session;
 pub mod theme;
 
 /// Workspace id used for the special (scratchpad) workspace.
@@ -672,6 +673,9 @@ pub struct DesktopCfg {
     pub night: NightLight,
     /// A program opens where it was the last time you used it (workspace, and floating size and place). Off: it opens where the layout puts it.
     pub restore_places: bool,
+    /// Programs that were open at logout start again at the next login, on their workspace (session.json in
+    /// $XDG_STATE_HOME/oxide, saved every minute and at quit). Off by default.
+    pub restore_session: bool,
     /// Console mode: a game controller moves the pointer, clicks and switches windows (see pad.rs for the buttons).
     pub console: bool,
 }
