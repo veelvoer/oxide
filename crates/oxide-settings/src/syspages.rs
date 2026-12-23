@@ -22,6 +22,24 @@ fn unavailable(ui: &mut Ui, text: &str) {
     });
 }
 
+/// What is wrong and the exact command that fixes it, with a button to copy that command.
+fn problem_card(ui: &mut Ui, p: &sys::Problem) {
+    card(ui, "", |ui| {
+        ui.add_space(14.0);
+        ui.add(egui::Label::new(RichText::new(&p.text).color(MUTED())).wrap());
+        if !p.fix.is_empty() {
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                ui.add(egui::Label::new(RichText::new(&p.fix).monospace()).wrap());
+                if ghost_button(ui, "Copy").clicked() {
+                    ui.ctx().copy_text(p.fix.clone());
+                }
+            });
+        }
+        ui.add_space(14.0);
+    });
+}
+
 // ------------------------------------------------------------------ Wi-Fi
 
 pub fn wifi(app: &mut App, ui: &mut Ui) {
@@ -29,7 +47,21 @@ pub fn wifi(app: &mut App, ui: &mut Ui) {
     let ctx = app.ctx.clone();
     let Some(st) = app.wifi.value.clone() else { return loading(ui, "Wi-Fi") };
     if !st.available {
-        return unavailable(ui, "NetworkManager (nmcli) was not found, so Wi-Fi cannot be managed here.");
+        return match &st.problem {
+            Some(p) => problem_card(ui, p),
+            None => unavailable(ui, "NetworkManager (nmcli) was not found, so Wi-Fi cannot be managed here."),
+        };
+    }
+    if st.device.is_empty() {
+        return unavailable(ui, "This computer has no Wi-Fi adapter (or its driver is missing). A wired connection needs nothing here.");
+    }
+    // the network refused the password: ask for it again
+    if let Some(ssid) = sys::wifi_take_auth_failure() {
+        app.wifi_target = Some(ssid);
+        app.wifi_password.clear();
+    }
+    if st.blocked {
+        problem_card(ui, &sys::Problem { text: "The Wi-Fi radio is switched off by a key, a switch or airplane mode (rfkill). Unblock it with:".into(), fix: sys::FIX_RFKILL.into() });
     }
 
     card(ui, "", |ui| {
@@ -52,10 +84,12 @@ pub fn wifi(app: &mut App, ui: &mut Ui) {
         }
         for (n, net) in st.nets.iter().enumerate() {
             let last = n + 1 == st.nets.len();
+            let connecting = sys::wifi_connecting(&net.ssid);
             let help = format!(
-                "{}{}",
-                if net.active { "Connected  -  " } else if net.saved { "Saved  -  " } else { "" },
+                "{}{}  -  {}%",
+                if connecting { "Connecting…  -  " } else if net.active { "Connected  -  " } else if net.saved { "Saved  -  " } else { "" },
                 if net.secured { "Secured" } else { "Open" },
+                net.signal,
             );
             let wifi_icon = match net.signal { 0..=25 => "wifi-strength-1", 26..=50 => "wifi-strength-2", 51..=75 => "wifi-strength-3", _ => "wifi-strength-4" };
             let prompting = app.wifi_target.as_deref() == Some(net.ssid.as_str());
@@ -65,17 +99,14 @@ pub fn wifi(app: &mut App, ui: &mut Ui) {
                         let dev = st.device.clone();
                         app.jobs.spawn(&ctx, "Disconnect", move || sys::run("nmcli", &["dev", "disconnect", &dev]).map(|_| "Disconnected".into()));
                     }
+                } else if connecting {
+                    ui.add_enabled(false, egui::Button::new("Connecting…"));
+                    ui.spinner();
                 } else if primary_button(ui, "Connect").clicked() {
                     if net.saved || !net.secured {
-                        let ssid = net.ssid.clone();
-                        let saved = net.saved;
-                        app.jobs.spawn(&ctx, &format!("Connecting to {}", net.ssid), move || {
-                            if saved {
-                                sys::run("nmcli", &["connection", "up", "id", &ssid]).map(|_| format!("Connected to {ssid}"))
-                            } else {
-                                sys::run("nmcli", &["dev", "wifi", "connect", &ssid]).map(|_| format!("Connected to {ssid}"))
-                            }
-                        });
+                        let (ssid, security, profile) = (net.ssid.clone(), net.security.clone(), net.profile.clone());
+                        sys::wifi_connect_begin(&ssid);
+                        app.jobs.spawn(&ctx, &format!("Connecting to {}", net.ssid), move || sys::wifi_connect(&ssid, &security, None, &profile, false));
                     } else {
                         app.wifi_target = Some(net.ssid.clone());
                         app.wifi_password.clear();
@@ -92,10 +123,11 @@ pub fn wifi(app: &mut App, ui: &mut Ui) {
                         app.wifi_target = None;
                     }
                     if go && !app.wifi_password.is_empty() {
-                        let (ssid, security, pw) = (net.ssid.clone(), net.security.clone(), std::mem::take(&mut app.wifi_password));
+                        let (ssid, security, profile, pw) = (net.ssid.clone(), net.security.clone(), net.profile.clone(), std::mem::take(&mut app.wifi_password));
                         app.wifi_target = None;
+                        sys::wifi_connect_begin(&ssid);
                         // the password goes to nmcli on stdin, not on its command line
-                        app.jobs.spawn(&ctx, &format!("Connecting to {}", net.ssid), move || sys::wifi_join_secret(&ssid, &security, &pw, false, None));
+                        app.jobs.spawn(&ctx, &format!("Connecting to {}", net.ssid), move || sys::wifi_connect(&ssid, &security, Some(pw), &profile, false));
                     }
                 });
                 ui.add_space(10.0);
@@ -106,10 +138,15 @@ pub fn wifi(app: &mut App, ui: &mut Ui) {
         }
         ui.add_space(8.0);
         ui.horizontal(|ui| {
+            // the periodic refresh only reads what NetworkManager already knows; a real scan happens here
             if ghost_button(ui, "Scan").clicked() {
-                app.jobs.spawn(&ctx, "Scan", || sys::run("nmcli", &["dev", "wifi", "rescan"]).map(|_| "Scanning...".into()));
+                app.jobs.spawn(&ctx, "Scan", || {
+                    sys::run("nmcli", &["dev", "wifi", "rescan"])?;
+                    std::thread::sleep(std::time::Duration::from_secs(4));
+                    Ok(String::new())
+                });
             }
-            if app.wifi.busy() {
+            if app.wifi.busy() || app.jobs.busy() {
                 ui.spinner();
             }
         });
@@ -131,22 +168,23 @@ pub fn wifi(app: &mut App, ui: &mut Ui) {
     }
 
     card(ui, "Saved networks (advanced)", |ui| {
-        if st.saved.is_empty() {
+        if st.profiles.is_empty() {
             ui.add_space(14.0);
             ui.label(RichText::new("No saved networks.").color(MUTED()));
             ui.add_space(14.0);
         }
-        for (n, (name, auto)) in st.saved.iter().enumerate() {
-            row(ui, name, "Join automatically when in range.", n + 1 == st.saved.len(), |ui| {
+        for (n, p) in st.profiles.iter().enumerate() {
+            let title = if p.name == p.ssid { p.name.clone() } else { format!("{} ({})", p.name, p.ssid) };
+            row(ui, &title, "Join automatically when in range.", n + 1 == st.profiles.len(), |ui| {
                 if ghost_button(ui, "Forget").clicked() {
-                    let name = name.clone();
-                    app.jobs.spawn(&ctx, "Forget network", move || sys::run("nmcli", &["connection", "delete", "id", &name]).map(|_| format!("Forgot {name}")));
+                    let (uuid, name) = (p.uuid.clone(), p.name.clone());
+                    app.jobs.spawn(&ctx, "Forget network", move || sys::run("nmcli", &["connection", "delete", "uuid", &uuid]).map(|_| format!("Forgot {name}")));
                 }
-                let mut a = *auto;
+                let mut a = p.autoconnect;
                 if switch(ui, &mut a).changed() {
-                    let name = name.clone();
+                    let uuid = p.uuid.clone();
                     app.jobs.spawn(&ctx, "Auto connect", move || {
-                        sys::run("nmcli", &["connection", "modify", "id", &name, "connection.autoconnect", if a { "yes" } else { "no" }]).map(|_| "Updated".into())
+                        sys::run("nmcli", &["connection", "modify", "uuid", &uuid, "connection.autoconnect", if a { "yes" } else { "no" }]).map(|_| "Updated".into())
                     });
                 }
             });
@@ -158,14 +196,10 @@ pub fn wifi(app: &mut App, ui: &mut Ui) {
         row(ui, "Password", "Leave empty for an open network.", true, |ui| {
             if primary_button(ui, "Connect").clicked() && !app.wifi_hidden_ssid.is_empty() {
                 let (ssid, pw) = (app.wifi_hidden_ssid.clone(), std::mem::take(&mut app.wifi_hidden_pw));
-                app.jobs.spawn(&ctx, "Hidden network", move || {
-                    if pw.is_empty() {
-                        sys::run("nmcli", &["dev", "wifi", "connect", &ssid, "hidden", "yes"]).map(|_| format!("Connected to {ssid}"))
-                    } else {
-                        // the password goes to nmcli on stdin, not on its command line
-                        sys::wifi_join_secret(&ssid, "", &pw, true, None)
-                    }
-                });
+                let profile = st.profiles.iter().find(|p| p.ssid == ssid).map(|p| p.uuid.clone()).unwrap_or_default();
+                sys::wifi_connect_begin(&ssid);
+                // the password goes to nmcli on stdin, not on its command line
+                app.jobs.spawn(&ctx, "Hidden network", move || sys::wifi_connect(&ssid, "", (!pw.is_empty()).then_some(pw), &profile, true));
             }
             ui.add(egui::TextEdit::singleline(&mut app.wifi_hidden_pw).password(true).desired_width(180.0));
         });
@@ -179,7 +213,13 @@ pub fn bluetooth(app: &mut App, ui: &mut Ui) {
     let ctx = app.ctx.clone();
     let Some(st) = app.bt.value.clone() else { return loading(ui, "Bluetooth") };
     if !st.available {
-        return unavailable(ui, "No Bluetooth adapter was found (or bluetoothctl is missing).");
+        return match &st.problem {
+            Some(p) => problem_card(ui, p),
+            None => unavailable(ui, "No Bluetooth adapter was found (or bluetoothctl is missing)."),
+        };
+    }
+    if st.blocked {
+        problem_card(ui, &sys::Problem { text: "Bluetooth is switched off by a key or airplane mode (rfkill). Unblock it with:".into(), fix: sys::FIX_RFKILL.into() });
     }
 
     card(ui, "", |ui| {
@@ -187,7 +227,7 @@ pub fn bluetooth(app: &mut App, ui: &mut Ui) {
         toggle_row(ui, "Bluetooth", "Turn the adapter on or off.", true, &mut on);
         if on != st.powered {
             let arg = if on { "on" } else { "off" };
-            app.jobs.spawn(&ctx, "Bluetooth", move || sys::run("bluetoothctl", &["power", arg]).map(|_| format!("Bluetooth turned {arg}")));
+            app.jobs.spawn(&ctx, "Bluetooth", move || sys::run("bluetoothctl", &["power", arg]).map(|_| format!("Bluetooth turned {arg}")).map_err(|e| sys::bt_error(&e)));
         }
     });
     if !st.powered {
@@ -217,18 +257,18 @@ pub fn bluetooth(app: &mut App, ui: &mut Ui) {
                 }
                 if d.connected {
                     if ghost_button(ui, "Disconnect").clicked() {
-                        app.jobs.spawn(&ctx, "Disconnect", move || sys::run("bluetoothctl", &["disconnect", &mac]).map(|_| "Disconnected".into()));
+                        app.jobs.spawn(&ctx, "Disconnect", move || sys::run_timeout("bluetoothctl", &["disconnect", &mac], 15).map(|_| "Disconnected".into()).map_err(|e| sys::bt_error(&e)));
                     }
                     tag(ui, "connected", GOOD());
                 } else if d.paired {
                     if primary_button(ui, "Connect").clicked() {
-                        app.jobs.spawn(&ctx, "Connecting", move || sys::run("bluetoothctl", &["connect", &mac]).map(|_| "Connected".into()));
+                        app.jobs.spawn(&ctx, "Connecting", move || sys::run_timeout("bluetoothctl", &["connect", &mac], 30).map(|_| "Connected".into()).map_err(|e| sys::bt_error(&e)));
                     }
                 } else if primary_button(ui, "Pair").clicked() {
                     app.jobs.spawn(&ctx, "Pairing", move || {
-                        sys::run("bluetoothctl", &["pair", &mac])?;
+                        sys::run_timeout("bluetoothctl", &["pair", &mac], 40).map_err(|e| sys::bt_error(&e))?;
                         let _ = sys::run("bluetoothctl", &["trust", &mac]);
-                        sys::run("bluetoothctl", &["connect", &mac]).map(|_| "Paired and connected".into())
+                        sys::run_timeout("bluetoothctl", &["connect", &mac], 30).map(|_| "Paired and connected".into()).map_err(|e| sys::bt_error(&e))
                     });
                 }
             });
@@ -236,7 +276,7 @@ pub fn bluetooth(app: &mut App, ui: &mut Ui) {
         ui.add_space(8.0);
         ui.horizontal(|ui| {
             if ghost_button(ui, "Scan for devices").clicked() {
-                app.jobs.spawn(&ctx, "Scan", || sys::run("bluetoothctl", &["--timeout", "8", "scan", "on"]).map(|_| "Scan finished".into()));
+                app.jobs.spawn(&ctx, "Scan", || sys::run_timeout("bluetoothctl", &["--timeout", "8", "scan", "on"], 15).map(|_| "Scan finished".into()).map_err(|e| sys::bt_error(&e)));
             }
             if app.jobs.busy() {
                 ui.spinner();
@@ -305,7 +345,10 @@ pub fn sound(app: &mut App, ui: &mut Ui) {
     let ctx = app.ctx.clone();
     let Some(st) = app.audio.value.clone() else { return loading(ui, "audio devices") };
     if !st.available {
-        return unavailable(ui, "PipeWire (wpctl) was not found, so sound cannot be managed here.");
+        return match &st.problem {
+            Some(p) => problem_card(ui, p),
+            None => unavailable(ui, "PipeWire (wpctl) was not found, so sound cannot be managed here."),
+        };
     }
     device_list(app, ui, "Output", &st.sinks, false);
     device_list(app, ui, "Input", &st.sources, true);

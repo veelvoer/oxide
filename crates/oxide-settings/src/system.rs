@@ -4,22 +4,86 @@
 use std::{
     io::{Read, Write},
     process::{Command, Stdio},
-    sync::mpsc::{channel, Receiver},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc::{channel, Receiver},
+        Mutex,
+    },
     time::{Duration, Instant},
 };
 
 use eframe::egui::Context;
 
 /// Run a command; stdout on success, stderr (or a generic message) on failure.
+/// Gives up (and kills the command) after 8 seconds, so a hung tool cannot keep a page spinning.
 pub fn run(cmd: &str, args: &[&str]) -> Result<String, String> {
-    match Command::new(cmd).args(args).output() {
-        Ok(o) if o.status.success() => Ok(String::from_utf8_lossy(&o.stdout).into_owned()),
-        Ok(o) => {
-            let err = String::from_utf8_lossy(&o.stderr).trim().to_string();
-            let out = String::from_utf8_lossy(&o.stdout).trim().to_string();
-            Err(if !err.is_empty() { err } else if !out.is_empty() { out } else { format!("{cmd} failed") })
-        }
-        Err(_) => Err(format!("{cmd} is not installed")),
+    run_input(cmd, args, None, Duration::from_secs(8))
+}
+
+/// `run` with a longer (or shorter) time limit, for slow actions such as joining a network or pairing.
+pub fn run_timeout(cmd: &str, args: &[&str], secs: u64) -> Result<String, String> {
+    run_input(cmd, args, None, Duration::from_secs(secs))
+}
+
+/// The error of a command that could not be started at all.
+pub fn not_installed(err: &str) -> bool {
+    err.ends_with(" is not installed")
+}
+
+/// Why a page has nothing to manage: what is wrong in plain words and, when there is one, the command that fixes it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Problem {
+    pub text: String,
+    pub fix: String,
+}
+
+impl Problem {
+    fn new(text: impl Into<String>, fix: impl Into<String>) -> Option<Self> {
+        Some(Self { text: text.into(), fix: fix.into() })
+    }
+}
+
+pub const FIX_NM: &str = "sudo systemctl enable --now NetworkManager";
+pub const FIX_BT: &str = "sudo systemctl enable --now bluetooth";
+pub const FIX_RFKILL: &str = "rfkill unblock all";
+pub const FIX_PIPEWIRE: &str = "systemctl --user enable --now pipewire pipewire-pulse wireplumber";
+
+/// What a failing `nmcli` means for the Wi-Fi page.
+fn nm_problem(err: &str) -> Option<Problem> {
+    if not_installed(err) {
+        Problem::new("NetworkManager (nmcli) is not installed, so Wi-Fi cannot be managed here. Install NetworkManager, then start it:", FIX_NM)
+    } else if err.contains("NetworkManager is not running") || err.contains("Could not create NMClient") {
+        Problem::new("NetworkManager is installed but not running. Start it with:", FIX_NM)
+    } else if err.contains("did not answer") {
+        Problem::new("NetworkManager does not answer. Restart it with:", "sudo systemctl restart NetworkManager")
+    } else {
+        Problem::new(format!("nmcli failed: {err}"), "")
+    }
+}
+
+/// Plain words for an `nmcli` error while joining a network, and whether it was the password.
+pub fn wifi_error(raw: &str) -> (String, bool) {
+    let e = raw.trim().trim_start_matches("Error: ");
+    let has = |k: &str| e.contains(k);
+    if has("Secrets were required") || has("802-1x supplicant") || has("wrong password") || has("4-way handshake") {
+        ("Wrong password (or the network asked for one). Try again.".into(), true)
+    } else if has("psk: property is invalid") || has("wep-key0: property is invalid") {
+        ("That password cannot be right: a Wi-Fi password has 8 to 63 characters.".into(), true)
+    } else if has("No network with SSID") {
+        ("That network is not in range any more. Move closer or press Scan.".into(), false)
+    } else if has("NetworkManager is not running") {
+        (format!("NetworkManager is not running. Start it with: {FIX_NM}"), false)
+    } else if has("Not authorized") || has("not authorized") {
+        ("You are not allowed to change network settings (polkit said no).".into(), false)
+    } else if has("IP configuration could not be reserved") {
+        ("Joined the network, but it gave this computer no address (DHCP). Try again or restart the router.".into(), false)
+    } else if has("did not answer") {
+        ("NetworkManager took too long to answer. Try again.".into(), false)
+    } else if has("Connection activation failed") {
+        let why = e.rsplit_once(": ").map(|(_, w)| w.trim_end_matches('.')).unwrap_or("");
+        (if why.is_empty() { "Could not join the network.".into() } else { format!("Could not join the network: {why}.") }, false)
+    } else {
+        (e.to_string(), false)
     }
 }
 
@@ -175,6 +239,16 @@ pub struct WifiNet {
     pub secured: bool,
     pub active: bool,
     pub saved: bool,
+    /// UUID of the saved profile for this network (matched on its SSID, not its name), or empty
+    pub profile: String,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct WifiProfile {
+    pub name: String,
+    pub uuid: String,
+    pub ssid: String,
+    pub autoconnect: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -188,11 +262,15 @@ pub struct WifiDetails {
 #[derive(Clone, Debug, Default)]
 pub struct WifiState {
     pub available: bool,
+    /// why `available` is false (NetworkManager missing or stopped)
+    pub problem: Option<Problem>,
     pub enabled: bool,
+    /// the radio is switched off by hardware or rfkill
+    pub blocked: bool,
     pub device: String,
     pub nets: Vec<WifiNet>,
-    /// Saved wifi profiles: (name, autoconnect)
-    pub saved: Vec<(String, bool)>,
+    /// Saved Wi-Fi profiles
+    pub profiles: Vec<WifiProfile>,
     pub details: Option<WifiDetails>,
 }
 
@@ -214,28 +292,58 @@ pub fn split_terse(line: &str) -> Vec<String> {
     out
 }
 
+/// SSID of each saved profile by UUID: asked once per profile, not on every refresh.
+static PROFILE_SSIDS: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+/// The first network list of this run may ask for a scan; later refreshes use what NetworkManager already knows.
+static LISTED_ONCE: AtomicBool = AtomicBool::new(false);
+
+fn profile_ssid(uuid: &str) -> String {
+    if let Some((_, ssid)) = PROFILE_SSIDS.lock().unwrap().iter().find(|(u, _)| u == uuid) {
+        return ssid.clone();
+    }
+    let ssid = run("nmcli", &["-g", "802-11-wireless.ssid", "connection", "show", "uuid", uuid]).map(|s| s.trim().to_string()).unwrap_or_default();
+    if !ssid.is_empty() {
+        PROFILE_SSIDS.lock().unwrap().push((uuid.to_string(), ssid.clone()));
+    }
+    ssid
+}
+
 pub fn wifi_state() -> WifiState {
-    let Ok(radio) = run("nmcli", &["radio", "wifi"]) else { return WifiState::default() };
-    let mut st = WifiState { available: true, enabled: radio.trim() == "enabled", ..Default::default() };
+    let radio = match run("nmcli", &["-t", "-f", "WIFI-HW,WIFI", "radio"]) {
+        Ok(r) => r,
+        Err(e) => return WifiState { problem: nm_problem(&e), ..Default::default() },
+    };
+    let f = split_terse(radio.lines().next().unwrap_or("").trim());
+    let mut st = WifiState {
+        available: true,
+        enabled: f.get(1).is_some_and(|w| w == "enabled"),
+        blocked: f.first().is_some_and(|hw| hw == "disabled"),
+        ..Default::default()
+    };
 
     if let Ok(devs) = run("nmcli", &["-t", "-f", "DEVICE,TYPE", "dev"]) {
         st.device = devs.lines().map(split_terse).find(|f| f.get(1).is_some_and(|t| t == "wifi")).map(|f| f[0].clone()).unwrap_or_default();
     }
-    if let Ok(conns) = run("nmcli", &["-t", "-f", "NAME,TYPE,AUTOCONNECT", "connection", "show"]) {
+    if let Ok(conns) = run("nmcli", &["-t", "-f", "NAME,UUID,TYPE,AUTOCONNECT", "connection", "show"]) {
         for f in conns.lines().map(split_terse) {
-            if f.len() >= 3 && f[1] == "802-11-wireless" {
-                st.saved.push((f[0].clone(), f[2] == "yes"));
+            if f.len() >= 4 && f[2] == "802-11-wireless" {
+                // a profile's name is often not its network's name ("Home 1", "eduroam-2"): match on the SSID inside
+                let ssid = profile_ssid(&f[1]);
+                st.profiles.push(WifiProfile { ssid: if ssid.is_empty() { f[0].clone() } else { ssid }, name: f[0].clone(), uuid: f[1].clone(), autoconnect: f[3] == "yes" });
             }
         }
     }
     if st.enabled {
-        if let Ok(list) = run("nmcli", &["-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "dev", "wifi", "list"]) {
+        let rescan = if LISTED_ONCE.swap(true, Ordering::Relaxed) { "no" } else { "auto" };
+        if let Ok(list) = run("nmcli", &["-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "dev", "wifi", "list", "--rescan", rescan]) {
             for f in list.lines().map(split_terse) {
                 if f.len() < 4 || f[1].is_empty() {
                     continue;
                 }
+                let profile = st.profiles.iter().find(|p| p.ssid == f[1]).map(|p| p.uuid.clone()).unwrap_or_default();
                 let net = WifiNet {
-                    saved: st.saved.iter().any(|(n, _)| *n == f[1]),
+                    saved: !profile.is_empty(),
+                    profile,
                     ssid: f[1].clone(),
                     signal: f[2].parse().unwrap_or(0),
                     secured: !f[3].is_empty() && f[3] != "--",
@@ -297,6 +405,53 @@ fn wifi_key_kind(security: &str) -> Result<(&'static str, &'static str), String>
     Ok((if wpa3_only { "sae" } else { "wpa-psk" }, "802-11-wireless-security.psk"))
 }
 
+/// Networks being joined right now, and the last one that failed on its password (the page asks again).
+static CONNECTING: Mutex<Vec<String>> = Mutex::new(Vec::new());
+static AUTH_FAILED: Mutex<Option<String>> = Mutex::new(None);
+
+/// Mark a network as being joined; call on the UI thread before spawning `wifi_connect`.
+pub fn wifi_connect_begin(ssid: &str) {
+    CONNECTING.lock().unwrap().push(ssid.to_string());
+}
+
+pub fn wifi_connecting(ssid: &str) -> bool {
+    CONNECTING.lock().unwrap().iter().any(|s| s == ssid)
+}
+
+/// The network whose password was refused since the last call.
+pub fn wifi_take_auth_failure() -> Option<String> {
+    AUTH_FAILED.lock().unwrap().take()
+}
+
+/// Join a network (a worker-thread job): with a password, through its saved profile, or as an open network.
+/// Errors come back in plain words; a refused password is remembered so the page asks for it again.
+pub fn wifi_connect(ssid: &str, security: &str, password: Option<String>, profile: &str, hidden: bool) -> Result<String, String> {
+    let r = match &password {
+        Some(pw) => wifi_join_secret(ssid, security, pw, hidden, Some(profile)),
+        None if !profile.is_empty() => run_timeout("nmcli", &["--wait", "30", "connection", "up", "uuid", profile], 40).map(|_| format!("Connected to {ssid}")),
+        None => {
+            let mut args = vec!["--wait", "30", "dev", "wifi", "connect", ssid];
+            if hidden {
+                args.extend(["hidden", "yes"]);
+            }
+            run_timeout("nmcli", &args, 40).map(|_| format!("Connected to {ssid}"))
+        }
+    };
+    {
+        let mut c = CONNECTING.lock().unwrap();
+        if let Some(i) = c.iter().position(|s| s == ssid) {
+            c.remove(i);
+        }
+    }
+    r.map_err(|e| {
+        let (msg, auth) = wifi_error(&e);
+        if auth {
+            *AUTH_FAILED.lock().unwrap() = Some(ssid.to_string());
+        }
+        msg
+    })
+}
+
 /// Join a network with a password. The password reaches nmcli on stdin (`passwd-file /dev/stdin`), never on
 /// the command line. Without a saved profile one is made first (no secret in it) and removed again when joining
 /// fails, as `nmcli dev wifi connect` does; NetworkManager stores the password once the network accepts it.
@@ -341,6 +496,10 @@ pub struct BtDevice {
 #[derive(Clone, Debug, Default)]
 pub struct BtState {
     pub available: bool,
+    /// why `available` is false (bluetoothctl missing, bluetoothd stopped, no adapter)
+    pub problem: Option<Problem>,
+    /// the adapter is switched off by rfkill (airplane mode, a key)
+    pub blocked: bool,
     pub powered: bool,
     pub discoverable: bool,
     pub pairable: bool,
@@ -348,25 +507,71 @@ pub struct BtState {
     pub devices: Vec<BtDevice>,
 }
 
+/// bluetoothctl with its own time limit: without bluetoothd it waits for it forever.
+fn btctl(args: &[&str]) -> Result<String, String> {
+    let mut a = vec!["--timeout", "3"];
+    a.extend_from_slice(args);
+    run_timeout("bluetoothctl", &a, 6)
+}
+
+fn bt_service_problem() -> Option<Problem> {
+    Problem::new("The Bluetooth service (bluetoothd) is not running. Start it with:", FIX_BT)
+}
+
+/// Plain words for a failing bluetoothctl action.
+pub fn bt_error(raw: &str) -> String {
+    if raw.contains("org.bluez.Error.Blocked") || raw.contains("rfkill") {
+        format!("Bluetooth is switched off by rfkill (airplane mode or a key). Run: {FIX_RFKILL}")
+    } else if raw.contains("No default controller") {
+        "No Bluetooth adapter was found.".into()
+    } else if raw.contains("Waiting to connect to bluetoothd") || raw.contains("did not answer") {
+        format!("The Bluetooth service (bluetoothd) does not answer. Run: {FIX_BT}")
+    } else if raw.contains("org.bluez.Error.AuthenticationFailed") || raw.contains("AuthenticationCanceled") {
+        "Pairing was refused or cancelled on the other device.".into()
+    } else if raw.contains("org.bluez.Error.Failed") || raw.contains("page-timeout") || raw.contains("Host is down") {
+        "The device did not answer. Make sure it is on, close by and in pairing mode.".into()
+    } else {
+        raw.trim().to_string()
+    }
+}
+
 pub fn bt_state() -> BtState {
-    let Ok(show) = run("bluetoothctl", &["show"]) else { return BtState::default() };
+    if !have("bluetoothctl") {
+        return BtState { problem: Problem::new("bluetoothctl is not installed (package bluez-utils or bluez), so Bluetooth cannot be managed here.", ""), ..Default::default() };
+    }
+    // with systemd, ask it first: that is instant, bluetoothctl would wait for a service that is not there
+    if std::path::Path::new("/run/systemd/system").exists() && have("systemctl") && run("systemctl", &["is-active", "bluetooth"]).map(|s| s.trim() != "active").unwrap_or(true) {
+        return BtState { problem: bt_service_problem(), ..Default::default() };
+    }
+    let show = match btctl(&["show"]) {
+        Ok(s) if s.contains("Waiting to connect to bluetoothd") && !s.contains("Controller") => return BtState { problem: bt_service_problem(), ..Default::default() },
+        Ok(s) => s,
+        Err(e) if e.contains("did not answer") || e.contains("Waiting to connect") => return BtState { problem: bt_service_problem(), ..Default::default() },
+        Err(e) if e.contains("No default controller") => String::new(),
+        Err(e) => return BtState { problem: Problem::new(format!("bluetoothctl failed: {}", bt_error(&e)), ""), ..Default::default() },
+    };
+    if !show.contains("Controller") {
+        return BtState { problem: Problem::new("No Bluetooth adapter was found. If it is switched off (airplane mode or a key), unblock it:", FIX_RFKILL), ..Default::default() };
+    }
     let field = |name: &str| show.lines().find_map(|l| l.trim().strip_prefix(&format!("{name}:")).map(|v| v.trim().to_string()));
     let mut st = BtState {
-        available: show.contains("Controller"),
+        problem: None,
+        blocked: field("PowerState").is_some_and(|p| p.contains("blocked")),
+        available: true,
         powered: field("Powered").as_deref() == Some("yes"),
         discoverable: field("Discoverable").as_deref() == Some("yes"),
         pairable: field("Pairable").as_deref() == Some("yes"),
         alias: field("Alias").unwrap_or_default(),
         devices: vec![],
     };
-    if let Ok(list) = run("bluetoothctl", &["devices"]) {
+    if let Ok(list) = btctl(&["devices"]) {
         for l in list.lines() {
             let mut p = l.splitn(3, ' ');
             if p.next() != Some("Device") {
                 continue;
             }
             let (Some(mac), name) = (p.next(), p.next().unwrap_or("")) else { continue };
-            let info = run("bluetoothctl", &["info", mac]).unwrap_or_default();
+            let info = btctl(&["info", mac]).unwrap_or_default();
             let yes = |k: &str| info.lines().any(|l| l.trim().strip_prefix(&format!("{k}:")).is_some_and(|v| v.trim() == "yes"));
             st.devices.push(BtDevice {
                 mac: mac.to_string(),
@@ -412,6 +617,8 @@ pub struct AudioCard {
 #[derive(Clone, Debug, Default)]
 pub struct AudioState {
     pub available: bool,
+    /// why `available` is false (wpctl missing or PipeWire not running)
+    pub problem: Option<Problem>,
     pub sinks: Vec<AudioDev>,
     pub sources: Vec<AudioDev>,
     pub streams: Vec<AudioStream>,
@@ -451,7 +658,19 @@ fn parse_wpctl(status: &str, section: &str) -> Vec<AudioDev> {
 }
 
 pub fn audio_state() -> AudioState {
-    let Ok(status) = run("wpctl", &["status"]) else { return AudioState::default() };
+    let status = match run("wpctl", &["status"]) {
+        Ok(s) => s,
+        Err(e) => {
+            let problem = if not_installed(&e) {
+                Problem::new("wpctl is not installed (package wireplumber), so sound cannot be managed here. Install PipeWire and WirePlumber, then start them:", FIX_PIPEWIRE)
+            } else if e.contains("connect") || e.contains("did not answer") {
+                Problem::new("PipeWire is not running (or WirePlumber is not). Start them with:", FIX_PIPEWIRE)
+            } else {
+                Problem::new(format!("wpctl failed: {e}"), "")
+            };
+            return AudioState { problem, ..Default::default() };
+        }
+    };
     let mut st = AudioState { available: true, ..Default::default() };
     st.sinks = parse_wpctl(&status, "Sinks:");
     st.sources = parse_wpctl(&status, "Sources:");
@@ -544,6 +763,22 @@ mod tests {
     fn terse_split_handles_escapes() {
         assert_eq!(split_terse("*:My\\:Net:77:WPA2"), vec!["*", "My:Net", "77", "WPA2"]);
         assert_eq!(split_terse(":Open::"), vec!["", "Open", "", ""]);
+    }
+
+    #[test]
+    fn nmcli_errors_in_plain_words() {
+        let (m, auth) = wifi_error("Error: Connection activation failed: (7) Secrets were required, but not provided.");
+        assert!(auth && m.starts_with("Wrong password"));
+        assert!(wifi_error("Error: Connection activation failed: Secrets were required, but not provided.").1);
+        assert!(wifi_error("Error: 802-11-wireless-security.psk: property is invalid.").1);
+        let (m, auth) = wifi_error("Error: No network with SSID 'Cafe' found.");
+        assert!(!auth && m.contains("not in range"));
+        assert!(wifi_error("Error: NetworkManager is not running.").0.contains(FIX_NM));
+        let (m, auth) = wifi_error("Error: Connection activation failed: The Wi-Fi network could not be found.");
+        assert!(!auth && m.contains("could not be found"));
+        assert_eq!(nm_problem("nmcli is not installed").unwrap().fix, FIX_NM);
+        assert!(nm_problem("Error: NetworkManager is not running.").unwrap().text.contains("not running"));
+        assert!(bt_error("Failed to set power on: org.bluez.Error.Blocked").contains(FIX_RFKILL));
     }
 
     #[test]
