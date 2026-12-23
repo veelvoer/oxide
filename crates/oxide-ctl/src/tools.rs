@@ -129,7 +129,6 @@ const CHECKS: &[Check] = &[
     Check { what: "NetworkManager (nmcli)", needed_for: "the Wi-Fi page and tile", bins: &["nmcli"], pkg: ("network-manager", "NetworkManager", "networkmanager"), required: false },
     Check { what: "BlueZ (bluetoothctl)", needed_for: "the Bluetooth page and tile", bins: &["bluetoothctl"], pkg: ("bluez", "bluez", "bluez"), required: false },
     Check { what: "A polkit agent", needed_for: "apps that ask for admin rights", bins: &["polkit-kde-authentication-agent-1", "lxqt-policykit-agent", "polkit-gnome-authentication-agent-1", "hyprpolkitagent"], pkg: ("policykit-1-gnome", "polkit-gnome", "polkit-gnome"), required: false },
-    Check { what: "xdg-desktop-portal", needed_for: "screen sharing and file pickers", bins: &["xdg-desktop-portal"], pkg: ("xdg-desktop-portal xdg-desktop-portal-gtk", "xdg-desktop-portal xdg-desktop-portal-gtk", "xdg-desktop-portal xdg-desktop-portal-gtk"), required: false },
 ];
 
 /// `oxide-ctl doctor`: what works, what is missing and how to install it.
@@ -164,6 +163,7 @@ pub fn doctor() -> ! {
             missing_required |= c.required;
         }
     }
+    portal_checks(family);
     let session = std::env::var("XDG_SESSION_TYPE").unwrap_or_default();
     println!("\n  session   {}", if session.is_empty() { "(not in a graphical session)" } else { &session });
     println!("  config    {}", oxide_config::Config::path().display());
@@ -172,6 +172,45 @@ pub fn doctor() -> ! {
     println!("  running   {}", if ok { "yes, Oxide answers" } else { "no (start Oxide to check the rest)" });
     println!("\nMissing optional tools only switch off the feature named next to them.");
     std::process::exit(if missing_required { 1 } else { 0 })
+}
+
+/// The portals live in libexec, not on PATH: checked by their files. Screen sharing needs all three.
+fn portal_checks(family: &str) {
+    let hint = |apt: &str, dnf: &str, pacman: &str| match family {
+        "apt" => format!("sudo apt install {apt}"),
+        "dnf" => format!("sudo dnf install {dnf}"),
+        "pacman" => format!("sudo pacman -S {pacman}"),
+        _ => format!("install: {dnf}"),
+    };
+    let line = |ok: bool, what: &str, detail: &str, install: String| {
+        if ok {
+            println!("  ok       {what:<42} {detail}");
+        } else {
+            println!("  missing  {what:<42} needed for {detail}\n           {install}");
+        }
+    };
+    let general = ["gtk", "kde", "gnome"].into_iter().find(|b| oxide_config::portals::backend_installed(b));
+    line(oxide_config::portals::portal_installed(), "xdg-desktop-portal", "screen sharing, file pickers, dark mode in apps", hint("xdg-desktop-portal", "xdg-desktop-portal", "xdg-desktop-portal"));
+    line(general.is_some(), "A portal backend (gtk, kde or gnome)", general.unwrap_or("file pickers and app settings (Flatpak, Electron)"), hint("xdg-desktop-portal-gtk", "xdg-desktop-portal-gtk", "xdg-desktop-portal-gtk"));
+    let wlr = oxide_config::portals::backend_installed("wlr");
+    line(wlr, "xdg-desktop-portal-wlr", if wlr { "wlr" } else { "screen sharing (browsers, Discord, OBS, Zoom show no screens without it)" }, hint("xdg-desktop-portal-wlr", "xdg-desktop-portal-wlr", "xdg-desktop-portal-wlr"));
+    let pw_socket = std::env::var_os("XDG_RUNTIME_DIR").is_some_and(|d| std::path::Path::new(&d).join("pipewire-0").exists());
+    let pw = pw_socket || Command::new("pgrep").args(["-x", "pipewire"]).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success());
+    line(pw, "PipeWire running", if pw { "yes" } else { "screen sharing (the picture goes through PipeWire) and sound" }, format!("{}; then: systemctl --user enable --now pipewire wireplumber", hint("pipewire wireplumber", "pipewire wireplumber", "pipewire wireplumber")));
+    if std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d != "oxide") {
+        println!("  note     XDG_CURRENT_DESKTOP is not \"oxide\": the portals do not read oxide-portals.conf");
+    }
+}
+
+/// Print the name of the focused screen (xdg-desktop-portal-wlr's chooser when nothing better is installed).
+pub fn focused_output() -> ! {
+    if let Ok(oxide_ipc::Response::State { state }) = oxide_ipc::call(&oxide_ipc::Request::GetState) {
+        if let Some(o) = state.outputs.iter().find(|o| o.focused).or(state.outputs.first()) {
+            println!("{}", o.name);
+            std::process::exit(0)
+        }
+    }
+    std::process::exit(1)
 }
 
 /// `oxide-ctl edit-config [line]`: open oxide.toml in your editor ($VISUAL / $EDITOR; terminal editors in a terminal),
