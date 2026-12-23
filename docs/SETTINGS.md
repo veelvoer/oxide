@@ -6,19 +6,22 @@ extra pages.
 
 | Page | What it does |
 |---|---|
-| **Wi-Fi** | switch Wi-Fi, scan, connect (asks for the password), disconnect; details of the connection in Advanced |
-| **Bluetooth** | switch, scan, pair, connect and disconnect devices |
-| **Sound** | output and input devices, volume, mute, microphone |
-| **Displays** | brightness; each connected screen: resolution, refresh rate, scale, position (drag to arrange in Advanced); settings are kept for screens that are unplugged |
-| **Power** | battery, power profile |
+| **Wi-Fi** | switch Wi-Fi, scan, connect (asks for the password; a wrong password asks again), disconnect; shows *Connecting…* per network. Advanced: details of the connection, saved networks (forget, join automatically), hidden networks. Needs NetworkManager running; otherwise the page says so and shows the command that starts it. `oxide-settings wifi --ssid NAME` opens with that network's password field |
+| **Bluetooth** | switch, scan, pair, connect and disconnect devices. Advanced: remove devices, this computer's name, visible, accept pairing. Needs bluetoothd running (the page shows the command) |
+| **Sound** | output devices and input devices (microphones): pick the one in use, volume and mute of the one in use (read and set through `wpctl`). Advanced: volume per app, sound-card profiles (`pactl`). Needs PipeWire + WirePlumber running |
+| **Displays** | brightness of the built-in screen (`brightnessctl`, only when there is a backlight); each screen as an entry in `oxide.toml`: name (e.g. `eDP-1`), size and refresh rate typed in, scale, position (drag to arrange in Advanced); entries are kept for screens that are unplugged. Modes are typed, not picked from a list |
+| **Power** | battery, performance profile (eco / normal / performance, optionally the system's power-profiles-daemon), closing the lid, locking and sleeping when idle |
+| **Phone** | let phones connect, this PC's name, Wake-on-LAN addresses, reach this PC from anywhere (with its status), pair a phone (6-digit code), forget phones |
+| **Accounts** | let friends use this computer: a guest account (removed after a time) or a friend's account with chosen permissions; list and remove accounts. Needs a small helper installed once by hand (the page shows the command) |
 | **Theme** | mode, roundness, palette (incl. *From wallpaper*), accent, background, apps that follow the theme |
 | **Windows** | gaps, borders (gradient colors), rounding, opacity, blur, shadows, borders that show builds and errors |
 | **Animations** | feel presets; per-animation curves, speeds and styles in Advanced |
 | **Bar** | drag modules between left/center/right, position, style, height, spacing, pills, opacity, zero-bar mode with the Super HUD (hidden when you use your own shell) |
 | **Launcher** | calculator, history, web search engine, results shown (hidden with your own shell) |
 | **Assistant** | name, API key, model, permissions |
+| **Window manager** | how windows are handled: tiling (windows share the screen) or floating (windows lie over each other, snapping, Alt+Tab); the other pages follow the choice |
+| **Desktop** | hot corners (what each corner does), night light (how warm, when), the Oxide console for a game controller |
 | **Layout** | dwindle or master, windows with errors or calls grow on their own, focus follows mouse, scroll to switch workspaces |
-| **Phone** | let phones connect, this PC's name, Wake-on-LAN addresses, reach this PC from anywhere (with its status), pair a phone (6-digit code), forget phones |
 | **Input** | keyboard layout and repeat, touchpad, mouse |
 | **Shortcuts** | search, click one to rebind (press the keys), add, duplicate, delete |
 | **Terminal** | the standard kitty: font, size, opacity, padding, cursor, history |
@@ -26,6 +29,12 @@ extra pages.
 | *Shells* (Advanced) | install, import, switch and remove shells ([SHELLS.md](SHELLS.md)) |
 | *Apps* (Advanced) | commands to start with Oxide, window rules, environment variables |
 | *Own configs* (Advanced) | use your own shell/kitty/fish/GTK files; edit any of them in the built-in editor with syntax colors; import files |
+| **Mods** | small add-ons the assistant makes for you (bar widgets, panels): list, switch on and off, remove ([MODS.md](MODS.md)) |
+| **Presets** | your whole setup under a name: save, apply (with a risk report and a confirmation before a preset runs anything new), undo, share through GitHub ([PRESETS.md](PRESETS.md)) |
+
+Quick settings (the bar's status area) has the everyday part of these pages: Wi-Fi (or Ethernet), Bluetooth, VPN,
+airplane mode, output volume and microphone with a device list behind the arrow, brightness. Keyboard: Tab and the
+arrow keys move between tiles, Space switches, Enter opens, Escape closes.
 
 The sidebar footer shows whether Oxide is running. Everything here is also in `oxide.toml`
 ([CONFIG.md](CONFIG.md)).
