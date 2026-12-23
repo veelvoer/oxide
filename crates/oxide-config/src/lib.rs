@@ -1619,7 +1619,7 @@ mod round_trip_tests {
         }
         let list = c.bind_list();
         assert_eq!(list.len(), c.binds.len());
-        assert!(list.iter().all(|b| ["Windows", "Workspaces", "Apps", "System"].contains(&b.category.as_str())));
+        assert!(list.iter().all(|b| ["Windows", "Workspaces", "Apps", "System", "Typing"].contains(&b.category.as_str())));
     }
 
     #[test]
