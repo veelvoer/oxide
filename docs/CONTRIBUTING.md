@@ -12,7 +12,8 @@ Style: `cargo fmt` is not enforced yet; match the surrounding code (short commen
 ## Running it while you work
 
 * Nested in your current desktop: `target/release/oxide --winit`. Test options (environment): `OXIDE_SIZE=3840x1080`
-  window size, `OXIDE_OUTPUTS=2` splits the window into that many monitors, `OXIDE_NORMAL=1` renders like a real
+  window size, `OXIDE_OUTPUTS=2` splits the window into that many monitors (`OXIDE_LAST_SIZE=600x400` makes the last one another
+  size), `OXIDE_NORMAL=1` renders like a real
   monitor, `OXIDE_TEST=1` stops theme writes from touching your real apps.
 * Use a separate `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME` and `OXIDE_SOCKET` so you do not touch your
   real session. The **test bed** does all of this: [tools/testbed](../tools/testbed/README.md).

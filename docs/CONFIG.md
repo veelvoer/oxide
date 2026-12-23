@@ -90,16 +90,36 @@ entry to change one:
 
 ```toml
 [[monitor]]
-name = "DP-1"        # as listed by `oxide-ctl state`
-width = 2560
+name = "DP-1"        # as listed by `oxide-ctl displays`
+width = 2560         # optional, together with height
 height = 1440
-refresh = 144.0      # optional
+refresh = 144.0      # optional: the nearest rate of that size is used
 x = 0                # optional position; omit to place automatically
 y = 0
-scale = 1.25
+scale = 1.25         # optional, 1.0
+
+[[monitor]]
+name = "eDP-1"
+disabled = true      # turned off
+
+[[monitor]]
+name = "HDMI-A-1"
+mirror = "DP-1"      # shows the picture of DP-1 instead of extending the desktop
 ```
 
-Settings kept for a screen that is unplugged apply again when it returns.
+Only `name` is required. Settings kept for a screen that is unplugged apply again when it returns.
+
+* **Mode:** a size the screen does not offer (a typo, another screen on that connector, a mode that is gone after
+  plugging in again), or no size, uses the mode the screen recommends. Without `refresh`: the recommended mode if it has
+  that size, else the fastest one. `oxide-ctl displays` lists the modes.
+* **`disabled`:** one screen always stays on. If the only enabled one is unplugged, a disabled one comes back (the
+  built-in one first) and goes off again when the other returns.
+* **`mirror`:** the picture keeps its shape, with black bars where it does not fit; windows and the pointer stay on the
+  source. It needs a source that is connected, on, and not a mirror itself; otherwise the screen is used normally.
+  A mirror has its own mode, but no position, scale or workspace.
+
+*Settings → Displays* sets all of this, and asks "Keep these display settings?" after a change of mode, `disabled` or
+`mirror`: without an answer within 15 seconds the old settings come back. A change in the file applies at once.
 
 ## `[theme]`
 

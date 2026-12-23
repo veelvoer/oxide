@@ -350,6 +350,7 @@ fn main() {
         ["get-config"] => Request::GetConfig,
         ["reload"] => Request::Reload,
         ["state"] => Request::GetState,
+        ["displays"] => Request::Displays,
         ["restart-shell"] => Request::RestartShell,
         ["quit"] => Request::Dispatch { action: Action::Quit },
         ["unlock"] => Request::ForceUnlock,

@@ -14,6 +14,7 @@ blocks the compositor.
 | Command | Does |
 |---|---|
 | `oxide-ctl state` | windows, workspaces, screens and focus as JSON |
+| `oxide-ctl displays` | every connected screen, also the ones that are off: make, model, size and modes as JSON |
 | `oxide-ctl subscribe` | prints a state line after every change |
 | `oxide-ctl get-config` / `set <file.toml>` / `reload` | read the live config, replace it (not saved), re-read the file |
 | `oxide-ctl dispatch '<action json>'` | run an action, e.g. `'{"type":"workspace","arg":3}'`, `'{"type":"toggle_floating"}'` |
@@ -41,7 +42,7 @@ blocks the compositor.
 | cmd | fields | response |
 |---|---|---|
 | `get_config` | | `{"status":"config","config":{…}}` |
-| `set_config` | `config` | `{"status":"ok"}` (live only; the settings app saves) |
+| `set_config` | `config` | `{"status":"ok"}` (live only; the settings app saves); an error, and nothing applied, when it would turn off the last screen that is on |
 | `reload` | | ok |
 | `dispatch` | `action` | ok |
 | `get_state` | | `{"status":"state","state":{…}}` |
@@ -52,6 +53,10 @@ blocks the compositor.
 | `capture_key`, `take_capture`, `cancel_capture` | | the shortcut recorder of the settings app |
 | `record` | `dir`, `frames` | test aid: saves rendered frames (see CONTRIBUTING) |
 | `binds` | | `{"status":"binds","binds":[{"mods":"SUPER","key":"q","desc":"Open a terminal","category":"Apps"}, …]}` (the live config) |
+| `displays` | | `{"status":"displays","displays":[…]}`, see [Displays](#displays) |
+| `test_displays` | `monitors` (the `[[monitor]]` entries), `seconds` (5 to 120, default 15) | ok; applied, and undone after `seconds` unless `keep_displays` comes first. An error when it would turn off the last screen that is on |
+| `keep_displays` | | ok (live only, the caller saves); an error when no test is running any more |
+| `revert_displays` | | ok; ends the test and goes back at once |
 | `force_unlock` | | ok when nothing is locked or the lock's client is gone (then the lock is dropped); an error while the locker is alive |
 
 Errors come back as `{"status":"error","message":"…"}`.
@@ -76,6 +81,22 @@ text, so a shell overlay can put the titles (from `windows`) on these rects.
 
 `zoom` is the screen magnifier factor of the focused output (1.0 = off, up to 8.0; the value it is going to while it
 animates), see [ACCESSIBILITY.md](ACCESSIBILITY.md#screen-magnifier).
+
+### Displays
+
+`outputs` in the state are the screens that are part of the desktop. `displays` lists every connected one, also those
+that are off or mirror another:
+
+```json
+{ "name": "DP-1", "make": "Dell", "model": "DELL U2720Q", "width_mm": 597, "height_mm": 336,
+  "modes": [{"width": 3840, "height": 2160, "refresh": 59.997, "preferred": true}],
+  "current": {"width": 3840, "height": 2160, "refresh": 59.997, "preferred": true},
+  "enabled": true, "mirror_of": null, "x": 0, "y": 0, "scale": 1.5 }
+```
+
+`make` and `model` come from the screen's EDID (empty without one; a maker Oxide does not know is its three-letter id).
+`modes` is empty in a nested window, `current` is null while the screen is off, and `x`, `y`, `scale` are 0 for a screen
+that is off or a mirror. A `test_displays` ends early when other display settings are applied (`set_config`, the file).
 
 ## Actions
 

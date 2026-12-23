@@ -22,13 +22,13 @@ use smithay::{
         session::{libseat::LibSeatSession, Event as SessionEvent, Session},
         udev::{primary_gpu, UdevBackend, UdevEvent},
     },
-    output::{Mode as WlMode, Output, PhysicalProperties, Scale as OutScale},
+    output::{Mode as WlMode, Output, PhysicalProperties},
     reexports::{
         calloop::{
             timer::{TimeoutAction, Timer},
             EventLoop,
         },
-        drm::control::{connector, crtc, ModeTypeFlags},
+        drm::control::{connector, crtc, Device as ControlDevice, ModeFlags, ModeTypeFlags},
         input::{DeviceCapability, Libinput},
         rustix::fs::OFlags,
         wayland_server::Display,
@@ -36,7 +36,9 @@ use smithay::{
     utils::{DeviceFd, Transform},
     wayland::dmabuf::DmabufFeedbackBuilder,
 };
-use smithay_drm_extras::drm_scanner::{DrmScanEvent, DrmScanner};
+use oxide_config::displays::{self, pick_mode, roles, DisplayMode, Edid, Role};
+use oxide_ipc::DisplayInfo;
+use smithay_drm_extras::drm_scanner::DrmScanner;
 use tracing::{debug, error, info, warn};
 
 use crate::{
@@ -51,9 +53,25 @@ type OxDrmOutput =
 type OxManager =
     DrmOutputManager<GbmAllocator<DrmDeviceFd>, GbmFramebufferExporter<DrmDeviceFd>, (), DrmDeviceFd>;
 
+/// A connected screen, whether it is in use or not.
+struct Conn {
+    handle: connector::Handle,
+    crtc: crtc::Handle,
+    name: String,
+    edid: Edid,
+    /// millimetres
+    size: (i32, i32),
+    subpixel: connector::SubPixel,
+    modes: Vec<smithay::reexports::drm::control::Mode>,
+    /// `modes` in the form the config and IPC use, in the same order
+    list: Vec<DisplayMode>,
+}
+
+/// A screen that is lit.
 struct OutData {
     output: Output,
-    modes: Vec<smithay::reexports::drm::control::Mode>,
+    /// Shows the picture of the output with this name (then it is not one of `Oxide::monitors`).
+    mirror_of: Option<String>,
     drm_output: OxDrmOutput,
     /// A frame was queued and the vblank has not arrived yet.
     in_flight: bool,
@@ -67,6 +85,7 @@ pub struct DrmData {
     pub renderer: GlesRenderer,
     manager: OxManager,
     scanner: DrmScanner,
+    conns: Vec<Conn>,
     outputs: HashMap<crtc::Handle, OutData>,
     pub libinput: Libinput,
     pub devices: Vec<smithay::reexports::input::Device>,
@@ -129,6 +148,7 @@ pub fn run(config: Config) -> Result<(), Box<dyn std::error::Error>> {
         renderer,
         manager,
         scanner: DrmScanner::new(),
+        conns: vec![],
         outputs: HashMap::new(),
         libinput: libinput.clone(),
         devices: vec![],
@@ -187,6 +207,8 @@ pub fn run(config: Config) -> Result<(), Box<dyn std::error::Error>> {
                 for o in d.outputs.values_mut() {
                     o.in_flight = false;
                 }
+                // screens or settings that changed while another VT was shown
+                state.sync_outputs();
                 state.queue_redraw(true);
             }
         }
@@ -218,100 +240,238 @@ pub fn run(config: Config) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-fn pick_mode(
-    modes: &[smithay::reexports::drm::control::Mode],
-    cfg: Option<&oxide_config::Monitor>,
-) -> Option<usize> {
-    let c = cfg?;
-    modes
-        .iter()
-        .enumerate()
-        .filter(|(_, m)| m.size() == (c.width as u16, c.height as u16))
-        .min_by_key(|(_, m)| match c.refresh {
-            Some(want) if want > 0.0 => ((m.vrefresh() as f64 - want).abs() * 1000.0) as i64,
-            _ => 0,
-        })
-        .map(|(i, _)| i)
+impl DrmData {
+    pub fn connected_names(&self) -> Vec<String> {
+        self.conns.iter().map(|c| c.name.clone()).collect()
+    }
+
+    /// Every connected screen for IPC (place and scale are filled in by the caller).
+    pub fn displays_info(&self) -> Vec<DisplayInfo> {
+        self.conns
+            .iter()
+            .map(|c| {
+                let o = self.outputs.get(&c.crtc);
+                let same = |a: &DisplayMode, b: &DisplayMode| (a.width, a.height, a.refresh) == (b.width, b.height, b.refresh);
+                let mut modes: Vec<DisplayMode> = vec![];
+                for m in &c.list {
+                    // the same size and rate with other timings is one choice
+                    match modes.iter_mut().find(|x| same(x, m)) {
+                        Some(x) => x.preferred |= m.preferred,
+                        None => modes.push(*m),
+                    }
+                }
+                let current = o.and_then(|o| o.output.current_mode()).map(|m| crate::displays::wire_mode(m, false));
+                DisplayInfo {
+                    name: c.name.clone(),
+                    make: c.edid.make.clone(),
+                    model: c.edid.model.clone(),
+                    width_mm: c.size.0,
+                    height_mm: c.size.1,
+                    current: current.map(|m| modes.iter().find(|x| same(x, &m)).copied().unwrap_or(m)),
+                    modes,
+                    enabled: o.is_some(),
+                    mirror_of: o.and_then(|o| o.mirror_of.clone()),
+                    ..Default::default()
+                }
+            })
+            .collect()
+    }
+}
+
+/// The names in the screen's EDID (empty: it has none or it cannot be read).
+fn read_edid(dev: &impl ControlDevice, connector: connector::Handle) -> Edid {
+    let read = || {
+        for (handle, value) in dev.get_properties(connector).ok()? {
+            let Ok(info) = dev.get_property(handle) else { continue };
+            if info.name().to_str() == Ok("EDID") {
+                let blob = info.value_type().convert_value(value).as_blob()?;
+                return displays::parse_edid(&dev.get_property_blob(blob).ok()?);
+            }
+        }
+        None
+    };
+    read().unwrap_or_default()
 }
 
 impl Oxide {
-    /// Re-apply the configured mode of every output (position and scale are handled in `apply_monitors`).
-    pub fn drm_apply_modes(&mut self) {
+    /// Bring the screens in line with the config: light, mirror or turn off each connected one, then set the modes
+    /// (position and scale are handled in `apply_monitors`). Nothing happens while another VT is shown.
+    pub fn drm_sync(&mut self) {
         let Some(mut d) = self.drm.take() else { return };
-        for o in d.outputs.values_mut() {
-            let cfg = self.config.monitors.iter().find(|m| m.name == o.output.name());
-            let Some(idx) = pick_mode(&o.modes, cfg) else { continue };
-            let mode = o.modes[idx];
+        if d.manager.device().is_active() {
+            self.sync_roles(&mut d);
+            self.sync_modes(&mut d);
+        }
+        self.drm = Some(d);
+    }
+
+    fn sync_roles(&mut self, d: &mut DrmData) {
+        let roles = roles(&d.connected_names(), &self.config.monitors);
+        let mut failed = vec![];
+        // the desktop's screens first, so there is always one to show the windows on
+        for i in (0..roles.len()).filter(|&i| roles[i] == Role::On) {
+            if !self.light_output(d, i, None) {
+                failed.push(i);
+            }
+        }
+        for (i, role) in roles.iter().enumerate() {
+            let Role::Mirror(source) = role else { continue };
+            // a source that did not start has no picture: use the screen normally
+            let source = self.monitor_output(source).map(|o| o.name());
+            if !self.light_output(d, i, source) {
+                failed.push(i);
+            }
+        }
+        for i in (0..roles.len()).filter(|&i| roles[i] == Role::Off) {
+            let crtc = d.conns[i].crtc;
+            // if nothing else could be started, what is lit stays lit
+            let last = self.monitors.len() == 1 && d.outputs.get(&crtc).is_some_and(|o| o.mirror_of.is_none());
+            if !last && self.drop_output(d, crtc) {
+                info!(name = d.conns[i].name, "output turned off");
+            }
+        }
+        // turning one off can free the bandwidth another one lacked
+        for i in failed {
+            let source = if let Role::Mirror(s) = &roles[i] { self.monitor_output(s).map(|o| o.name()) } else { None };
+            self.light_output(d, i, source);
+        }
+        // the chosen screen does not work: any other one is better than none
+        for i in 0..d.conns.len() {
+            if !self.monitors.is_empty() {
+                break;
+            }
+            self.light_output(d, i, None);
+        }
+    }
+
+    /// Stop using a screen (it is unplugged or turned off). False when it was not in use.
+    fn drop_output(&mut self, d: &mut DrmData, crtc: crtc::Handle) -> bool {
+        // dropping the DrmOutput turns the crtc off
+        let Some(o) = d.outputs.remove(&crtc) else { return false };
+        if o.mirror_of.is_none() {
+            self.remove_monitor(&o.output);
+        }
+        true
+    }
+
+    fn sync_modes(&mut self, d: &mut DrmData) {
+        for c in &d.conns {
+            let Some(o) = d.outputs.get_mut(&c.crtc) else { continue };
+            let cfg = self.config.monitors.iter().find(|m| m.name == c.name);
+            let Some(idx) = pick_mode(&c.list, cfg) else { continue };
+            let mode = c.modes[idx];
             if o.output.current_mode() == Some(WlMode::from(mode)) {
                 continue;
             }
             match o.drm_output.use_mode(mode, &mut d.renderer, &DrmOutputRenderElements::<_, OutputElement>::default()) {
-                Ok(()) => o.output.change_current_state(Some(WlMode::from(mode)), None, None, None),
-                Err(e) => warn!("cannot switch {} mode: {e:?}", o.output.name()),
+                Ok(()) => {
+                    info!(name = c.name, mode = ?(mode.size(), mode.vrefresh()), "output mode changed");
+                    o.output.change_current_state(Some(WlMode::from(mode)), None, None, None);
+                    o.redraw = true;
+                }
+                Err(e) => warn!("cannot switch {} mode: {e:?}", c.name),
             }
         }
-        self.drm = Some(d);
     }
 
     pub fn drm_scan_connectors(&mut self) {
         let Some(mut d) = self.drm.take() else { return };
-        let events = match d.scanner.scan_connectors(d.manager.device()) {
-            Ok(e) => e,
-            Err(e) => {
-                warn!("connector scan failed: {e}");
-                self.drm = Some(d);
-                return;
-            }
-        };
-        for ev in events {
-            match ev {
-                DrmScanEvent::Connected { connector, crtc: Some(crtc) } => self.connector_connected(&mut d, connector, crtc),
-                DrmScanEvent::Disconnected { crtc: Some(crtc), .. } => {
-                    if let Some(o) = d.outputs.remove(&crtc) {
-                        info!("output {} disconnected", o.output.name());
-                        self.remove_monitor(&o.output);
+        if let Err(e) = d.scanner.scan_connectors(d.manager.device()) {
+            warn!("connector scan failed: {e}");
+            self.drm = Some(d);
+            return;
+        }
+        // compared with what we know, not with the scan's events: those leave out a screen that stayed connected but
+        // offers other modes now, and one that had to wait for a free crtc
+        let mut found: Vec<(connector::Info, Option<crtc::Handle>)> =
+            d.scanner.connectors().values().map(|c| (c.clone(), d.scanner.crtc_for_connector(&c.handle()))).collect();
+        // the unplugged ones first: what they used may be given to a new one
+        found.sort_by_key(|(c, _)| (c.state() == connector::State::Connected, u32::from(c.handle())));
+        for (info, crtc) in found {
+            match (info.state(), crtc) {
+                (connector::State::Disconnected, _) => {
+                    if let Some(i) = d.conns.iter().position(|c| c.handle == info.handle()) {
+                        let c = d.conns.remove(i);
+                        info!("output {} disconnected", c.name);
+                        self.drop_output(&mut d, c.crtc);
                     }
                 }
+                (connector::State::Connected, Some(crtc)) => self.connector_seen(&mut d, info, crtc),
                 _ => {}
             }
         }
         self.drm = Some(d);
+        self.sync_outputs();
+        self.apply_monitors();
+        self.arrange();
         self.queue_redraw(true);
     }
 
-    fn connector_connected(&mut self, d: &mut DrmData, connector: connector::Info, crtc: crtc::Handle) {
-        let name = format!("{}-{}", connector.interface().as_str(), connector.interface_id());
-        info!(%name, "connector connected");
-        let mcfg = self.config.monitors.iter().find(|m| m.name == name).cloned();
-
-        let modes = connector.modes();
+    /// Note a connected screen, or what changed about one we know.
+    fn connector_seen(&mut self, d: &mut DrmData, info: connector::Info, crtc: crtc::Handle) {
+        let name = format!("{}-{}", info.interface().as_str(), info.interface_id());
+        let mut modes = info.modes().to_vec();
+        // interlaced modes only when there is nothing else (in a list they look like the progressive ones)
+        if modes.iter().any(|m| !m.flags().contains(ModeFlags::INTERLACE)) {
+            modes.retain(|m| !m.flags().contains(ModeFlags::INTERLACE));
+        }
         if modes.is_empty() {
             return;
         }
-        let preferred = modes.iter().position(|m| m.mode_type().contains(ModeTypeFlags::PREFERRED)).unwrap_or(0);
-        let mode_idx = pick_mode(&modes, mcfg.as_ref()).unwrap_or(preferred);
-        let drm_mode = modes[mode_idx];
-        let wl_mode = WlMode::from(drm_mode);
+        let list = modes.iter().map(|m| crate::displays::wire_mode(WlMode::from(*m), m.mode_type().contains(ModeTypeFlags::PREFERRED))).collect();
+        let edid = read_edid(d.manager.device(), info.handle());
+        let (w, h) = info.size().unwrap_or((0, 0));
+        let conn = Conn { handle: info.handle(), crtc, name, edid, size: (w as i32, h as i32), subpixel: info.subpixel(), modes, list };
+        match d.conns.iter().position(|c| c.handle == conn.handle) {
+            Some(i) => {
+                let old = &d.conns[i];
+                // another screen on the same connector (swapped between two scans): start over, clients get a new output
+                let swapped = old.edid != conn.edid && old.edid != Edid::default() && conn.edid != Edid::default();
+                if swapped || old.crtc != conn.crtc {
+                    let crtc = old.crtc;
+                    self.drop_output(d, crtc);
+                }
+                d.conns[i] = conn;
+            }
+            None => {
+                info!(name = conn.name, make = conn.edid.make, model = conn.edid.model, "connector connected");
+                d.conns.push(conn);
+            }
+        }
+    }
 
-        let (pw, ph) = connector.size().unwrap_or((0, 0));
+    /// Make sure screen `i` is lit, as part of the desktop or as a mirror. False when it cannot be started.
+    fn light_output(&mut self, d: &mut DrmData, i: usize, mirror_of: Option<String>) -> bool {
+        let c = &d.conns[i];
+        if let Some(o) = d.outputs.get_mut(&c.crtc) {
+            let was = std::mem::replace(&mut o.mirror_of, mirror_of);
+            o.redraw = true;
+            match (was.is_some(), o.mirror_of.is_some()) {
+                (false, true) => self.remove_monitor(&o.output),
+                (true, false) => self.enable_output(&o.output),
+                _ => {}
+            }
+            return true;
+        }
+        let name = c.name.clone();
+        let cfg = self.config.monitors.iter().find(|m| m.name == name);
+        let Some(idx) = pick_mode(&c.list, cfg) else { return false };
+        let drm_mode = c.modes[idx];
+        let known = |s: &str| if s.is_empty() { "Unknown".to_string() } else { s.to_string() };
         let output = Output::new(
             name.clone(),
-            PhysicalProperties {
-                size: (pw as i32, ph as i32).into(),
-                subpixel: connector.subpixel().into(),
-                make: "Unknown".into(),
-                model: "Unknown".into(),
-            },
+            PhysicalProperties { size: c.size.into(), subpixel: c.subpixel.into(), make: known(&c.edid.make), model: known(&c.edid.model) },
         );
-        let scale = mcfg.as_ref().map_or(1.0, |c| c.scale);
-        output.set_preferred(WlMode::from(modes[preferred]));
-        output.change_current_state(Some(wl_mode), Some(Transform::Normal), Some(OutScale::Fractional(scale)), None);
+        let preferred = c.list.iter().position(|m| m.preferred).unwrap_or(0);
+        output.set_preferred(WlMode::from(c.modes[preferred]));
+        output.change_current_state(Some(WlMode::from(drm_mode)), Some(Transform::Normal), None, None);
 
+        let (crtc, handle) = (c.crtc, c.handle);
         let planes = d.manager.device().planes(&crtc).ok();
         let drm_output = match d.manager.initialize_output::<_, OutputElement>(
             crtc,
             drm_mode,
-            &[connector.handle()],
+            &[handle],
             &output,
             planes,
             &mut d.renderer,
@@ -320,19 +480,17 @@ impl Oxide {
             Ok(o) => o,
             Err(e) => {
                 warn!("cannot initialize output {name}: {e}");
-                return;
+                return false;
             }
         };
-
+        info!(%name, mode = ?(drm_mode.size(), drm_mode.vrefresh()), ?mirror_of, "output initialized");
         // the wl_output global only once the output works: a failed one must not leave a dead global behind
-        let global = output.create_global::<Oxide>(&self.display_handle);
-        // keep the global alive for the lifetime of the output (remove_monitor removes it)
-        output.user_data().insert_if_missing(|| global);
-
-        info!(%name, mode = ?(drm_mode.size(), drm_mode.vrefresh()), scale, "output initialized");
-        self.add_monitor(output.clone(), (0, 0));
-        self.apply_monitors();
-        d.outputs.insert(crtc, OutData { output, modes: modes.to_vec(), drm_output, in_flight: false, redraw: true });
+        if mirror_of.is_none() {
+            self.enable_output(&output);
+            self.apply_monitors();
+        }
+        d.outputs.insert(crtc, OutData { output, mirror_of, drm_output, in_flight: false, redraw: true });
+        true
     }
 
     /// Render every output that needs it. `force` ignores the dirty state.
@@ -368,11 +526,22 @@ impl Oxide {
         if let Some(o) = d.outputs.get_mut(&crtc) {
             o.redraw = false;
             let output = o.output.clone();
-            let elements = self.build_elements(&mut d.renderer, &output);
             let mut defer_frames = false;
-            match o.drm_output.render_frame(&mut d.renderer, &elements, clear(), FrameFlags::DEFAULT) {
-                Ok(res) => {
-                    if !res.is_empty {
+            let res = match &o.mirror_of {
+                None => {
+                    let elements = self.build_elements(&mut d.renderer, &output);
+                    o.drm_output.render_frame(&mut d.renderer, &elements, clear(), FrameFlags::DEFAULT).map(|r| r.is_empty)
+                }
+                Some(source) => {
+                    let source = self.monitor_output(source);
+                    let elements = source.map(|s| self.mirror_elements(&mut d.renderer, &s, &output)).unwrap_or_default();
+                    // black bars where the picture does not reach
+                    o.drm_output.render_frame(&mut d.renderer, &elements, [0.0, 0.0, 0.0, 1.0], FrameFlags::DEFAULT).map(|r| r.is_empty)
+                }
+            };
+            match res {
+                Ok(empty) => {
+                    if !empty {
                         match o.drm_output.queue_frame(()) {
                             Ok(()) => o.in_flight = true,
                             Err(e) => warn!("queue_frame failed: {e:?}"),
@@ -391,7 +560,9 @@ impl Oxide {
                     });
                 }
             }
-            if defer_frames {
+            if o.mirror_of.is_some() {
+                // windows are paced by the screen they are on, not by its mirror
+            } else if defer_frames {
                 // nothing changed on screen, so no vblank event comes: answer the frame callbacks about one refresh later
                 // instead of at once (a client that commits on every callback would otherwise spin the event loop)
                 let mhz = output.current_mode().map_or(60_000, |m| m.refresh).max(1_000) as u64;

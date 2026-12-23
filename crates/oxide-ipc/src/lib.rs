@@ -59,6 +59,27 @@ pub enum Request {
     Activity,
     /// Every key bind of the live config with its description and group (the shortcut sheet): answered with `Binds`.
     Binds,
+    /// Every connected screen with its make, model and modes, also the ones that are turned off: answered with `Displays`.
+    /// (Not part of `State`, which is pushed on every change and lists only the screens in use.)
+    Displays,
+    /// Try other `[[monitor]]` settings: they go back by themselves after `seconds` (5 to 120) unless `KeepDisplays` comes
+    /// first. An error when they would turn off the last screen that is on. Not written to disk.
+    TestDisplays {
+        monitors: Vec<oxide_config::Monitor>,
+        #[serde(default = "test_seconds")]
+        seconds: u32,
+    },
+    /// Keep the settings of `TestDisplays` (live only, the caller saves them); an error when no test is running any more.
+    KeepDisplays,
+    /// End the test now and go back.
+    RevertDisplays,
+}
+
+/// How long display settings are tried before they go back.
+pub const DISPLAY_TEST_SECONDS: u32 = 15;
+
+fn test_seconds() -> u32 {
+    DISPLAY_TEST_SECONDS
 }
 
 /// Synthetic input, in global logical coordinates for the pointer.
@@ -91,6 +112,33 @@ pub enum Response {
     Captured { combo: Option<(String, String)> },
     /// Result of `Binds`.
     Binds { binds: Vec<oxide_config::BindInfo> },
+    /// Result of `Displays`.
+    Displays { displays: Vec<DisplayInfo> },
+}
+
+/// A connected screen.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DisplayInfo {
+    /// The connector, e.g. "eDP-1" or "HDMI-A-1".
+    pub name: String,
+    /// From the screen's EDID; empty when it has none.
+    pub make: String,
+    pub model: String,
+    /// Physical size in millimetres, 0 when not known.
+    pub width_mm: i32,
+    pub height_mm: i32,
+    /// What the screen offers; empty for a nested window, which has one fixed size.
+    pub modes: Vec<oxide_config::displays::DisplayMode>,
+    /// The mode in use, None while the screen is off.
+    pub current: Option<oxide_config::displays::DisplayMode>,
+    pub enabled: bool,
+    /// The screen whose picture this one shows.
+    pub mirror_of: Option<String>,
+    /// Place and scale on the desktop (0 when it is off or a mirror).
+    pub x: i32,
+    pub y: i32,
+    pub scale: f64,
 }
 
 /// The open Alt+Tab switcher.
@@ -303,5 +351,19 @@ mod tests {
         let r = Request::Dispatch { action: Action::Workspace(3) };
         let s = serde_json::to_string(&r).unwrap();
         assert!(matches!(serde_json::from_str::<Request>(&s).unwrap(), Request::Dispatch { .. }));
+    }
+
+    #[test]
+    fn displays_on_the_wire() {
+        // the short forms a script would send
+        let r: Request = serde_json::from_str(r#"{"cmd":"test_displays","monitors":[{"name":"DP-1","disabled":true}]}"#).unwrap();
+        assert!(matches!(r, Request::TestDisplays { monitors, seconds: DISPLAY_TEST_SECONDS } if monitors[0].disabled));
+        assert!(matches!(serde_json::from_str(r#"{"cmd":"displays"}"#).unwrap(), Request::Displays));
+        // fields added or missing in another version are fine
+        let r: Response = serde_json::from_str(r#"{"status":"displays","displays":[{"name":"DP-1","later":1,"modes":[{"width":1920,"height":1080,"refresh":60.0}]}]}"#).unwrap();
+        let Response::Displays { displays } = r else { panic!() };
+        assert_eq!((displays[0].modes[0].width, displays[0].modes[0].preferred, displays[0].enabled), (1920, false, false));
+        let back: DisplayInfo = serde_json::from_str(&serde_json::to_string(&displays[0]).unwrap()).unwrap();
+        assert_eq!(back, displays[0]);
     }
 }
