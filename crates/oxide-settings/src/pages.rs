@@ -625,7 +625,7 @@ pub fn displays(app: &mut App, ui: &mut Ui) {
                 n + 1 == detected.len(),
                 |ui| {
                     if !configured && primary_button(ui, "Customize").clicked() {
-                        app.cfg.monitors.push(Monitor { name: o.name.clone(), width: o.width, height: o.height, refresh: Some(o.refresh), x: None, y: None, scale: o.scale });
+                        app.cfg.monitors.push(Monitor { name: o.name.clone(), width: o.width, height: o.height, refresh: Some(o.refresh), x: None, y: None, scale: o.scale, ..Default::default() });
                     }
                     if configured {
                         tag(ui, "customized", GOOD());
@@ -687,7 +687,7 @@ pub fn displays(app: &mut App, ui: &mut Ui) {
     if adv {
         ui.add_space(10.0);
         if ghost_button(ui, "Add a screen by hand").clicked() {
-            app.cfg.monitors.push(Monitor { name: "HDMI-A-1".into(), width: 1920, height: 1080, refresh: None, x: None, y: None, scale: 1.0 });
+            app.cfg.monitors.push(Monitor { name: "HDMI-A-1".into(), width: 1920, height: 1080, refresh: None, x: None, y: None, scale: 1.0, ..Default::default() });
         }
         arrangement(app, ui);
     }

@@ -546,6 +546,7 @@ fn output(n: &Node) -> Option<Monitor> {
         x: pos.and_then(|p| p.prop("x")?.num()).map(|v| v as i32),
         y: pos.and_then(|p| p.prop("y")?.num()).map(|v| v as i32),
         scale: n.child("scale").and_then(|s| s.arg(0)?.num()).unwrap_or(1.0),
+        ..Default::default()
     })
 }
 
