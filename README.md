@@ -10,7 +10,7 @@ whole session that stays far below 1 GB of RAM (about 300 MB with the shell runn
 
 | | |
 |---|---|
-| **Small** | One compositor binary (`oxide`, ~9 MB), a single-threaded event loop that renders only when something changed, 0 % CPU when idle. The whole session (compositor + shell + helpers) uses roughly 300 MB, and the shell is restarted automatically if it ever grows past 600 MB. |
+| **Small** | One compositor binary (`oxide`, ~9 MB), a single-threaded event loop that renders only when something changes. The whole session (compositor + shell + helpers) uses roughly 300 MB, and the shell is restarted automatically if it ever grows past 600 MB. |
 | **Smooth** | Spring and bezier animations for opening, closing, moving, fullscreen, workspaces, borders, popups and the wallpaper. Every animation is interruptible and frame-paced to your screen. Four presets (Springy, Smooth, Snappy, Bouncy) and full per-animation control in Advanced mode. |
 | **Settings that look like an app** | `oxide-settings` covers Wi-Fi, Bluetooth, sound, displays, power, theme, windows, animations, bar, launcher, layout, input, shortcuts, terminal and more. Simple by default, a lot more behind the **Advanced** switch. |
 | **Per-window options** | Press `Super+O` on any window: float it, fullscreen it, send it to a workspace, or tell Oxide that **every window of this app** should always open floating, on a workspace, see-through or blurred. Undo and forget included. |

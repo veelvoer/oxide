@@ -25,7 +25,7 @@ Target: well under 1 GB for the whole session, typically ~300 MB.
 | Quickshell with the default shell | ~83 MB / ~200 MB |
 | helpers (`oxide-ai`, clipboard watcher) | ~3 MB each |
 
-How it stays small: the compositor is single-threaded and draws only on damage (idle CPU is 0 %); wallpapers are decoded
+How it stays small: the compositor is single-threaded and draws only when something changes (on damage); wallpapers are decoded
 at screen size and only the visible picture stays in memory (the old one is released after the cross-fade);
 the clipboard history keeps images on disk; popups are unmapped while hidden. A watchdog restarts a shell whose
 private memory exceeds 600 MB (`OXIDE_SHELL_LIMIT_MB`).
