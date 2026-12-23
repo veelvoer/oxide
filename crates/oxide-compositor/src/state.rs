@@ -327,6 +327,9 @@ pub struct Oxide {
     pub single_pixel_state: smithay::wayland::single_pixel_buffer::SinglePixelBufferState,
     pub content_type_state: smithay::wayland::content_type::ContentTypeState,
     pub foreign_toplevel_state: smithay::wayland::foreign_toplevel_list::ForeignToplevelListState,
+    /// wlr-foreign-toplevel-management (task bars of other shells) and ext-workspace (their workspace modules)
+    pub toplevel_mgmt: crate::toplevel_mgmt::ToplevelMgmt,
+    pub ext_workspace: crate::ext_workspace::ExtWorkspace,
     /// hot corners: which corner the pointer rests in since when, and whether it already did its thing
     pub corner_since: Option<(u8, std::time::Instant)>,
     pub corner_fired: bool,
@@ -541,6 +544,8 @@ impl Oxide {
             corner_since: None,
             corner_fired: false,
             places: None,
+            toplevel_mgmt: Default::default(),
+            ext_workspace: Default::default(),
             night_level: 0.0,
             night_target: 0.0,
             security_context_state: smithay::wayland::security_context::SecurityContextState::new::<Self, _>(&dh, trusted),
@@ -623,6 +628,8 @@ impl Oxide {
 
     pub fn compile_binds(&mut self) {
         use smithay::input::keyboard::xkb;
+        crate::toplevel_mgmt::init(&dh);
+        crate::ext_workspace::init(&dh);
         let floating = self.config.general.floating_mode;
         self.binds = self
             .config

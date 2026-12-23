@@ -56,6 +56,9 @@ impl Oxide {
                 }
             }
         }
+        // the controlling protocols of other shells' bars follow the same windows and workspaces
+        crate::toplevel_mgmt::sync(self);
+        crate::ext_workspace::sync(self);
     }
 }
 
