@@ -189,8 +189,10 @@ impl Oxide {
         }
         // opens where it was last time (a rule decides first)
         let mut recalled_geo = None;
+        let mut recalled_full = false;
         if !self.config.rules.iter().any(|r| rule_matches(r, &app_id, &title) && r.workspace.is_some()) {
-            if let Some((w, g)) = self.recall_place(&app_id) {
+            if let Some((w, g, full)) = self.recall_place(&app_id) {
+                recalled_full = full;
                 ws = w.clamp(1, SPECIAL_WS - 1);
                 recalled_geo = g;
                 if g.is_some() {
@@ -230,7 +232,7 @@ impl Oxide {
             window: window.clone(),
             ws,
             floating,
-            fullscreen: self.console_session && !floating,
+            fullscreen: (self.console_session && !floating) || recalled_full,
             float_geo: popup_geo.or(recalled_geo.map(|g| Rectangle::new((g[0], g[1]).into(), (g[2], g[3]).into()))),
             free: false,
             snap: None,

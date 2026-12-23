@@ -201,8 +201,8 @@ impl Oxide {
         let _ = std::fs::write(path, text);
     }
 
-    /// The remembered workspace and place of a program, if any.
-    pub fn recall_place(&mut self, app_id: &str) -> Option<(u32, Option<[i32; 4]>)> {
+    /// The remembered workspace and place of a program, if any, and whether it was fullscreen (session restore only).
+    pub fn recall_place(&mut self, app_id: &str) -> Option<(u32, Option<[i32; 4]>, bool)> {
         // a program started again by session restore: its windows go back where they were
         if let Some(p) = self.session_recall(app_id) {
             return Some(p);
@@ -213,7 +213,7 @@ impl Oxide {
         let e = self.places().get(app_id)?.clone();
         let ws = e["ws"].as_u64()? as u32;
         let geo = e["geo"].as_array().filter(|a| a.len() == 4).map(|a| [0, 1, 2, 3].map(|i| a[i].as_i64().unwrap_or(0) as i32));
-        Some((ws, geo))
+        Some((ws, geo, false))
     }
 }
 
@@ -301,7 +301,7 @@ impl Oxide {
             tracing::info!("session restore: {} ({})", r.app_id, r.command);
             self.spawn(&r.command);
             let q = self.session_pending.entry(r.app_id.clone()).or_default();
-            q.extend(r.windows.iter().skip(open).map(|w| (w.workspace, w.geometry.filter(|_| w.floating))));
+            q.extend(r.windows.iter().skip(open).map(|w| (w.workspace, w.geometry.filter(|_| w.floating), w.fullscreen)));
         }
         if !self.session_pending.is_empty() {
             // slow programs get two minutes to open their windows; after that they open where the layout puts them
@@ -310,7 +310,7 @@ impl Oxide {
     }
 
     /// The saved place of the next window of `app_id` that session restore started.
-    fn session_recall(&mut self, app_id: &str) -> Option<(u32, Option<[i32; 4]>)> {
+    fn session_recall(&mut self, app_id: &str) -> Option<(u32, Option<[i32; 4]>, bool)> {
         if self.session_pending_until.is_none_or(|t| Instant::now() >= t) {
             self.session_pending.clear();
             self.session_pending_until = None;
@@ -321,8 +321,8 @@ impl Oxide {
         if q.is_empty() {
             self.session_pending.remove(app_id);
         }
-        let (ws, geo) = p?;
-        (ws > 0 && ws < oxide_config::SPECIAL_WS).then_some((ws, geo))
+        let (ws, geo, full) = p?;
+        (ws > 0 && ws < oxide_config::SPECIAL_WS).then_some((ws, geo, full))
     }
 }
 

@@ -55,8 +55,8 @@ font rasterizer and a glyph cache in the render path for one feature; the shell 
 groups are in the IPC state instead (`groups`: id, member uids in tab order, the shown uid, workspace, and the rect of
 every tab), and a shell overlay can write the titles (from `windows`) on the tabs. See [IPC.md](IPC.md).
 
-Not done yet: clicking a tab, and `Super+scroll` over the strip to switch tabs (`Super+scroll` switches workspaces
-today). Both belong in the pointer handling (`input.rs`).
+With the mouse: click a tab to show it, middle-click to close its window, turn the wheel over the strip to go through
+the tabs (`Super+scroll` keeps switching workspaces).
 
 ## Where the code is
 

@@ -699,7 +699,7 @@ impl Oxide {
         }
         if state == ButtonState::Pressed && !self.pointer.is_grabbed() && !self.locked() {
             let pos = self.pointer.current_location();
-            if self.group_click(pos) {
+            if self.group_click(pos) || self.tab_click(pos, code) {
                 self.group_swallow = Some(code);
                 return;
             }
@@ -744,6 +744,12 @@ impl Oxide {
                 self.dispatch_action(&Action::WorkspaceExisting(step));
             }
             return;
+        }
+        if self.current_mods() == 0 && !self.locked() && !self.pointer.is_grabbed() {
+            let v = amount(Axis::Vertical);
+            if self.tab_wheel(v) {
+                return;
+            }
         }
         let mut frame = AxisFrame::new(Event::time_msec(&event)).source(event.source());
         for axis in [Axis::Horizontal, Axis::Vertical] {
@@ -901,6 +907,18 @@ impl Oxide {
                 self.focus_window(Some(w));
             }
         }
+    }
+
+    /// Is there a panel or popup of the shell (top or overlay layer) that takes the pointer at `pos`?
+    pub fn panel_under(&self, pos: Point<f64, Logical>) -> bool {
+        let Some((m, ogeo)) = self.monitors.iter().find_map(|m| self.space.output_geometry(&m.output).filter(|g| g.to_f64().contains(pos)).map(|g| (m, g))) else { return false };
+        let layers = layer_map_for_output(&m.output);
+        let local = pos - ogeo.loc.to_f64();
+        [Layer::Overlay, Layer::Top].into_iter().any(|layer| {
+            layers.layers_on(layer).any(|l| {
+                layers.layer_geometry(l).is_some_and(|g| g.to_f64().contains(local) && l.surface_under(local - g.loc.to_f64(), WindowSurfaceType::ALL).is_some())
+            })
+        })
     }
 
     pub fn surface_under(&self, pos: Point<f64, Logical>) -> Option<(WlSurface, Point<f64, Logical>)> {

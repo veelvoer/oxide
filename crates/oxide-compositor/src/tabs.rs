@@ -9,7 +9,7 @@ use oxide_config::{parse_color, Dir};
 use oxide_layout::tabs::{tab_rects, TAB_BAR_H};
 use oxide_layout::Rect;
 use smithay::backend::renderer::{element::Kind, gles::element::PixelShaderElement};
-use smithay::utils::{Logical, Rectangle, Scale};
+use smithay::utils::{Logical, Point, Rectangle, Scale};
 
 use crate::render::OxideElement;
 use crate::shaders::{uniform_4f, uniform_f};
@@ -122,6 +122,66 @@ impl Oxide {
         }
         let r = w.rect;
         Some(tab_rects(Rect::new(r.loc.x, r.loc.y, r.size.w, r.size.h), g.members.len(), TAB_GAP))
+    }
+
+    /// The tab at `pos`: (the group's shown window, the tab's window). None where a panel or another window is on top.
+    pub fn tab_under(&self, pos: Point<f64, Logical>) -> Option<(u64, u64)> {
+        if self.tabs.groups.is_empty() || self.overview.is_some() || self.panel_under(pos) {
+            return None;
+        }
+        // topmost window first: one that covers the strip takes the click
+        for w in self.space.elements().rev() {
+            let Some(i) = self.win_idx(w) else { continue };
+            if !self.wins[i].visible {
+                continue;
+            }
+            if self.wins[i].rect.to_f64().contains(pos) {
+                return None;
+            }
+            let (Some(strip), Some(g)) = (self.tab_strip(i), self.tabs.group_of(self.wins[i].uid)) else { continue };
+            let hit = strip.iter().position(|r| Rectangle::<i32, Logical>::new((r.x, r.y).into(), (r.w, r.h).into()).to_f64().contains(pos));
+            if let Some(uid) = hit.and_then(|k| g.members.get(k)) {
+                return Some((self.wins[i].uid, *uid));
+            }
+        }
+        None
+    }
+
+    /// A click on a tab: left shows it, middle closes its window (as in a browser). True when a tab was hit.
+    pub fn tab_click(&mut self, pos: Point<f64, Logical>, button: u32) -> bool {
+        let Some((_, uid)) = self.tab_under(pos) else { return false };
+        match button {
+            0x110 => {
+                self.tabs.activate(uid);
+                self.show_tab(uid);
+            }
+            0x112 => {
+                if let Some(i) = self.idx_of_uid(uid) {
+                    let w = self.wins[i].window.clone();
+                    if let Some(t) = w.toplevel() {
+                        t.send_close();
+                    } else if let Some(x) = w.x11_surface() {
+                        let _ = x.close();
+                    }
+                }
+            }
+            _ => {}
+        }
+        true
+    }
+
+    /// The wheel over a tab strip goes through its tabs, one per notch. True when the pointer is on a strip.
+    pub fn tab_wheel(&mut self, v: f64) -> bool {
+        let Some((uid, _)) = self.tab_under(self.pointer.current_location()) else { return false };
+        self.scroll_accum += v;
+        while self.scroll_accum.abs() >= 15.0 {
+            let step = if self.scroll_accum > 0.0 { 1 } else { -1 };
+            self.scroll_accum -= 15.0 * step as f64;
+            if let Some(next) = self.tabs.cycle(uid, step) {
+                self.show_tab(next);
+            }
+        }
+        true
     }
 
     /// The tab strip above window `wi` (when it is a group's shown member), topmost first, into `out`. Rounded per the

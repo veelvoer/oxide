@@ -144,6 +144,9 @@ impl Oxide {
                 }
             }
             InputCmd::Scroll { dx, dy } => {
+                if dx == 0.0 && !self.locked() && self.tab_wheel(dy) {
+                    return Ok(());
+                }
                 let mut frame = AxisFrame::new(t).source(AxisSource::Wheel);
                 if dx != 0.0 {
                     frame = frame.value(Axis::Horizontal, dx);
