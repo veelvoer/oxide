@@ -13,7 +13,7 @@ Pop {
     Component.onCompleted: if (shown) list.forceActiveFocus()
     function toggleOpen(uid) { root.openUid = root.openUid === uid ? null : uid; }
     place: "top-right"
-    contentWidth: 380
+    contentWidth: Theme.fit(380)
     contentHeight: 56 + list.height + 12
     // the row that is open to show its whole text (click it, or Enter on the chosen one); one at a time
     property var openUid: null
@@ -31,9 +31,10 @@ Pop {
             IconButton {
                 icon: root.shell.dnd ? "bell-off-outline" : "bell-outline"
                 active: root.shell.dnd
+                tip: root.shell.dnd ? "Do not disturb is on" : "Do not disturb"
                 onClicked: root.shell.dnd = !root.shell.dnd
             }
-            IconButton { icon: "delete-outline"; onClicked: root.shell.clearNotifications() }
+            IconButton { icon: "delete-outline"; tip: "Remove all"; onClicked: root.shell.clearNotifications() }
         }
         Rectangle { x: 12; y: 48; width: parent.width - 24; height: 1; color: Theme.line }
 
@@ -42,7 +43,7 @@ Pop {
             x: 12; y: 56
             width: parent.width - 24
             // up to about seven rows; an open row makes it taller (then it scrolls)
-            height: Math.min(7 * 70, Math.max(contentHeight, 70))
+            height: Math.min(7 * Theme.fit(70), Math.max(contentHeight, Theme.fit(70)))
             clip: true
             focus: true
             keyNavigationEnabled: true
@@ -58,7 +59,7 @@ Pop {
                 required property int index
                 readonly property bool open: root.openUid !== null && root.openUid === modelData.uid
                 width: list.width
-                height: open ? Math.max(70, texts.implicitHeight + 16) : 70
+                height: open ? Math.max(Theme.fit(70), texts.implicitHeight + 16) : Theme.fit(70)
                 Behavior on height { NumberAnimation { duration: Theme.normal; easing.type: Easing.OutCubic } }
                 clip: true
                 Arrive { when: root.shown; order: nrow.index + 1 }
@@ -97,6 +98,7 @@ Pop {
                 IconButton {
                     anchors { right: parent.right; verticalCenter: parent.verticalCenter }
                     icon: "close"
+                    tip: "Remove"
                     onClicked: root.shell.dismissNotification(modelData.uid)
                 }
                 Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.alpha(Theme.line, 0.6) }

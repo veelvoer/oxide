@@ -45,11 +45,11 @@ PanelWindow {
                 Txt {
                     anchors.verticalCenter: parent.verticalCenter
                     text: "Config not applied" + (win.err && win.err.line ? "  ·  line " + win.err.line : "")
-                    font { pixelSize: 14; weight: Font.DemiBold }
+                    font { pixelSize: Theme.textBody; weight: Font.DemiBold }
                 }
             }
-            Txt { width: parent.width; wrapMode: Text.Wrap; text: win.err ? win.err.message : ""; color: Theme.text; font { family: Theme.mono; pixelSize: 12 } }
-            Txt { width: parent.width; wrapMode: Text.Wrap; text: "Oxide keeps your last working settings until the file is fixed."; color: Theme.muted; font.pixelSize: 12 }
+            Txt { width: parent.width; wrapMode: Text.Wrap; text: win.err ? win.err.message : ""; color: Theme.text; font { family: Theme.mono; pixelSize: Theme.textSmall } }
+            Txt { width: parent.width; wrapMode: Text.Wrap; text: "Oxide keeps your last working settings until the file is fixed."; color: Theme.muted; font.pixelSize: Theme.textSmall }
             Row {
                 spacing: 8
                 topPadding: 4

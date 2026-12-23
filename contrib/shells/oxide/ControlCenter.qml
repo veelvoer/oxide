@@ -16,7 +16,7 @@ Pop {
     // Escape closes the panel and Tab / arrows move between tiles while it has the keyboard
     wantsKeyboard: true
     required property var shell
-    contentWidth: 384
+    contentWidth: Theme.fit(384)
     contentHeight: body.implicitHeight + 24
 
     // ---- sound: the default output and input, and every device to pick from ----
@@ -111,6 +111,14 @@ Pop {
             x: 12; y: 12
             width: parent.width - 24
             spacing: 10
+            // arrows move between everything in here that does not use them itself (sliders do)
+            Keys.onPressed: e => {
+                const next = e.key === Qt.Key_Right || e.key === Qt.Key_Down;
+                if (!next && e.key !== Qt.Key_Left && e.key !== Qt.Key_Up) return;
+                const item = body.Window.activeFocusItem;
+                if (item) item.nextItemInFocusChain(next).forceActiveFocus(Qt.TabFocusReason);
+                e.accepted = true;
+            }
 
             // ---- tiles ----
             Grid {
@@ -130,14 +138,12 @@ Pop {
                     signal clicked()
                     signal toggled()
                     width: (body.width - 8) / 2
-                    height: Theme.expressive ? 72 : 84
+                    height: Theme.fit(Theme.expressive ? 72 : 84)
                     // keyboard: Tab / arrows move between tiles, Enter opens (or presses), Space switches
                     activeFocusOnTab: true
                     Keys.onPressed: e => {
                         if (e.key === Qt.Key_Space) { if (tile.switchable) tile.toggled(); else tile.clicked(); e.accepted = true; }
                         else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter) { tile.clicked(); e.accepted = true; }
-                        else if (e.key === Qt.Key_Right || e.key === Qt.Key_Down) { tile.nextItemInFocusChain(true).forceActiveFocus(); e.accepted = true; }
-                        else if (e.key === Qt.Key_Left || e.key === Qt.Key_Up) { tile.nextItemInFocusChain(false).forceActiveFocus(); e.accepted = true; }
                     }
                     FocusRing {}
                     // Expressive: an on tile fills with the container color and turns squarer; pressing squishes it
@@ -179,8 +185,8 @@ Pop {
                         y: Theme.expressive ? (tile.height - height) / 2 : tile.height - height - 10
                         width: parent.width - x - (Theme.expressive && tile.switchable ? 34 : 14)
                         spacing: 0
-                        Txt { width: parent.width; elide: Text.ElideRight; text: tile.title; color: Theme.expressive && tile.on ? Theme.onContainer : Theme.text; font { pixelSize: 14; weight: Font.DemiBold } }
-                        Txt { width: parent.width; elide: Text.ElideRight; text: tile.sub; color: Theme.expressive && tile.on ? Theme.alpha(Theme.onContainer, 0.75) : Theme.muted; font.pixelSize: 12 }
+                        Txt { width: parent.width; elide: Text.ElideRight; text: tile.title; color: Theme.expressive && tile.on ? Theme.onContainer : Theme.text; font { pixelSize: Theme.textBody; weight: Font.DemiBold } }
+                        Txt { width: parent.width; elide: Text.ElideRight; text: tile.sub; color: Theme.expressive && tile.on ? Theme.alpha(Theme.onContainer, 0.75) : Theme.muted; font.pixelSize: Theme.textSmall }
                     }
                     Arrive { when: root.shown; order: tile.order }
                     Elastic { radius: tile.radius }
@@ -269,7 +275,7 @@ Pop {
             Rectangle {
                 id: perf
                 width: parent.width
-                height: 64
+                height: Theme.fit(64)
                 radius: Theme.rBox
                 color: Theme.alpha(Theme.text, 0.05)
                 readonly property var items: [
@@ -295,6 +301,7 @@ Pop {
                             required property var modelData
                             required property int index
                             width: perf.cellW; height: perf.height - 8
+                            readonly property real radius: Theme.rBox - 2
                             readonly property bool sel: index === perf.cur
                             Column {
                                 anchors.centerIn: parent
@@ -302,20 +309,18 @@ Pop {
                                 Row {
                                     anchors.horizontalCenter: parent.horizontalCenter
                                     spacing: 6
-                                    Icon { name: modelData.icon; size: 16; color: sel ? (Theme.expressive ? Theme.onContainer : Theme.onAccent) : Theme.muted; anchors.verticalCenter: parent.verticalCenter }
-                                    Txt { text: modelData.label; color: sel ? (Theme.expressive ? Theme.onContainer : Theme.onAccent) : Theme.text; font.pixelSize: 13; font.weight: Font.DemiBold; anchors.verticalCenter: parent.verticalCenter }
+                                    Icon { name: modelData.icon; size: 16; color: sel ? (Theme.expressive ? Theme.onContainer : Theme.ink) : Theme.muted; anchors.verticalCenter: parent.verticalCenter }
+                                    Txt { text: modelData.label; color: sel ? (Theme.expressive ? Theme.onContainer : Theme.ink) : Theme.text; font.pixelSize: Theme.textLabel; font.weight: Font.DemiBold; anchors.verticalCenter: parent.verticalCenter }
                                 }
                                 Txt {
                                     anchors.horizontalCenter: parent.horizontalCenter
                                     text: sel && perf.forced ? "Eco: battery low" : modelData.hint
-                                    color: sel ? Theme.alpha(Theme.expressive ? Theme.onContainer : Theme.onAccent, 0.75) : Theme.muted
-                                    font.pixelSize: 11
+                                    color: sel ? Theme.alpha(Theme.expressive ? Theme.onContainer : Theme.ink, 0.75) : Theme.muted
+                                    font.pixelSize: Theme.textSmall
                                 }
                             }
-                            MouseArea {
-                                anchors.fill: parent
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: OxideState.dispatch({ "type": "set_profile", "arg": modelData.id })
+                            PressArea {
+                                onActivated: OxideState.dispatch({ "type": "set_profile", "arg": modelData.id })
                             }
                         }
                     }
@@ -329,7 +334,7 @@ Pop {
                 visible: height > 0.5
                 opacity: root.expand !== "" ? 1 : 0
                 width: parent.width
-                height: root.expand !== "" ? Math.min(6, Math.max(netList.count, 1)) * 40 + 12 : 0
+                height: root.expand !== "" ? Math.min(6, Math.max(netList.count, 1)) * Theme.fit(40) + 12 : 0
                 Behavior on height { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
                 Behavior on opacity { NumberAnimation { duration: 180 } }
                 radius: Theme.rBox
@@ -373,7 +378,7 @@ Pop {
                             return current ? "Connected" : "";
                         }
                         width: netList.width
-                        height: 40
+                        height: Theme.fit(40)
                         radius: Theme.rControl
                         color: nm.containsMouse ? Theme.raised : Theme.clear(Theme.raised)
                         Behavior on color { ColorAnimation { duration: Theme.fast } }
@@ -430,7 +435,7 @@ Pop {
                             text: nrow.kind === "audio" || nrow.kind === "mic" ? root.nodeName(nrow.modelData)
                                 : (nrow.modelData.name || nrow.modelData.address || "Unknown")
                             color: Theme.text
-                            font.pixelSize: 13
+                            font.pixelSize: Theme.textLabel
                         }
                         Row {
                             id: stat
@@ -440,7 +445,7 @@ Pop {
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: nrow.status
                                 color: nrow.failure !== "" && !nrow.current ? Theme.bad : nrow.current ? Theme.accent : Theme.muted
-                                font.pixelSize: 12
+                                font.pixelSize: Theme.textSmall
                             }
                             // secured network
                             Icon { visible: nrow.locked; anchors.verticalCenter: parent.verticalCenter; name: "lock-small"; size: 13; color: Theme.muted }
@@ -463,7 +468,7 @@ Pop {
                         : root.expand === "mic" ? "No microphones."
                         : (root.adapter && root.adapter.enabled ? "Searching for devices..." : "Turn Bluetooth on to see devices.")
                     color: Theme.muted
-                    font.pixelSize: 13
+                    font.pixelSize: Theme.textLabel
                 }
             }
 
@@ -475,6 +480,7 @@ Pop {
                 PillSlider {
                     Arrive { when: root.shown; order: 4 }
                     width: parent.width - outPick.width - 6
+                    tip: "Volume (the icon mutes)"
                     icon: root.sink && root.sink.audio && (root.sink.audio.muted || root.sink.audio.volume <= 0) ? "volume-off" : "volume-high"
                     value: root.sink && root.sink.audio ? root.sink.audio.volume : 0
                     muted: root.sink && root.sink.audio ? root.sink.audio.muted : false
@@ -498,6 +504,7 @@ Pop {
                 PillSlider {
                     Arrive { when: root.shown; order: 4 }
                     width: parent.width - inPick.width - 6
+                    tip: "Microphone (the icon mutes)"
                     icon: root.source && root.source.audio && root.source.audio.muted ? "microphone-off" : "microphone"
                     value: root.source && root.source.audio ? root.source.audio.volume : 0
                     muted: root.source && root.source.audio ? root.source.audio.muted : false
@@ -522,7 +529,7 @@ Pop {
                 wrapMode: Text.Wrap
                 text: "Network: NetworkManager is not running (Settings › Wi-Fi shows how to start it)."
                 color: Theme.muted
-                font.pixelSize: 12
+                font.pixelSize: Theme.textSmall
             }
             // connected but no internet: say it, and open the sign-in page of a hotel or train network
             Row {
@@ -553,13 +560,14 @@ Pop {
                 wrapMode: Text.Wrap
                 text: !Pipewire.ready ? "Sound: PipeWire is not running (Settings › Sound shows how to start it)." : "Sound: no output device found."
                 color: Theme.muted
-                font.pixelSize: 12
+                font.pixelSize: Theme.textSmall
             }
             PillSlider {
                 visible: root.brightness >= 0
                 Arrive { when: root.shown; order: 5 }
                 width: parent.width
                 icon: "brightness-6"
+                tip: "Screen brightness"
                 value: Math.max(0, root.brightness)
                 onMoved: v => { root.brightness = v; setBright.command = ["brightnessctl", "set", Math.max(1, Math.round(v * 100)) + "%"]; setBright.running = true; }
             }
@@ -570,14 +578,14 @@ Pop {
                 wrapMode: Text.Wrap
                 text: "Brightness: no built-in screen found (or brightnessctl is not installed)."
                 color: Theme.muted
-                font.pixelSize: 12
+                font.pixelSize: Theme.textSmall
             }
 
             // ---- media ----
             Rectangle {
                 visible: !!root.player
                 width: parent.width
-                height: visible ? 66 : 0
+                height: visible ? Theme.fit(66) : 0
                 radius: Theme.rBox
                 color: Theme.alpha(Theme.text, 0.06)
                 Rectangle {
@@ -589,14 +597,14 @@ Pop {
                 Column {
                     x: 64; anchors.verticalCenter: parent.verticalCenter
                     width: parent.width - 64 - 112
-                    Txt { width: parent.width; elide: Text.ElideRight; text: root.player ? root.player.trackTitle : ""; color: Theme.text; font { pixelSize: 14; weight: Font.DemiBold } }
-                    Txt { width: parent.width; elide: Text.ElideRight; text: root.player ? root.player.trackArtist : ""; color: Theme.muted; font.pixelSize: 12 }
+                    Txt { width: parent.width; elide: Text.ElideRight; text: root.player ? root.player.trackTitle : ""; color: Theme.text; font { pixelSize: Theme.textBody; weight: Font.DemiBold } }
+                    Txt { width: parent.width; elide: Text.ElideRight; text: root.player ? root.player.trackArtist : ""; color: Theme.muted; font.pixelSize: Theme.textSmall }
                 }
                 Row {
                     anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter }
-                    IconButton { icon: "skip-previous"; onClicked: if (root.player) root.player.previous() }
-                    IconButton { icon: root.player && root.player.isPlaying ? "pause" : "play"; onClicked: if (root.player) root.player.togglePlaying() }
-                    IconButton { icon: "skip-next"; onClicked: if (root.player) root.player.next() }
+                    IconButton { icon: "skip-previous"; tip: "Previous"; onClicked: if (root.player) root.player.previous() }
+                    IconButton { icon: root.player && root.player.isPlaying ? "pause" : "play"; tip: root.player && root.player.isPlaying ? "Pause" : "Play"; onClicked: if (root.player) root.player.togglePlaying() }
+                    IconButton { icon: "skip-next"; tip: "Next"; onClicked: if (root.player) root.player.next() }
                 }
             }
 
@@ -606,14 +614,14 @@ Pop {
                 width: parent.width
                 spacing: 6
                 Item {
-                    width: parent.width; height: 24
-                    Txt { text: "Notifications"; color: Theme.muted; font { pixelSize: 12; weight: Font.DemiBold } anchors.verticalCenter: parent.verticalCenter; x: 4 }
+                    width: parent.width; height: Theme.fit(24)
+                    Txt { text: "Notifications"; color: Theme.muted; font { pixelSize: Theme.textSmall; weight: Font.DemiBold } anchors.verticalCenter: parent.verticalCenter; x: 4 }
                     Txt {
                         anchors { right: parent.right; rightMargin: 4; verticalCenter: parent.verticalCenter }
                         text: "Clear"
                         color: clearMouse.containsMouse ? Theme.accent : Theme.muted
-                        font.pixelSize: 12
-                        MouseArea { id: clearMouse; anchors.fill: parent; anchors.margins: -6; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.shell.clearNotifications() }
+                        font.pixelSize: Theme.textSmall
+                        PressArea { id: clearMouse; anchors.margins: -6; tip: "Remove all notifications"; onActivated: root.shell.clearNotifications() }
                     }
                 }
                 Repeater {
@@ -629,8 +637,8 @@ Pop {
                             x: 12; y: 9
                             width: parent.width - 24
                             spacing: 2
-                            Txt { width: parent.width; elide: Text.ElideRight; text: modelData.summary; color: Theme.text; font { pixelSize: 13; weight: Font.DemiBold } }
-                            Txt { visible: modelData.body !== ""; width: parent.width; elide: Text.ElideRight; maximumLineCount: 2; wrapMode: Text.Wrap; text: modelData.body; color: Theme.muted; font.pixelSize: 12 }
+                            Txt { width: parent.width; elide: Text.ElideRight; text: modelData.summary; color: Theme.text; font { pixelSize: Theme.textLabel; weight: Font.DemiBold } }
+                            Txt { visible: modelData.body !== ""; width: parent.width; elide: Text.ElideRight; maximumLineCount: 2; wrapMode: Text.Wrap; text: modelData.body; color: Theme.muted; font.pixelSize: Theme.textSmall }
                         }
                     }
                 }
@@ -648,7 +656,7 @@ Pop {
                     property bool armed: root.confirm === label
                     property int order: 6
                     width: (body.width - 24) / 4
-                    height: 52
+                    height: Theme.fit(52)
                     radius: Theme.expressive ? (pm.pressed ? 12 : height / 2) : Theme.rBox
                     color: armed ? Theme.bad : Theme.expressive ? (pm.containsMouse ? Theme.surfaceHighest : Theme.surfaceHigh)
                                                             : (pm.containsMouse ? Theme.raised : Theme.alpha(Theme.text, 0.06))
@@ -658,15 +666,12 @@ Pop {
                         anchors.centerIn: parent
                         spacing: 2
                         Icon { anchors.horizontalCenter: parent.horizontalCenter; name: pb.icon; size: 19; color: pb.armed ? Theme.ink : Theme.text }
-                        Txt { anchors.horizontalCenter: parent.horizontalCenter; text: pb.armed ? "Sure?" : pb.label; color: pb.armed ? Theme.ink : Theme.muted; font.pixelSize: 11 }
+                        Txt { anchors.horizontalCenter: parent.horizontalCenter; text: pb.armed ? "Sure?" : pb.label; color: pb.armed ? Theme.ink : Theme.muted; font.pixelSize: Theme.textSmall }
                     }
                     Timer { id: disarm; interval: 3000; onTriggered: if (root.confirm === pb.label) root.confirm = "" }
-                    MouseArea {
+                    PressArea {
                         id: pm
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
+                        onActivated: {
                             if (pb.label === "Lock" || pb.armed) root.run(pb.cmd);
                             else { root.confirm = pb.label; disarm.restart(); }
                         }

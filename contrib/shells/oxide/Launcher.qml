@@ -10,8 +10,8 @@ import Oxide
 Pop {
     id: root
     place: "center"
-    contentWidth: 560
-    contentHeight: 76 + list.height + (list.count > 0 ? 14 : 0) + (noMatch.visible ? noMatch.height + 10 : 0)
+    contentWidth: Theme.fit(560)
+    contentHeight: 28 + Theme.fit(48) + list.height + (list.count > 0 ? 14 : 0) + (noMatch.visible ? noMatch.height + 10 : 0)
     wantsKeyboard: true
     warm: true
 
@@ -119,7 +119,7 @@ Pop {
 
         Rectangle {
             x: 14; y: 14
-            width: parent.width - 28; height: 48
+            width: parent.width - 28; height: Theme.fit(48)
             radius: Theme.rBox
             color: Theme.raised
             Icon { x: 16; anchors.verticalCenter: parent.verticalCenter; name: "magnify"; size: 20; color: Theme.muted }
@@ -152,9 +152,9 @@ Pop {
 
         ListView {
             id: list
-            x: 14; y: 72
+            x: 14; y: 24 + Theme.fit(48)
             width: parent.width - 28
-            height: Math.min(count, root.maxResults) * 52
+            height: Math.min(count, root.maxResults) * Theme.fit(52)
             model: root.results
             clip: true
             currentIndex: 0
@@ -180,7 +180,7 @@ Pop {
                 required property var modelData
                 required property int index
                 width: list.width
-                height: 52
+                height: Theme.fit(52)
                 radius: Theme.rBox
                 color: "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.fast } }
@@ -222,8 +222,8 @@ Pop {
         // something typed and nothing found (web search off, or an empty command)
         Item {
             id: noMatch
-            x: 14; y: 72
-            width: parent.width - 28; height: 44
+            x: 14; y: 24 + Theme.fit(48)
+            width: parent.width - 28; height: Theme.fit(44)
             visible: root.query.trim() !== "" && list.count === 0
             Icon { x: 16; anchors.verticalCenter: parent.verticalCenter; name: "magnify"; size: 18; color: Theme.muted }
             Txt {

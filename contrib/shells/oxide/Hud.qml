@@ -46,15 +46,15 @@ PanelWindow {
         y: 14 - (1 - win.t) * 18
         opacity: win.t
         width: topRow.implicitWidth + 36
-        height: 64
+        height: Theme.fit(64)
         Row {
             id: topRow
             anchors.centerIn: parent
             spacing: 22
             Column {
                 anchors.verticalCenter: parent.verticalCenter
-                Txt { text: Qt.formatTime(win.now, "HH:mm"); font { family: Theme.mono; pixelSize: 26; weight: Font.DemiBold } }
-                Txt { text: Qt.formatDate(win.now, "dddd d MMMM"); color: Theme.muted; font.pixelSize: 12 }
+                Txt { text: Qt.formatTime(win.now, "HH:mm"); font { family: Theme.mono; pixelSize: Theme.textDisplay; weight: Font.DemiBold } }
+                Txt { text: Qt.formatDate(win.now, "dddd d MMMM"); color: Theme.muted; font.pixelSize: Theme.textSmall }
             }
             Rectangle { width: 1; height: 36; color: Theme.line; anchors.verticalCenter: parent.verticalCenter }
             Row {
@@ -65,10 +65,10 @@ PanelWindow {
                     Rectangle {
                         required property var modelData
                         readonly property bool cur: modelData.id === OxideState.active
-                        width: 30; height: 30; radius: 15
+                        width: Theme.fit(30); height: width; radius: width / 2
                         color: cur ? Theme.accent : (modelData.windows > 0 ? Theme.raised : Theme.clear(Theme.raised))
                         border.color: cur ? Theme.accent : Theme.line
-                        Txt { anchors.centerIn: parent; text: String(parent.modelData.id); color: parent.cur ? Theme.ink : Theme.text; font { pixelSize: 13; weight: Font.DemiBold } }
+                        Txt { anchors.centerIn: parent; text: String(parent.modelData.id); color: parent.cur ? Theme.ink : Theme.text; font { pixelSize: Theme.textLabel; weight: Font.DemiBold } }
                     }
                 }
             }
@@ -83,7 +83,7 @@ PanelWindow {
                     spacing: 4
                     anchors.verticalCenter: parent.verticalCenter
                     Icon { anchors.verticalCenter: parent.verticalCenter; name: Sys.batteryIcon; size: 18 }
-                    Txt { anchors.verticalCenter: parent.verticalCenter; text: Sys.batteryPct + "%"; font.pixelSize: 13 }
+                    Txt { anchors.verticalCenter: parent.verticalCenter; text: Sys.batteryPct + "%"; font.pixelSize: Theme.textLabel }
                 }
             }
         }
@@ -97,7 +97,7 @@ PanelWindow {
         visible: !!OxideState.focused
         radius: height / 2
         width: Math.min(titleTxt.implicitWidth + 28, parent.width * 0.6)
-        height: 30
+        height: Theme.fit(30)
         Txt {
             id: titleTxt
             anchors.centerIn: parent
@@ -105,7 +105,7 @@ PanelWindow {
             elide: Text.ElideRight
             text: OxideState.focused ? (OxideState.focused.title || OxideState.focused.app_id) : ""
             color: Theme.text
-            font.pixelSize: 13
+            font.pixelSize: Theme.textLabel
         }
     }
 
@@ -115,7 +115,7 @@ PanelWindow {
         y: parent.height - height - 16 + (1 - win.t) * 18
         opacity: win.t
         width: hints.implicitWidth + 28
-        height: 46
+        height: Theme.fit(46)
         Row {
             id: hints
             anchors.centerIn: parent
@@ -127,11 +127,11 @@ PanelWindow {
                     spacing: 6
                     Rectangle {
                         anchors.verticalCenter: parent.verticalCenter
-                        width: Math.max(22, keyTxt.implicitWidth + 12); height: 22; radius: Theme.expressive ? 11 : 6
+                        width: Math.max(height, keyTxt.implicitWidth + 12); height: Theme.fit(22); radius: Theme.expressive ? height / 2 : 6
                         color: Theme.expressive ? Theme.secondaryContainer : Theme.raised; border.color: Theme.expressive ? "transparent" : Theme.line
-                        Txt { id: keyTxt; anchors.centerIn: parent; text: parent.parent.modelData[0]; font { family: Theme.mono; pixelSize: 12; weight: Font.DemiBold } }
+                        Txt { id: keyTxt; anchors.centerIn: parent; text: parent.parent.modelData[0]; font { family: Theme.mono; pixelSize: Theme.textSmall; weight: Font.DemiBold } }
                     }
-                    Txt { anchors.verticalCenter: parent.verticalCenter; text: parent.modelData[1]; color: Theme.muted; font.pixelSize: 12 }
+                    Txt { anchors.verticalCenter: parent.verticalCenter; text: parent.modelData[1]; color: Theme.muted; font.pixelSize: Theme.textSmall }
                 }
             }
         }

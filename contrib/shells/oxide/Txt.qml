@@ -4,7 +4,7 @@ import QtQuick
 Text {
     color: Theme.text
     font.family: Theme.sans
-    font.pixelSize: 14
+    font.pixelSize: Theme.textBody
     renderType: Text.NativeRendering
     // plain text unless a caller asks for more: titles, notifications and clipboard entries come from apps
     textFormat: Text.PlainText

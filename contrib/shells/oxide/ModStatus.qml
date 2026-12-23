@@ -31,7 +31,7 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             spacing: 4
             Icon { anchors.verticalCenter: parent.verticalCenter; name: Sys.batteryIcon; size: 17; color: Sys.charging ? Theme.good : (Sys.batteryPct < 15 ? Theme.bad : Theme.text) }
-            Txt { visible: root.opts.batteryPercent !== false; anchors.verticalCenter: parent.verticalCenter; text: Sys.batteryPct + "%"; font { family: Theme.mono; pixelSize: 13 } }
+            Txt { visible: root.opts.batteryPercent !== false; anchors.verticalCenter: parent.verticalCenter; text: Sys.batteryPct + "%"; font { family: Theme.mono; pixelSize: Theme.textLabel } }
         }
     }
     MouseArea {

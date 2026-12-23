@@ -35,9 +35,9 @@ DRM session; the Android app changes were not compiled; the Settings app changes
 | D1 | "Animate things: off" never reaches the shell: `Theme.motionScale` only reacts to the eco profile. Compositor overview, telemetry pulse, wallpaper and night fades also ignore it. **checked** | `Theme.qml:64`, `overview.rs:46`, `render.rs:85` | S-M | fixed |
 | D2 | 75 of 198 shell durations are hard-coded numbers that ignore `motionScale`. | grep `duration: *[0-9]` | M | fixed |
 | D3 | Quick settings, notification centre and calendar cannot be closed or used with the keyboard (`wantsKeyboard` never set). **checked** | `Pop.qml:18,51` | S | fixed |
-| D4 | Shared controls have no focus ring, Tab order, disabled state or tooltip. | Chip/Toggle/IconButton/Segment/PillSlider | M | partly (Chip, Toggle, IconButton, PillSlider; not Segment) |
-| D5 | Type scale has drifted (24 distinct sizes, no tokens; DESIGN.md says 13 / 14.5 / 22). | 159 literals | M | partly (tokens and text scale exist; about 115 fixed sizes remain) |
-| D6 | Console ignores the theme (own palette, hex colours); light mode and accent do not apply. | `Console.qml` | M | open (dark look is intentional; documented) |
+| D4 | Shared controls have no focus ring, Tab order, disabled state or tooltip. | Chip/Toggle/IconButton/Segment/PillSlider | M | fixed (Chip, Toggle, IconButton, PillSlider; other clickable boxes use PressArea; Segment is only a drawing inside PillSlider) |
+| D5 | Type scale has drifted (24 distinct sizes, no tokens; DESIGN.md says 13 / 14.5 / 22). | 159 literals | M | fixed (Theme.textSmall to textDisplay, `Theme.fit` for boxes around text) |
+| D6 | Console ignores the theme (own palette, hex colours); light mode and accent do not apply. | `Console.qml` | M | fixed (always dark on purpose; accent and tints come from the theme) |
 | D7 | Lane.qml: module scale unclamped, height not scaled, width animation fights content changes. | `Lane.qml:33-40` | S | fixed |
 | D8 | Switcher overflows with many windows; radii ignore roundness. | `Switcher.qml:39-57` | S | fixed |
 | D9 | First run: no welcome, no hint that `Super` shows shortcuts; launcher has no "no results" row; lock screen has no caps-lock hint; `BarConfig.apply` does not reset removed keys. | `BarConfig.qml:40`, `Launcher.qml:80` | M | fixed |
