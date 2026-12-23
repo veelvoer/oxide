@@ -100,6 +100,9 @@ Singleton {
         set("surfaceHighest", t.surface_highest); set("outline", t.outline);
         root.light = t.light === true;
         if (t.name) root.themeName = t.name;
+        // Settings > Accessibility > text size (theme.json `text_scale`, 0.8 to 1.6; missing = 1)
+        const ts = Number(t.text_scale);
+        root.textScale = isFinite(ts) && ts > 0 ? Math.min(1.6, Math.max(0.8, ts)) : 1;
     }
 
     FileView {
