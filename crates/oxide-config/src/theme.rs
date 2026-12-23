@@ -24,11 +24,55 @@ pub struct ThemeCfg {
     /// "oxide" (flat and calm) or "expressive" (Material 3 Expressive: tonal colors, big round shapes, springy
     /// motion) for the whole desktop: shell, settings, windows, terminal and apps.
     pub style: String,
+    /// Multiplier for type sizes in the shell (accessibility), 0.8 to 1.6. Written to theme.json as `text_scale`.
+    pub text_scale: f64,
+    /// The palette to go back to when high contrast is switched off again.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub contrast_return: Option<String>,
 }
 
 impl Default for ThemeCfg {
     fn default() -> Self {
-        Self { preset: "oxide".into(), accent: None, kitty: true, mode: "dark".into(), roundness: 8, apps: true, style: "oxide".into() }
+        Self {
+            preset: "oxide".into(),
+            accent: None,
+            kitty: true,
+            mode: "dark".into(),
+            roundness: 8,
+            apps: true,
+            style: "oxide".into(),
+            text_scale: 1.0,
+            contrast_return: None,
+        }
+    }
+}
+
+/// Name of the high-contrast preset (dark and light): every text/background pair meets WCAG AA.
+pub const HIGH_CONTRAST: &str = "high-contrast";
+pub const TEXT_SCALE_MIN: f64 = 0.8;
+pub const TEXT_SCALE_MAX: f64 = 1.6;
+
+/// `text_scale` limited to 0.8..=1.6; anything that is not a number becomes 1.0.
+pub fn clamp_text_scale(v: f64) -> f64 {
+    if v.is_finite() { v.clamp(TEXT_SCALE_MIN, TEXT_SCALE_MAX) } else { 1.0 }
+}
+
+impl ThemeCfg {
+    pub fn high_contrast(&self) -> bool {
+        self.preset == HIGH_CONTRAST
+    }
+
+    /// Switch the high-contrast palette on or off. Turning it on remembers the current palette, turning it off
+    /// brings that palette back (or the standard one).
+    pub fn set_high_contrast(&mut self, on: bool) {
+        if on == self.high_contrast() {
+            return;
+        }
+        if on {
+            self.contrast_return = Some(std::mem::replace(&mut self.preset, HIGH_CONTRAST.into()));
+        } else {
+            self.preset = self.contrast_return.take().filter(|p| p != HIGH_CONTRAST).unwrap_or_else(|| "oxide".into());
+        }
     }
 }
 
@@ -56,6 +100,8 @@ pub struct Palette {
     pub radius: u32,
     /// "oxide" or "expressive"
     pub style: String,
+    /// Multiplier for the shell's type sizes (0.8 to 1.6, see `ThemeCfg::text_scale`).
+    pub text_scale: f64,
     /// Material roles (also filled for the Oxide presets, derived from their colors)
     pub container: String,
     pub on_container: String,
@@ -99,6 +145,7 @@ fn pal(name: &str, c: [&str; 13], ansi: [&str; 16], border: &[&str], border_inac
         light: false,
         radius: 8,
         style: s("oxide"),
+        text_scale: 1.0,
         container: String::new(),
         on_container: String::new(),
         secondary_container: String::new(),
@@ -162,6 +209,14 @@ pub fn presets() -> Vec<Palette> {
             &["#ebbcba", "#f6c177"],
             "#403d52aa",
         ),
+        // pure black and white, a yellow accent; every pair checked in `high_contrast_meets_wcag_aa`
+        pal(
+            HIGH_CONTRAST,
+            ["#000000", "#0d0d0d", "#1f1f1f", "#9e9e9e", "#ffffff", "#d0d0d0", "#ffd23f", "#ffe27a", "#000000", "#6ee391", "#ffc24d", "#ff8a8a", "#8cc8ff"],
+            ["#1f1f1f", "#ff8a8a", "#6ee391", "#ffd23f", "#8cc8ff", "#f0a0ff", "#6fe6e6", "#e0e0e0", "#9e9e9e", "#ffb0b0", "#a0f0b8", "#ffe27a", "#b8dcff", "#f8c8ff", "#a8f4f4", "#ffffff"],
+            &["#ffd23f", "#ffffff"],
+            "#9e9e9eff",
+        ),
     ]
 }
 
@@ -218,6 +273,13 @@ pub fn light_presets() -> Vec<Palette> {
             &["#d7827e", "#ea9d34"],
             "#dfdad9aa",
         ),
+        pal(
+            HIGH_CONTRAST,
+            ["#ffffff", "#f2f2f2", "#e3e3e3", "#5c5c5c", "#000000", "#333333", "#0037a6", "#2c5fcc", "#ffffff", "#0b6b2e", "#7a4a00", "#b0001e", "#0047b3"],
+            ["#000000", "#b0001e", "#0b6b2e", "#7a4a00", "#0037a6", "#7a1fa0", "#00636b", "#5c5c5c", "#333333", "#c8102e", "#0f7d38", "#8a5500", "#0047b3", "#8e2bb8", "#007580", "#000000"],
+            &["#0037a6", "#000000"],
+            "#5c5c5cff",
+        ),
     ];
     for p in &mut v {
         p.light = true;
@@ -269,7 +331,9 @@ pub fn palette(cfg: &ThemeCfg) -> Palette {
     } else {
         all.iter().find(|p| p.name == cfg.preset).cloned().unwrap_or_else(|| all[0].clone())
     };
-    if let Some(acc) = cfg.accent.as_deref().and_then(|a| parse_hex(a).map(|c| (a, c))) {
+    let high_contrast = p.name == HIGH_CONTRAST;
+    // high contrast keeps its own accent: a custom one could not be guaranteed readable
+    if let Some(acc) = cfg.accent.as_deref().filter(|_| !high_contrast).and_then(|a| parse_hex(a).map(|c| (a, c))) {
         let (hex, c) = acc;
         p.accent = hex.to_ascii_lowercase();
         // softer sibling: mix toward white
@@ -279,7 +343,16 @@ pub fn palette(cfg: &ThemeCfg) -> Palette {
         p.border = vec![p.accent.clone(), p.accent_soft.clone()];
     }
     p.radius = cfg.roundness.min(24);
-    if cfg.style == "expressive" {
+    p.text_scale = clamp_text_scale(cfg.text_scale);
+    if high_contrast {
+        // Expressive would rebuild the colours from the accent and lose the contrast: keep the checked colours and
+        // take only Expressive's shapes
+        derive_roles(&mut p);
+        if cfg.style == "expressive" {
+            p.style = "expressive".into();
+            p.radius = cfg.roundness.clamp(14, 24);
+        }
+    } else if cfg.style == "expressive" {
         expressive(&mut p, cfg);
     } else {
         derive_roles(&mut p);
@@ -306,6 +379,22 @@ fn derive_roles(p: &mut Palette) {
     p.surface_high = p.raised.clone();
     p.surface_highest = mix(&p.raised, &p.text, 0.06);
     p.outline = mix(&p.line, &p.muted, 0.5);
+    if p.name == HIGH_CONTRAST {
+        // no blended tones: containers use the accent with its ink, other roles the plain checked colours
+        p.container = p.accent.clone();
+        p.on_container = p.ink.clone();
+        p.secondary_container = p.raised.clone();
+        p.on_secondary_container = p.text.clone();
+        p.surface_highest = p.raised.clone();
+        p.outline = p.line.clone();
+    }
+}
+
+/// WCAG 2 contrast ratio of two `#rrggbb` colours (1.0 to 21.0), `None` when one is not a colour.
+pub fn contrast_ratio(a: &str, b: &str) -> Option<f32> {
+    let (la, lb) = (luminance(parse_hex(a)?), luminance(parse_hex(b)?));
+    let (hi, lo) = if la > lb { (la, lb) } else { (lb, la) };
+    Some((hi + 0.05) / (lo + 0.05))
 }
 
 /// Material Expressive: a tonal scheme from the accent (or the wallpaper's color), big shapes.
@@ -632,6 +721,101 @@ mod tests {
     fn line_safe_rejects_control_characters() {
         assert!(is_line_safe("JetBrains Mono"));
         assert!(!is_line_safe("Mono\nshell sh -c evil") && !is_line_safe("a\rb") && !is_line_safe("a\u{1b}b"));
+    }
+
+    fn hc(mode: &str, style: &str) -> Palette {
+        palette(&ThemeCfg { preset: HIGH_CONTRAST.into(), mode: mode.into(), style: style.into(), ..Default::default() })
+    }
+
+    #[test]
+    fn high_contrast_meets_wcag_aa() {
+        for mode in ["dark", "light"] {
+            for style in ["oxide", "expressive"] {
+                let p = hc(mode, style);
+                assert_eq!(p.name, HIGH_CONTRAST);
+                assert_eq!(p.light, mode == "light");
+                assert_eq!(p.style, style);
+                let check = |a: &str, an: &str, b: &str, bn: &str, min: f32| {
+                    let r = contrast_ratio(a, b).unwrap();
+                    assert!(r >= min, "{mode}/{style}: {an} {a} on {bn} {b} is {r:.2}, needs {min}");
+                };
+                // text (4.5:1)
+                check(&p.text, "text", &p.bg, "bg", 4.5);
+                check(&p.text, "text", &p.surface, "surface", 4.5);
+                check(&p.text, "text", &p.raised, "raised", 4.5);
+                check(&p.muted, "muted", &p.surface, "surface", 4.5);
+                check(&p.muted, "muted", &p.bg, "bg", 4.5);
+                check(&p.muted, "muted", &p.raised, "raised", 4.5);
+                check(&p.ink, "ink", &p.accent, "accent", 4.5);
+                check(&p.on_container, "on_container", &p.container, "container", 4.5);
+                check(&p.on_secondary_container, "on_secondary_container", &p.secondary_container, "secondary_container", 4.5);
+                for (c, n) in [(&p.good, "good"), (&p.warn, "warn"), (&p.bad, "bad"), (&p.blue, "blue"), (&p.accent, "accent")] {
+                    check(c, n, &p.surface, "surface", 4.5);
+                }
+                // UI borders and non-text marks (3:1)
+                for bg in [(&p.bg, "bg"), (&p.surface, "surface"), (&p.raised, "raised")] {
+                    check(&p.line, "line", bg.0, bg.1, 3.0);
+                    check(&p.outline, "outline", bg.0, bg.1, 3.0);
+                    check(&p.border_inactive[..7], "border_inactive", bg.0, bg.1, 3.0);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn high_contrast_ignores_custom_accent_and_keeps_colours_in_expressive() {
+        let base = hc("dark", "oxide");
+        let p = palette(&ThemeCfg { preset: HIGH_CONTRAST.into(), accent: Some("#304090".into()), style: "expressive".into(), roundness: 4, ..Default::default() });
+        assert_eq!((p.bg.as_str(), p.text.as_str(), p.accent.as_str()), (base.bg.as_str(), base.text.as_str(), base.accent.as_str()));
+        assert!(p.radius >= 14);
+    }
+
+    #[test]
+    fn high_contrast_toggle_remembers_previous_palette() {
+        let mut t = ThemeCfg { preset: "nord".into(), ..Default::default() };
+        t.set_high_contrast(true);
+        assert!(t.high_contrast());
+        assert_eq!(t.contrast_return.as_deref(), Some("nord"));
+        t.set_high_contrast(true);
+        assert_eq!(t.contrast_return.as_deref(), Some("nord"));
+        t.set_high_contrast(false);
+        assert_eq!(t.preset, "nord");
+        assert_eq!(t.contrast_return, None);
+        // chosen from the palette grid (nothing remembered): back to the standard palette
+        let mut t = ThemeCfg { preset: HIGH_CONTRAST.into(), ..Default::default() };
+        t.set_high_contrast(false);
+        assert_eq!(t.preset, "oxide");
+    }
+
+    #[test]
+    fn text_scale_is_clamped() {
+        assert_eq!(clamp_text_scale(1.0), 1.0);
+        assert_eq!(clamp_text_scale(1.25), 1.25);
+        assert_eq!(clamp_text_scale(0.1), TEXT_SCALE_MIN);
+        assert_eq!(clamp_text_scale(9.0), TEXT_SCALE_MAX);
+        assert_eq!(clamp_text_scale(f64::NAN), 1.0);
+        assert_eq!(clamp_text_scale(f64::INFINITY), 1.0);
+        for (v, want) in [(3.0, 1.6), (0.5, 0.8), (1.2, 1.2)] {
+            let p = palette(&ThemeCfg { text_scale: v, ..Default::default() });
+            assert!((p.text_scale - want).abs() < 1e-6, "{v} -> {}", p.text_scale);
+        }
+    }
+
+    #[test]
+    fn text_scale_serialization() {
+        // theme.json carries `text_scale` as a number
+        let j: serde_json::Value = serde_json::to_value(palette(&ThemeCfg { text_scale: 1.3, ..Default::default() })).unwrap();
+        assert!((j["text_scale"].as_f64().unwrap() - 1.3).abs() < 1e-6);
+        let j: serde_json::Value = serde_json::to_value(palette(&ThemeCfg::default())).unwrap();
+        assert_eq!(j["text_scale"].as_f64(), Some(1.0));
+        // oxide.toml: old files without the key get 1.0, the value round-trips
+        let old: ThemeCfg = toml::from_str("preset = \"nord\"").unwrap();
+        assert_eq!(old.text_scale, 1.0);
+        assert_eq!(old.contrast_return, None);
+        let t = ThemeCfg { text_scale: 1.4, ..Default::default() };
+        let s = toml::to_string(&t).unwrap();
+        assert!(s.contains("text_scale = 1.4") && !s.contains("contrast_return"), "{s}");
+        assert_eq!(toml::from_str::<ThemeCfg>(&s).unwrap(), t);
     }
 
     #[test]
