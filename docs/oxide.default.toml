@@ -1,4 +1,6 @@
+config_version = 1
 monitor = []
+scratchpad = []
 exec_once = []
 env = []
 
@@ -15,29 +17,21 @@ border_angle = 45.0
 inactive_border = "#4c566aaa"
 layout = "dwindle"
 focus_follows_mouse = true
+cursor_follows_focus = false
 cursor_theme = "default"
 cursor_size = 24
 float_size = 0.6000000238418579
 floating_mode = false
 xwayland = true
 scroll_workspaces = true
-
-[floating]
-open = "maximized"
-open_size = 0.7
-keep_gaps = true
-snap = true
-snap_distance = 28
-snap_preview = true
-keyboard_snap = true
-resize_zone = 8
-switcher = true
+switcher_scope = "all"
 
 [decoration]
 rounding = 12
 active_opacity = 1.0
 inactive_opacity = 0.9399999976158142
 dim_inactive = 0.0
+telemetry = true
 
 [decoration.blur]
 enabled = true
@@ -118,6 +112,39 @@ mass = 0.6000000238418579
 stiffness = 170.0
 dampening = 9.0
 
+[[animations.curves]]
+name = "m3-spatial"
+kind = "spring"
+x1 = 0.25
+y1 = 1.0
+x2 = 0.5
+y2 = 1.0
+mass = 1.0
+stiffness = 380.0
+dampening = 31.200000762939453
+
+[[animations.curves]]
+name = "m3-fast"
+kind = "spring"
+x1 = 0.25
+y1 = 1.0
+x2 = 0.5
+y2 = 1.0
+mass = 1.0
+stiffness = 800.0
+dampening = 33.900001525878906
+
+[[animations.curves]]
+name = "m3-effects"
+kind = "spring"
+x1 = 0.25
+y1 = 1.0
+x2 = 0.5
+y2 = 1.0
+mass = 1.0
+stiffness = 1600.0
+dampening = 80.0
+
 [animations.windows]
 enabled = true
 speed = 4.0
@@ -161,7 +188,7 @@ curve = "ease"
 style = ""
 
 [input]
-kb_layout = "be"
+kb_layout = "us"
 kb_variant = ""
 kb_options = ""
 repeat_rate = 25
@@ -171,6 +198,7 @@ mouse_natural_scroll = false
 swipe_fingers = 3
 swipe_invert = false
 swipe_distance = 60.0
+alt_tap_quiet = true
 tap_to_click = true
 disable_while_typing = true
 sensitivity = 0.0
@@ -181,10 +209,14 @@ numlock_on_start = false
 [layout]
 master_factor = 0.550000011920929
 split_ratio = 0.5
+context_aware = true
+focus_weight = 0.6200000047683716
+scroll_width = 0.6000000238418579
 
 [[bind]]
 mods = "SUPER"
 key = "q"
+desc = "Open a terminal"
 
 [bind.action]
 type = "exec"
@@ -193,6 +225,7 @@ arg = "oxide-ctl terminal"
 [[bind]]
 mods = "SUPER"
 key = "c"
+desc = "Close the window"
 
 [bind.action]
 type = "close"
@@ -200,6 +233,7 @@ type = "close"
 [[bind]]
 mods = "SUPER"
 key = "m"
+desc = "Log out (quit Oxide)"
 
 [bind.action]
 type = "quit"
@@ -207,6 +241,7 @@ type = "quit"
 [[bind]]
 mods = "SUPER"
 key = "e"
+desc = "Open the file manager"
 
 [bind.action]
 type = "exec"
@@ -215,6 +250,7 @@ arg = "oxide-ctl files"
 [[bind]]
 mods = "SUPER"
 key = "v"
+desc = "Float or tile the window"
 
 [bind.action]
 type = "toggle_floating"
@@ -222,6 +258,7 @@ type = "toggle_floating"
 [[bind]]
 mods = "SUPER"
 key = "f"
+desc = "Fullscreen the window"
 
 [bind.action]
 type = "toggle_fullscreen"
@@ -229,6 +266,7 @@ type = "toggle_fullscreen"
 [[bind]]
 mods = "SUPER"
 key = "r"
+desc = "Open the launcher"
 
 [bind.action]
 type = "exec"
@@ -237,6 +275,7 @@ arg = "oxide-ctl launcher"
 [[bind]]
 mods = "ALT"
 key = "space"
+desc = "Open the launcher"
 
 [bind.action]
 type = "exec"
@@ -245,6 +284,7 @@ arg = "oxide-ctl launcher"
 [[bind]]
 mods = "SUPER"
 key = "comma"
+desc = "Open Settings"
 
 [bind.action]
 type = "exec"
@@ -253,14 +293,25 @@ arg = "oxide-settings"
 [[bind]]
 mods = "SUPER"
 key = "a"
+desc = "Open the assistant"
 
 [bind.action]
 type = "exec"
 arg = "oxide-ctl ipc ai toggle"
 
 [[bind]]
+mods = "SUPER+SHIFT"
+key = "a"
+desc = "Show or hide the companion"
+
+[bind.action]
+type = "exec"
+arg = "oxide-ctl ipc companion toggle"
+
+[[bind]]
 mods = "SUPER"
 key = "z"
+desc = "Quick settings"
 
 [bind.action]
 type = "exec"
@@ -269,6 +320,7 @@ arg = "oxide-ctl ipc shell toggleControl"
 [[bind]]
 mods = "SUPER"
 key = "o"
+desc = "Window options"
 
 [bind.action]
 type = "exec"
@@ -277,14 +329,34 @@ arg = "oxide-ctl ipc shell toggleWindow"
 [[bind]]
 mods = "SUPER"
 key = "d"
+desc = "Open the launcher"
 
 [bind.action]
 type = "exec"
 arg = "oxide-ctl ipc shell toggleLauncher"
 
 [[bind]]
+mods = "SUPER"
+key = "p"
+desc = "Show the phone's screen"
+
+[bind.action]
+type = "exec"
+arg = "oxide-ctl phone"
+
+[[bind]]
+mods = "SUPER+SHIFT"
+key = "p"
+desc = "Unlock the phone"
+
+[bind.action]
+type = "exec"
+arg = "oxide-ctl phone unlock"
+
+[[bind]]
 mods = "ALT"
 key = "j"
+desc = "Left arrow"
 
 [bind.action]
 type = "send_key"
@@ -293,6 +365,7 @@ arg = "Left"
 [[bind]]
 mods = "ALT"
 key = "k"
+desc = "Down arrow"
 
 [bind.action]
 type = "send_key"
@@ -301,6 +374,7 @@ arg = "Down"
 [[bind]]
 mods = "ALT"
 key = "i"
+desc = "Up arrow"
 
 [bind.action]
 type = "send_key"
@@ -309,6 +383,7 @@ arg = "Up"
 [[bind]]
 mods = "ALT"
 key = "l"
+desc = "Right arrow"
 
 [bind.action]
 type = "send_key"
@@ -317,6 +392,7 @@ arg = "Right"
 [[bind]]
 mods = "ALT+SHIFT"
 key = "j"
+desc = "Select left"
 
 [bind.action]
 type = "send_key"
@@ -325,6 +401,7 @@ arg = "shift+Left"
 [[bind]]
 mods = "ALT+SHIFT"
 key = "k"
+desc = "Select down"
 
 [bind.action]
 type = "send_key"
@@ -333,6 +410,7 @@ arg = "shift+Down"
 [[bind]]
 mods = "ALT+SHIFT"
 key = "i"
+desc = "Select up"
 
 [bind.action]
 type = "send_key"
@@ -341,6 +419,7 @@ arg = "shift+Up"
 [[bind]]
 mods = "ALT+SHIFT"
 key = "l"
+desc = "Select right"
 
 [bind.action]
 type = "send_key"
@@ -349,6 +428,7 @@ arg = "shift+Right"
 [[bind]]
 mods = "ALT+CTRL"
 key = "j"
+desc = "Word left"
 
 [bind.action]
 type = "send_key"
@@ -357,6 +437,7 @@ arg = "ctrl+Left"
 [[bind]]
 mods = "ALT+CTRL"
 key = "l"
+desc = "Word right"
 
 [bind.action]
 type = "send_key"
@@ -365,6 +446,7 @@ arg = "ctrl+Right"
 [[bind]]
 mods = "SUPER+SHIFT"
 key = "v"
+desc = "Clipboard history"
 
 [bind.action]
 type = "exec"
@@ -373,6 +455,7 @@ arg = "oxide-ctl ipc shell toggleClipboard"
 [[bind]]
 mods = "SUPER+SHIFT"
 key = "x"
+desc = "Lock the screen"
 
 [bind.action]
 type = "exec"
@@ -381,6 +464,7 @@ arg = "oxide-ctl lock"
 [[bind]]
 mods = "SUPER"
 key = "n"
+desc = "Lock the screen"
 
 [bind.action]
 type = "exec"
@@ -389,6 +473,7 @@ arg = "oxide-ctl lock"
 [[bind]]
 mods = ""
 key = "Print"
+desc = "Screenshot of an area (copied)"
 
 [bind.action]
 type = "exec"
@@ -397,6 +482,7 @@ arg = 'grim -g "$(slurp)" - | wl-copy'
 [[bind]]
 mods = "SUPER"
 key = "Left"
+desc = "Focus the window to the left"
 
 [bind.action]
 type = "focus_dir"
@@ -405,6 +491,7 @@ arg = "left"
 [[bind]]
 mods = "SUPER"
 key = "Right"
+desc = "Focus the window to the right"
 
 [bind.action]
 type = "focus_dir"
@@ -413,6 +500,7 @@ arg = "right"
 [[bind]]
 mods = "SUPER"
 key = "Up"
+desc = "Focus the window above"
 
 [bind.action]
 type = "focus_dir"
@@ -421,6 +509,7 @@ arg = "up"
 [[bind]]
 mods = "SUPER"
 key = "Down"
+desc = "Focus the window below"
 
 [bind.action]
 type = "focus_dir"
@@ -429,6 +518,7 @@ arg = "down"
 [[bind]]
 mods = "SUPER"
 key = "j"
+desc = "Focus the window to the left"
 
 [bind.action]
 type = "focus_dir"
@@ -437,6 +527,7 @@ arg = "left"
 [[bind]]
 mods = "SUPER"
 key = "l"
+desc = "Focus the window to the right"
 
 [bind.action]
 type = "focus_dir"
@@ -445,6 +536,7 @@ arg = "right"
 [[bind]]
 mods = "SUPER"
 key = "i"
+desc = "Focus the window above"
 
 [bind.action]
 type = "focus_dir"
@@ -453,6 +545,7 @@ arg = "up"
 [[bind]]
 mods = "SUPER"
 key = "k"
+desc = "Focus the window below"
 
 [bind.action]
 type = "focus_dir"
@@ -460,7 +553,40 @@ arg = "down"
 
 [[bind]]
 mods = "SUPER+CTRL"
+key = "p"
+desc = "Pin the window on every workspace"
+
+[bind.action]
+type = "toggle_pin"
+
+[[bind]]
+mods = "SUPER"
+key = "u"
+desc = "Go to the window that wants attention"
+
+[bind.action]
+type = "focus_urgent"
+
+[[bind]]
+mods = "SUPER+CTRL"
+key = "t"
+desc = "Keep the window above the others"
+
+[bind.action]
+type = "toggle_above"
+
+[[bind]]
+mods = "SUPER+ALT"
+key = "d"
+desc = "Show the desktop"
+
+[bind.action]
+type = "show_desktop"
+
+[[bind]]
+mods = "SUPER+CTRL"
 key = "j"
+desc = "Move the window left"
 
 [bind.action]
 type = "move_dir"
@@ -469,6 +595,7 @@ arg = "left"
 [[bind]]
 mods = "SUPER+CTRL"
 key = "l"
+desc = "Move the window right"
 
 [bind.action]
 type = "move_dir"
@@ -477,6 +604,7 @@ arg = "right"
 [[bind]]
 mods = "SUPER+CTRL"
 key = "i"
+desc = "Move the window up"
 
 [bind.action]
 type = "move_dir"
@@ -485,6 +613,7 @@ arg = "up"
 [[bind]]
 mods = "SUPER+CTRL"
 key = "k"
+desc = "Move the window down"
 
 [bind.action]
 type = "move_dir"
@@ -493,6 +622,7 @@ arg = "down"
 [[bind]]
 mods = "SUPER+SHIFT"
 key = "l"
+desc = "Next workspace"
 
 [bind.action]
 type = "workspace_rel"
@@ -501,6 +631,7 @@ arg = 1
 [[bind]]
 mods = "SUPER+SHIFT"
 key = "j"
+desc = "Previous workspace"
 
 [bind.action]
 type = "workspace_rel"
@@ -509,6 +640,7 @@ arg = -1
 [[bind]]
 mods = "SUPER+SHIFT+ALT"
 key = "l"
+desc = "Move the window to the next workspace"
 
 [bind.action]
 type = "move_to_workspace_rel"
@@ -517,6 +649,7 @@ arg = 1
 [[bind]]
 mods = "SUPER+SHIFT+ALT"
 key = "j"
+desc = "Move the window to the previous workspace"
 
 [bind.action]
 type = "move_to_workspace_rel"
@@ -525,6 +658,7 @@ arg = -1
 [[bind]]
 mods = "ALT"
 key = "Tab"
+desc = "Show or hide the scratchpad"
 
 [bind.action]
 type = "toggle_special"
@@ -532,6 +666,7 @@ type = "toggle_special"
 [[bind]]
 mods = "SUPER+SHIFT"
 key = "s"
+desc = "Move the window to the scratchpad"
 
 [bind.action]
 type = "move_to_special"
@@ -539,13 +674,40 @@ type = "move_to_special"
 [[bind]]
 mods = "SUPER"
 key = "space"
+desc = "Change the layout"
 
 [bind.action]
 type = "cycle_layout"
 
 [[bind]]
 mods = "SUPER"
+key = "Tab"
+desc = "Overview of all workspaces"
+
+[bind.action]
+type = "toggle_overview"
+
+[[bind]]
+mods = "SUPER"
+key = "slash"
+desc = "Show every shortcut"
+
+[bind.action]
+type = "show_shortcuts"
+
+[[bind]]
+mods = "SUPER"
+key = "grave"
+desc = "Next window of this app"
+
+[bind.action]
+type = "cycle_app_windows"
+arg = 1
+
+[[bind]]
+mods = "SUPER"
 key = "minus"
+desc = "Make the main area smaller"
 
 [bind.action]
 type = "shrink_master"
@@ -553,6 +715,7 @@ type = "shrink_master"
 [[bind]]
 mods = "SUPER"
 key = "equal"
+desc = "Make the main area bigger"
 
 [bind.action]
 type = "grow_master"
@@ -560,6 +723,7 @@ type = "grow_master"
 [[bind]]
 mods = "SUPER+SHIFT"
 key = "r"
+desc = "Reload the settings"
 
 [bind.action]
 type = "reload_config"
@@ -567,6 +731,7 @@ type = "reload_config"
 [[bind]]
 mods = "SUPER+SHIFT"
 key = "Left"
+desc = "Focus the monitor to the left"
 
 [bind.action]
 type = "focus_monitor"
@@ -575,6 +740,7 @@ arg = "left"
 [[bind]]
 mods = "SUPER+SHIFT"
 key = "Right"
+desc = "Focus the monitor to the right"
 
 [bind.action]
 type = "focus_monitor"
@@ -583,6 +749,7 @@ arg = "right"
 [[bind]]
 mods = "SUPER+CTRL"
 key = "Left"
+desc = "Move the window to the left monitor"
 
 [bind.action]
 type = "move_to_monitor"
@@ -591,6 +758,7 @@ arg = "left"
 [[bind]]
 mods = "SUPER+CTRL"
 key = "Right"
+desc = "Move the window to the right monitor"
 
 [bind.action]
 type = "move_to_monitor"
@@ -599,6 +767,7 @@ arg = "right"
 [[bind]]
 mods = ""
 key = "XF86AudioRaiseVolume"
+desc = "Volume up"
 
 [bind.action]
 type = "exec"
@@ -607,6 +776,7 @@ arg = "wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+ || pactl set-sink-volume @
 [[bind]]
 mods = ""
 key = "XF86AudioLowerVolume"
+desc = "Volume down"
 
 [bind.action]
 type = "exec"
@@ -615,6 +785,7 @@ arg = "wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%- || pactl set-sink-volume @DEFAU
 [[bind]]
 mods = ""
 key = "XF86AudioMute"
+desc = "Mute sound"
 
 [bind.action]
 type = "exec"
@@ -623,6 +794,7 @@ arg = "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle || pactl set-sink-mute @DEFAUL
 [[bind]]
 mods = ""
 key = "XF86AudioMicMute"
+desc = "Mute the microphone"
 
 [bind.action]
 type = "exec"
@@ -631,6 +803,7 @@ arg = "wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle || pactl set-source-mute @DE
 [[bind]]
 mods = ""
 key = "XF86MonBrightnessUp"
+desc = "Brighter screen"
 
 [bind.action]
 type = "exec"
@@ -639,6 +812,7 @@ arg = "brightnessctl -e4 -n2 set 5%+"
 [[bind]]
 mods = ""
 key = "XF86MonBrightnessDown"
+desc = "Dimmer screen"
 
 [bind.action]
 type = "exec"
@@ -647,6 +821,7 @@ arg = "brightnessctl -e4 -n2 set 5%-"
 [[bind]]
 mods = ""
 key = "XF86AudioNext"
+desc = "Next track"
 
 [bind.action]
 type = "exec"
@@ -655,6 +830,7 @@ arg = "playerctl next"
 [[bind]]
 mods = ""
 key = "XF86AudioPause"
+desc = "Play or pause"
 
 [bind.action]
 type = "exec"
@@ -663,6 +839,7 @@ arg = "playerctl play-pause"
 [[bind]]
 mods = ""
 key = "XF86AudioPlay"
+desc = "Play or pause"
 
 [bind.action]
 type = "exec"
@@ -671,6 +848,7 @@ arg = "playerctl play-pause"
 [[bind]]
 mods = ""
 key = "XF86AudioPrev"
+desc = "Previous track"
 
 [bind.action]
 type = "exec"
@@ -679,6 +857,7 @@ arg = "playerctl previous"
 [[bind]]
 mods = "SUPER"
 key = "1"
+desc = "Go to workspace 1"
 
 [bind.action]
 type = "workspace"
@@ -687,6 +866,7 @@ arg = 1
 [[bind]]
 mods = "SUPER+SHIFT"
 key = "1"
+desc = "Move the window to workspace 1"
 
 [bind.action]
 type = "move_to_workspace"
@@ -695,6 +875,7 @@ arg = 1
 [[bind]]
 mods = "SUPER"
 key = "2"
+desc = "Go to workspace 2"
 
 [bind.action]
 type = "workspace"
@@ -703,6 +884,7 @@ arg = 2
 [[bind]]
 mods = "SUPER+SHIFT"
 key = "2"
+desc = "Move the window to workspace 2"
 
 [bind.action]
 type = "move_to_workspace"
@@ -711,6 +893,7 @@ arg = 2
 [[bind]]
 mods = "SUPER"
 key = "3"
+desc = "Go to workspace 3"
 
 [bind.action]
 type = "workspace"
@@ -719,6 +902,7 @@ arg = 3
 [[bind]]
 mods = "SUPER+SHIFT"
 key = "3"
+desc = "Move the window to workspace 3"
 
 [bind.action]
 type = "move_to_workspace"
@@ -727,6 +911,7 @@ arg = 3
 [[bind]]
 mods = "SUPER"
 key = "4"
+desc = "Go to workspace 4"
 
 [bind.action]
 type = "workspace"
@@ -735,6 +920,7 @@ arg = 4
 [[bind]]
 mods = "SUPER+SHIFT"
 key = "4"
+desc = "Move the window to workspace 4"
 
 [bind.action]
 type = "move_to_workspace"
@@ -743,6 +929,7 @@ arg = 4
 [[bind]]
 mods = "SUPER"
 key = "5"
+desc = "Go to workspace 5"
 
 [bind.action]
 type = "workspace"
@@ -751,6 +938,7 @@ arg = 5
 [[bind]]
 mods = "SUPER+SHIFT"
 key = "5"
+desc = "Move the window to workspace 5"
 
 [bind.action]
 type = "move_to_workspace"
@@ -759,6 +947,7 @@ arg = 5
 [[bind]]
 mods = "SUPER"
 key = "6"
+desc = "Go to workspace 6"
 
 [bind.action]
 type = "workspace"
@@ -767,6 +956,7 @@ arg = 6
 [[bind]]
 mods = "SUPER+SHIFT"
 key = "6"
+desc = "Move the window to workspace 6"
 
 [bind.action]
 type = "move_to_workspace"
@@ -775,6 +965,7 @@ arg = 6
 [[bind]]
 mods = "SUPER"
 key = "7"
+desc = "Go to workspace 7"
 
 [bind.action]
 type = "workspace"
@@ -783,6 +974,7 @@ arg = 7
 [[bind]]
 mods = "SUPER+SHIFT"
 key = "7"
+desc = "Move the window to workspace 7"
 
 [bind.action]
 type = "move_to_workspace"
@@ -791,6 +983,7 @@ arg = 7
 [[bind]]
 mods = "SUPER"
 key = "8"
+desc = "Go to workspace 8"
 
 [bind.action]
 type = "workspace"
@@ -799,6 +992,7 @@ arg = 8
 [[bind]]
 mods = "SUPER+SHIFT"
 key = "8"
+desc = "Move the window to workspace 8"
 
 [bind.action]
 type = "move_to_workspace"
@@ -807,6 +1001,7 @@ arg = 8
 [[bind]]
 mods = "SUPER"
 key = "9"
+desc = "Go to workspace 9"
 
 [bind.action]
 type = "workspace"
@@ -815,6 +1010,7 @@ arg = 9
 [[bind]]
 mods = "SUPER+SHIFT"
 key = "9"
+desc = "Move the window to workspace 9"
 
 [bind.action]
 type = "move_to_workspace"
@@ -830,6 +1026,8 @@ kitty = true
 mode = "dark"
 roundness = 8
 apps = true
+style = "oxide"
+text_scale = 1.0
 
 [own]
 shell = false
@@ -845,6 +1043,7 @@ padding = 10
 cursor = "beam"
 scrollback = 10000
 greeting = false
+prompt = true
 
 [[mouse_bind]]
 mods = "SUPER"
@@ -871,3 +1070,72 @@ opacity = 0.9200000166893005
 [[rule]]
 app_id = "code"
 opacity = 0.9200000166893005
+
+[[rule]]
+app_id = "scrcpy"
+floating = true
+
+[remote]
+enabled = false
+anywhere = false
+rendezvous = "https://ntfy.sh"
+notes = true
+phone_max_size = 1600
+phone_bitrate = 12
+phone_audio = false
+phone_unlock = false
+clipboard_sync = false
+
+[update]
+auto = false
+repo = "https://github.com/veelvoer/oxide"
+branch = "main"
+tagged_only = true
+verify_signatures = false
+signing_key = ""
+
+[floating]
+open = "maximized"
+open_size = 0.699999988079071
+keep_gaps = true
+snap = true
+snap_distance = 28
+snap_preview = true
+keyboard_snap = true
+resize_zone = 8
+switcher = true
+
+[desktop]
+restore_places = false
+restore_session = false
+console = false
+
+[desktop.hot_corners]
+enabled = false
+delay_ms = 350
+top_left = "overview"
+top_right = ""
+bottom_left = ""
+bottom_right = ""
+
+[desktop.night]
+enabled = false
+strength = 0.5
+mode = "schedule"
+from = "21:00"
+to = "07:00"
+
+[power]
+profile = "normal"
+system_profile = true
+auto_eco_below = 0
+lid_battery = "lock_suspend"
+lid_ac = "lock"
+lid_ignore_external = true
+lid_delay = 0
+lock_before_sleep = true
+idle_lock_battery = 5
+idle_lock_ac = 10
+idle_suspend_battery = 15
+idle_suspend_ac = 0
+idle_inhibit_fullscreen = true
