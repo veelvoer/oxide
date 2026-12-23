@@ -21,6 +21,7 @@ pub mod material;
 pub mod portals;
 pub mod session;
 pub mod theme;
+pub mod zoom;
 
 /// Workspace id used for the special (scratchpad) workspace.
 pub const SPECIAL_WS: u32 = 100;
@@ -367,11 +368,13 @@ pub struct AccessibilityCfg {
     pub bounce_keys_ms: u32,
     /// Middle-click pastes the last selected text (the primary selection). Off: apps are not offered it.
     pub middle_click_paste: bool,
+    /// Screen magnifier: how much one zoom in / out (`zoom_in`, `zoom_out`, Super+Ctrl+scroll) changes the factor.
+    pub zoom_step: f64,
 }
 
 impl Default for AccessibilityCfg {
     fn default() -> Self {
-        Self { sticky_keys: false, slow_keys_ms: 0, bounce_keys_ms: 0, middle_click_paste: true }
+        Self { sticky_keys: false, slow_keys_ms: 0, bounce_keys_ms: 0, middle_click_paste: true, zoom_step: 0.5 }
     }
 }
 
@@ -588,6 +591,12 @@ pub enum Action {
     GroupPrev,
     /// Take the focused window out of its group (it gets its own tile again).
     LeaveGroup,
+    /// Screen magnifier: zoom the screen under the pointer in by `[accessibility] zoom_step` (up to 8x).
+    ZoomIn,
+    /// Zoom out by one step (1x is off).
+    ZoomOut,
+    /// Turn the zoom off.
+    ZoomReset,
     /// Several actions, in order: what `action = [ ... ]` in a bind becomes.
     Chain(Vec<Action>),
 }
@@ -655,6 +664,9 @@ impl Action {
             GroupNext => "Next tab of the group".into(),
             GroupPrev => "Previous tab of the group".into(),
             LeaveGroup => "Take the window out of its tab group".into(),
+            ZoomIn => "Zoom the screen in".into(),
+            ZoomOut => "Zoom the screen out".into(),
+            ZoomReset => "Turn the screen zoom off".into(),
             Chain(v) => v.iter().map(Action::describe).collect::<Vec<_>>().join(", then "),
         }
     }
@@ -1192,6 +1204,10 @@ impl Default for Config {
             b("SUPER", "minus", "Make the main area smaller", ShrinkMaster),
             b("SUPER", "equal", "Make the main area bigger", GrowMaster),
             b("SUPER+SHIFT", "r", "Reload the settings", ReloadConfig),
+            // screen magnifier (Super+= / Super+- already size the main area; GNOME uses Super+Alt+= / - too)
+            b("SUPER+ALT", "equal", "Zoom the screen in", ZoomIn),
+            b("SUPER+ALT", "minus", "Zoom the screen out", ZoomOut),
+            b("SUPER", "0", "Turn the screen zoom off", ZoomReset),
             b("SUPER+SHIFT", "Left", "Focus the monitor to the left", FocusMonitor(Dir::Left)),
             b("SUPER+SHIFT", "Right", "Focus the monitor to the right", FocusMonitor(Dir::Right)),
             b("SUPER+CTRL", "Left", "Move the window to the left monitor", MoveToMonitor(Dir::Left)),
@@ -1486,11 +1502,12 @@ mod tests {
         assert_eq!(c.accessibility, AccessibilityCfg::default());
         let c: Config = toml::from_str("[accessibility]\nsticky_keys = true\nslow_keys_ms = 300\n").unwrap();
         assert!(c.accessibility.sticky_keys && c.accessibility.middle_click_paste);
+        assert_eq!(c.accessibility.zoom_step, 0.5);
         assert_eq!((c.accessibility.slow_keys_ms, c.accessibility.bounce_keys_ms), (300, 0));
         assert!(c.accessibility.filters_keys());
         // round trip
         let mut c = Config::default();
-        c.accessibility = AccessibilityCfg { sticky_keys: true, slow_keys_ms: 0, bounce_keys_ms: 250, middle_click_paste: false };
+        c.accessibility = AccessibilityCfg { sticky_keys: true, slow_keys_ms: 0, bounce_keys_ms: 250, middle_click_paste: false, zoom_step: 1.0 };
         let back: Config = toml::from_str(&toml::to_string(&c).unwrap()).unwrap();
         assert_eq!(back.accessibility, c.accessibility);
     }
@@ -1700,6 +1717,24 @@ mod round_trip_tests {
         c.binds = vec![Bind::new("SUPER", "x", Action::MoveIntoGroup(Dir::Right)), Bind::new("SUPER", "y", Action::GroupPrev)];
         let t = c.to_toml().unwrap();
         assert!(t.contains("move_into_group") && t.contains("group_prev"));
+        assert_eq!(Config::from_toml(&t).unwrap().binds, c.binds);
+    }
+
+    #[test]
+    fn zoom_actions_have_free_default_keys_and_round_trip() {
+        let c = Config::default();
+        let key = |a: Action| c.binds.iter().find(|b| b.action == a).map(|b| format!("{}+{}", b.mods, b.key));
+        assert_eq!(key(Action::ZoomIn).as_deref(), Some("SUPER+ALT+equal"));
+        assert_eq!(key(Action::ZoomOut).as_deref(), Some("SUPER+ALT+minus"));
+        assert_eq!(key(Action::ZoomReset).as_deref(), Some("SUPER+0"));
+        // no other default bind uses those keys
+        for k in ["SUPER+ALT+equal", "SUPER+ALT+minus", "SUPER+0"] {
+            assert_eq!(c.binds.iter().filter(|b| format!("{}+{}", b.mods, b.key) == k).count(), 1, "{k}");
+        }
+        let mut c = Config::default();
+        c.binds = vec![Bind::new("SUPER", "x", Action::ZoomIn), Bind::new("SUPER", "y", Action::ZoomOut), Bind::new("SUPER", "z", Action::ZoomReset)];
+        let t = c.to_toml().unwrap();
+        assert!(t.contains("zoom_in") && t.contains("zoom_out") && t.contains("zoom_reset"));
         assert_eq!(Config::from_toml(&t).unwrap().binds, c.binds);
     }
 

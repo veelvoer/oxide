@@ -147,6 +147,9 @@ pub struct State {
     /// The ones of `sticky` that are locked (pressed twice) rather than on for one key.
     #[serde(default)]
     pub sticky_locked: Vec<String>,
+    /// Screen magnifier factor of the focused output (1.0 = off, up to 8.0).
+    #[serde(default = "one")]
+    pub zoom: f64,
 }
 
 /// A tabbed window group.
@@ -162,6 +165,10 @@ pub struct GroupInfo {
     /// is not shown (its workspace is hidden, or the shown member is fullscreen).
     #[serde(default)]
     pub tabs: Vec<[i32; 4]>,
+}
+
+fn one() -> f64 {
+    1.0
 }
 
 fn yes() -> bool {
