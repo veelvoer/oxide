@@ -12,6 +12,7 @@ Pop {
 
     property date shownMonth: new Date()
     onShownChanged: if (shown) { shownMonth = new Date(); keys.forceActiveFocus(); }
+    Component.onCompleted: if (shown) keys.forceActiveFocus()
     function step(n) { shownMonth = new Date(shownMonth.getFullYear(), shownMonth.getMonth() + n, 1); }
     Item {
         id: keys

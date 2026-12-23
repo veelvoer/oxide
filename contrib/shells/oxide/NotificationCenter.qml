@@ -9,6 +9,8 @@ Pop {
     // keyboard: Escape closes, Up / Down move through the list, Enter opens the chosen one, Delete dismisses it
     wantsKeyboard: true
     onShownChanged: if (shown) { root.openUid = null; list.currentIndex = -1; list.forceActiveFocus(); }
+    // made already open (PopLoader): onShownChanged does not run for the first value
+    Component.onCompleted: if (shown) list.forceActiveFocus()
     function toggleOpen(uid) { root.openUid = root.openUid === uid ? null : uid; }
     place: "top-right"
     contentWidth: 380
