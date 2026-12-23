@@ -240,6 +240,7 @@ pub(crate) fn parse_monitor(v: &str) -> Option<Monitor> {
         x: x.parse().ok(),
         y: y.parse().ok(),
         scale: p[3].parse().ok()?,
+        ..Default::default()
     })
 }
 

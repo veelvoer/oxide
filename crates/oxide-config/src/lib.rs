@@ -12,6 +12,7 @@ pub mod ai;
 pub mod anim;
 pub mod autotheme;
 pub mod defaults;
+pub mod displays;
 pub mod hyprland;
 pub mod import_common;
 pub mod import_hyprlua;
@@ -418,13 +419,33 @@ pub struct Input {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Monitor {
     pub name: String,
+    /// 0 (or a size the screen does not offer) uses the screen's preferred mode.
+    #[serde(default)]
     pub width: i32,
+    #[serde(default)]
     pub height: i32,
     pub refresh: Option<f64>,
     /// None places the screen automatically, to the right of the others.
     pub x: Option<i32>,
     pub y: Option<i32>,
+    #[serde(default = "scale_one")]
     pub scale: f64,
+    /// Turned off. The last screen that is on stays on, whatever this says.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub disabled: bool,
+    /// Show the picture of the screen with this name instead of extending the desktop.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mirror: Option<String>,
+}
+
+fn scale_one() -> f64 {
+    1.0
+}
+
+impl Default for Monitor {
+    fn default() -> Self {
+        Self { name: String::new(), width: 0, height: 0, refresh: None, x: None, y: None, scale: 1.0, disabled: false, mirror: None }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

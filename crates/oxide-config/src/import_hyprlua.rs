@@ -642,6 +642,7 @@ fn monitor(v: &Val) -> Option<Monitor> {
         x: pos.map(|p| p.0),
         y: pos.map(|p| p.1),
         scale: v.field("scale").and_then(Val::text).and_then(|s| s.parse().ok()).unwrap_or(1.0),
+        ..Default::default()
     })
 }
 

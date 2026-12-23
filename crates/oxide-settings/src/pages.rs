@@ -2,10 +2,10 @@
 use eframe::egui::{self, vec2, Color32, Pos2, Rect, RichText, Sense, Stroke, Ui};
 use oxide_config::{
     anim::{ease, popin_scale, progress, spring},
-    Anim, Animations, Curve, LayoutKind, Monitor, WindowRule,
+    Anim, Animations, Curve, LayoutKind, WindowRule,
 };
 
-use crate::{system as sys, theme::*, widgets::*, App};
+use crate::{theme::*, widgets::*, App};
 
 pub fn note(ui: &mut Ui, text: &str) {
     ui.add_space(4.0);
@@ -589,160 +589,6 @@ pub fn input(app: &mut App, ui: &mut Ui) {
             slider_row(ui, "Pointer speed", "-1 is slowest, 1 is fastest, 0 is normal.", true, &mut i.sensitivity, -1.0..=1.0, "");
         });
     }
-}
-
-pub fn displays(app: &mut App, ui: &mut Ui) {
-    page_header(ui, "monitor", "Displays", "Brightness and screens");
-    let adv = app.advanced;
-    let ctx = app.ctx.clone();
-
-    if let Some(b) = app.power.value.as_ref().and_then(|p| p.brightness) {
-        card(ui, "Brightness", |ui| {
-            let mut pct = b * 100.0;
-            if let Some(v) = commit_slider_row(ui, "Built-in screen", "", true, &mut pct, 1.0..=100.0, "%") {
-                app.jobs.spawn(&ctx, "Brightness", move || sys::run("brightnessctl", &["set", &format!("{}%", v.round())]).map(|_| String::new()));
-                if let Some(p) = app.power.value.as_mut() {
-                    p.brightness = Some(v / 100.0);
-                }
-            }
-        });
-    }
-
-    let detected = app.outputs.clone();
-    card(ui, "Connected screens", |ui| {
-        if detected.is_empty() {
-            ui.add_space(14.0);
-            ui.label(RichText::new("Oxide is not running, so screens cannot be detected.").color(MUTED()));
-            ui.add_space(14.0);
-        }
-        for (n, o) in detected.iter().enumerate() {
-            let configured = app.cfg.monitors.iter().any(|m| m.name == o.name);
-            row_sub(
-                ui,
-                "monitor",
-                &o.name,
-                &format!("{} x {}  -  {:.0} Hz  -  scale {}", o.width, o.height, o.refresh, o.scale),
-                n + 1 == detected.len(),
-                |ui| {
-                    if !configured && primary_button(ui, "Customize").clicked() {
-                        app.cfg.monitors.push(Monitor { name: o.name.clone(), width: o.width, height: o.height, refresh: Some(o.refresh), x: None, y: None, scale: o.scale });
-                    }
-                    if configured {
-                        tag(ui, "customized", GOOD());
-                    }
-                },
-            );
-        }
-    });
-
-    let mut remove = None;
-    for (idx, m) in app.cfg.monitors.iter_mut().enumerate() {
-        let connected = detected.iter().any(|o| o.name == m.name);
-        card(ui, &format!("Screen {}", m.name), |ui| {
-            if !connected {
-                row_sub(ui, "monitor", "Not connected right now", "Settings are kept for when it is plugged in.", false, |_| {});
-            }
-            slider_row(ui, "Scale", "Make everything bigger on high resolution screens.", !adv, &mut m.scale, 0.5..=4.0, "x");
-            if adv {
-                text_row(ui, "Name", "As shown above, e.g. eDP-1 or HDMI-A-1.", false, &mut m.name, "eDP-1");
-                slider_row(ui, "Width", "", false, &mut m.width, 320..=7680, " px");
-                slider_row(ui, "Height", "", false, &mut m.height, 240..=4320, " px");
-                row(ui, "Refresh rate", "0 uses the screen's preferred rate.", false, |ui| {
-                    let mut r = m.refresh.unwrap_or(0.0);
-                    ui.add(egui::DragValue::new(&mut r).range(0.0..=480.0).suffix(" Hz"));
-                    m.refresh = (r > 0.0).then_some(r);
-                });
-                row(ui, "Position", "Where the top-left corner sits. Automatic places it to the right of the others.", false, |ui| {
-                    let mut auto = m.x.is_none() && m.y.is_none();
-                    if switch(ui, &mut auto).changed() {
-                        if auto {
-                            m.x = None;
-                            m.y = None;
-                        } else {
-                            m.x = Some(0);
-                            m.y = Some(0);
-                        }
-                    }
-                    ui.label("automatic");
-                    if !auto {
-                        let mut y = m.y.unwrap_or(0);
-                        let mut x = m.x.unwrap_or(0);
-                        ui.add(egui::DragValue::new(&mut y).prefix("y "));
-                        ui.add(egui::DragValue::new(&mut x).prefix("x "));
-                        m.x = Some(x);
-                        m.y = Some(y);
-                    }
-                });
-            }
-            row(ui, "", "", true, |ui| {
-                if ghost_button(ui, "Forget this screen").clicked() {
-                    remove = Some(idx);
-                }
-            });
-        });
-    }
-    if let Some(i) = remove {
-        app.cfg.monitors.remove(i);
-    }
-    if adv {
-        ui.add_space(10.0);
-        if ghost_button(ui, "Add a screen by hand").clicked() {
-            app.cfg.monitors.push(Monitor { name: "HDMI-A-1".into(), width: 1920, height: 1080, refresh: None, x: None, y: None, scale: 1.0 });
-        }
-        arrangement(app, ui);
-    }
-}
-
-fn arrangement(app: &mut App, ui: &mut Ui) {
-    // positions of screens as placed by Oxide right now (auto positions included)
-    let live: Vec<(String, i32, i32, i32, i32)> = app.outputs.iter().map(|o| (o.name.clone(), o.x, o.y, o.width, o.height)).collect();
-    if app.cfg.monitors.is_empty() {
-        return;
-    }
-    card(ui, "Arrangement (drag the screens)", |ui| {
-        ui.add_space(10.0);
-        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 220.0), Sense::hover());
-        let p = ui.painter_at(rect);
-        p.rect_filled(rect, radius(10), DEEP());
-        // resolve every screen to a concrete position and size
-        let mut boxes: Vec<(usize, i32, i32, i32, i32)> = vec![];
-        let mut next_x = 0;
-        for (idx, m) in app.cfg.monitors.iter().enumerate() {
-            let (w, h) = ((m.width as f64 / m.scale) as i32, (m.height as f64 / m.scale) as i32);
-            let auto = live.iter().find(|l| l.0 == m.name).map(|l| (l.1, l.2));
-            let x = m.x.or(auto.map(|a| a.0)).unwrap_or(next_x);
-            let y = m.y.or(auto.map(|a| a.1)).unwrap_or(0);
-            next_x = next_x.max(x + w);
-            boxes.push((idx, x, y, w, h));
-        }
-        let (mut minx, mut miny, mut maxx, mut maxy) = (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
-        for b in &boxes {
-            minx = minx.min(b.1);
-            miny = miny.min(b.2);
-            maxx = maxx.max(b.1 + b.3);
-            maxy = maxy.max(b.2 + b.4);
-        }
-        let (w, h) = ((maxx - minx).max(1) as f32 + 800.0, (maxy - miny).max(1) as f32 + 800.0);
-        let s = (rect.width() / w).min(rect.height() / h);
-        let origin = rect.min + vec2(400.0 * s, 400.0 * s);
-        for (idx, x, y, bw, bh) in boxes {
-            let r = Rect::from_min_size(origin + vec2((x - minx) as f32 * s, (y - miny) as f32 * s), vec2(bw as f32 * s, bh as f32 * s));
-            let resp = ui.interact(r, ui.make_persistent_id(("mon_drag", idx)), Sense::drag());
-            let m = &mut app.cfg.monitors[idx];
-            if resp.dragged() {
-                let d = resp.drag_delta() / s;
-                m.x = Some(x + d.x.round() as i32);
-                m.y = Some(y + d.y.round() as i32);
-            }
-            if resp.drag_stopped() {
-                m.x = m.x.map(|v| (v as f32 / 10.0).round() as i32 * 10);
-                m.y = m.y.map(|v| (v as f32 / 10.0).round() as i32 * 10);
-            }
-            let hot = tween(ui.ctx(), resp.id, if resp.hovered() || resp.dragged() { 1.0 } else { 0.0 }, 0.12);
-            p.rect(r, radius(6), lerp_color(BORDER(), ACCENT().linear_multiply(0.3), hot), Stroke::new(1.5, lerp_color(ACCENT().linear_multiply(0.6), ACCENT(), hot)), egui::StrokeKind::Inside);
-            p.text(r.center(), egui::Align2::CENTER_CENTER, &m.name, egui::FontId::proportional(14.0), TEXT());
-        }
-    });
 }
 
 fn tri_state(ui: &mut Ui, id: impl std::hash::Hash + std::fmt::Debug, v: &mut Option<bool>) {

@@ -168,8 +168,24 @@ impl Oxide {
     fn handle_ipc(&mut self, req: Request) -> Response {
         match req {
             Request::GetConfig => Response::Config { config: Box::new(self.user_config.clone()) },
-            Request::SetConfig { config } => {
-                self.apply_config(*config);
+            Request::SetConfig { config } => match self.check_displays(&config.monitors) {
+                Ok(()) => {
+                    self.apply_config(*config);
+                    Response::Ok
+                }
+                Err(message) => Response::Error { message },
+            },
+            Request::Displays => Response::Displays { displays: self.displays_info() },
+            Request::TestDisplays { monitors, seconds } => match self.test_displays(monitors, seconds) {
+                Ok(()) => Response::Ok,
+                Err(message) => Response::Error { message },
+            },
+            Request::KeepDisplays => match self.keep_displays() {
+                Ok(()) => Response::Ok,
+                Err(message) => Response::Error { message },
+            },
+            Request::RevertDisplays => {
+                self.revert_displays();
                 Response::Ok
             }
             Request::SetRule { app_id, rule, clear } => {
