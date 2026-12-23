@@ -624,7 +624,9 @@ impl Action {
                 }
             }
             Close | ToggleFloating | ToggleFullscreen | TogglePin | FocusUrgent | ToggleAbove | FocusDir(_) | MoveDir(_) | CycleWindows(_)
-            | SnapWindow(_) | CycleLayout | GrowMaster | ShrinkMaster | SendKey(_) | FocusWindow(_) | CycleAppWindows(_) => "Windows",
+            | SnapWindow(_) | CycleLayout | GrowMaster | ShrinkMaster | FocusWindow(_) | CycleAppWindows(_) => "Windows",
+            // keys that type other keys (Alt+J = Left arrow, ...): their own group, they are not window commands
+            SendKey(_) => "Typing",
             Workspace(_) | MoveToWorkspace(_) | WorkspaceRel(_) | WorkspaceExisting(_) | MoveToWorkspaceRel(_) | ToggleSpecial | MoveToSpecial
             | FocusMonitor(_) | MoveToMonitor(_) | ToggleOverview | ShowDesktop | ToggleScratchpad(_) => "Workspaces",
             Chain(v) => v.first().map_or("System", Action::category),
