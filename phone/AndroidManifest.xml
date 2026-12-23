@@ -29,16 +29,24 @@
             android:name=".OxideActivity"
             android:exported="true"
             android:launchMode="singleTask"
-            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|screenLayout|uiMode|density|fontScale|locale|layoutDirection|navigation"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|screenLayout|uiMode|density|fontScale|locale|layoutDirection|navigation|colorMode|touchscreen|mcc|mnc|fontWeightAdjustment|grammaticalGender"
             android:windowSoftInputMode="adjustResize">
             <meta-data android:name="android.app.lib_name" android:value="oxide_remote" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- the QR code on the PC (Settings, Phone), scanned with the camera app -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="oxide-pair" />
+            </intent-filter>
         </activity>
         <receiver android:name=".InstallReceiver" android:exported="false" />
-        <service android:name=".BridgeService" android:exported="false" android:foregroundServiceType="connectedDevice" />
+        <!-- its own process: closing the app ends the app's process (see OxideActivity.onDestroy), not the watch connection -->
+        <service android:name=".BridgeService" android:process=":bridge" android:exported="false" android:foregroundServiceType="connectedDevice" />
         <receiver android:name=".BootReceiver" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

@@ -57,47 +57,77 @@ pub fn forget_watch(dir: &Path, token: &str) {
     save_watches(dir, list);
 }
 
-/// The 6-digit code shown on the phone while "Pair a watch" is open, and until when.
-static PAIRING: Mutex<Option<(String, Instant)>> = Mutex::new(None);
+/// The 6-digit code shown on the phone while "Pair a watch" is open. It is a small private file and not a static: the app
+/// (which shows the code) and the bridge (which checks it) are two processes, so that closing the app leaves the watch
+/// connected.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Pairing {
+    code: String,
+    /// unix seconds
+    until: u64,
+    /// wrong guesses since the code was made
+    tries: u32,
+}
 
-pub fn start_pairing() -> String {
+/// Several watches can guess at the same time: one guess is checked and counted at a time.
+static GUESS: Mutex<()> = Mutex::new(());
+
+const PAIR_SECS: u64 = 120;
+/// Wrong guesses before the code is void (it is only 6 digits).
+const PAIR_TRIES: u32 = 3;
+
+fn pairing_file(dir: &Path) -> PathBuf {
+    dir.join("watch-pairing.json")
+}
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+fn save_pairing(dir: &Path, p: &Pairing) -> bool {
+    let tmp = dir.join("watch-pairing.json.tmp");
+    std::fs::write(&tmp, serde_json::to_string(p).unwrap_or_default()).is_ok() && std::fs::rename(&tmp, pairing_file(dir)).is_ok()
+}
+
+fn load_pairing(dir: &Path) -> Option<Pairing> {
+    let p: Pairing = serde_json::from_str(&std::fs::read_to_string(pairing_file(dir)).ok()?).ok()?;
+    let now = now_secs();
+    // `until` far in the future: the clock was set back, the code is not valid for longer because of that
+    if now >= p.until || p.until > now + PAIR_SECS {
+        stop_pairing(dir);
+        return None;
+    }
+    Some(p)
+}
+
+pub fn start_pairing(dir: &Path) -> String {
     let code = format!("{:06}", u32::from_be_bytes(random::<4>()) % 1_000_000);
-    *PAIRING.lock().unwrap() = Some((code.clone(), Instant::now() + Duration::from_secs(120)));
+    save_pairing(dir, &Pairing { code: code.clone(), until: now_secs() + PAIR_SECS, tries: 0 });
     code
 }
 
-pub fn stop_pairing() {
-    *PAIRING.lock().unwrap() = None;
+pub fn stop_pairing(dir: &Path) {
+    let _ = std::fs::remove_file(pairing_file(dir));
 }
 
 /// The code and the seconds it is still valid.
-pub fn pairing_code() -> Option<(String, u64)> {
-    let mut p = PAIRING.lock().unwrap();
-    match p.as_ref() {
-        Some((c, until)) if Instant::now() < *until => Some((c.clone(), until.saturating_duration_since(Instant::now()).as_secs())),
-        Some(_) => {
-            *p = None;
-            None
-        }
-        None => None,
-    }
+pub fn pairing_code(dir: &Path) -> Option<(String, u64)> {
+    load_pairing(dir).map(|p| (p.code, p.until.saturating_sub(now_secs())))
 }
 
-/// Wrong guesses since the code was made: three and the code is void (it is only 6 digits).
-static TRIES: AtomicU64 = AtomicU64::new(0);
-
 fn try_pair(dir: &Path, name: &str, code: &str) -> Result<String, String> {
-    let Some((real, _)) = pairing_code() else { return Err("The phone is not waiting for a watch. Press \"Pair a watch\" on the phone.".into()) };
-    if code.trim() != real {
-        if TRIES.fetch_add(1, Ordering::SeqCst) + 1 >= 3 {
-            stop_pairing();
-            TRIES.store(0, Ordering::SeqCst);
+    let _one = GUESS.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(mut p) = load_pairing(dir) else { return Err("The phone is not waiting for a watch. Press \"Pair a watch\" on the phone.".into()) };
+    if code.trim() != p.code {
+        p.tries += 1;
+        // a guess that cannot be counted ends the pairing too
+        if p.tries >= PAIR_TRIES || !save_pairing(dir, &p) {
+            stop_pairing(dir);
             return Err("Wrong code three times. Start again on the phone.".into());
         }
         return Err("Wrong code.".into());
     }
-    TRIES.store(0, Ordering::SeqCst);
-    stop_pairing();
+    stop_pairing(dir);
     let token = hex(&random::<16>());
     let mut list = watches(dir);
     list.push(Watch { name: name.to_string(), token: token.clone() });
@@ -528,7 +558,7 @@ mod tests {
         write_msg(&mut w_req, &WatchReq::List).unwrap();
         assert_eq!(read_msg::<WatchResp>(&mut r_resp).unwrap(), WatchResp::NeedPairing);
         // a wrong code, then the right one
-        let code = start_pairing();
+        let code = start_pairing(&dir);
         let wrong = if code == "000000" { "111111" } else { "000000" };
         write_msg(&mut w_req, &WatchReq::Pair { code: wrong.into() }).unwrap();
         assert!(matches!(read_msg::<WatchResp>(&mut r_resp).unwrap(), WatchResp::PairFailed { .. }));
