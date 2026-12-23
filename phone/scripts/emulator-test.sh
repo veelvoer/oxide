@@ -49,7 +49,7 @@ sh_ dumpsys activity services $PKG | grep -q BridgeService || bad "closing the a
 open_app; shot 4-reopened-bridge; check_open "start after close with bridge"; check_log "reopen with bridge"
 
 say "pairing link from the camera app"
-sh_ "am start -W -a android.intent.action.VIEW -d 'oxide-pair:2?h=192.168.1.20:47820\&id=test\&s=ABCDEFGHIJKLMNOPQRSTUVWXYZ' $PKG" >/dev/null; sleep 4
+sh_ "am start -W -a android.intent.action.VIEW -d 'oxide-pair:2?h=192.168.1.20:47820&id=test&s=ABCDEFGHIJKLMNOPQRSTUVWXYZ' $PKG" >/dev/null; sleep 4
 shot 5-pair-link; check_open "pairing link"; check_log "pairing link"
 [ $FAIL = 0 ] && say "all good"
 exit $FAIL
