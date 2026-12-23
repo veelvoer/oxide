@@ -1,0 +1,72 @@
+name: phone
+# The Android apps are not part of the main workspace: built here so that a change in the shared protocol cannot break them
+# unseen, and opened, closed and reopened on an emulator.
+on:
+  push:
+    paths: ["phone/**", "wear/**", "crates/oxide-remote-proto/**", ".github/workflows/phone.yml"]
+  pull_request:
+    paths: ["phone/**", "wear/**", "crates/oxide-remote-proto/**", ".github/workflows/phone.yml"]
+  workflow_dispatch:
+    inputs:
+      old_apk:
+        description: "Also run the emulator test on this release's APK (a tag, to reproduce an old bug)"
+        default: ""
+permissions:
+  contents: read
+jobs:
+  apps:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: |
+            phone
+            wear
+      - name: Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwayland-dev libxkbcommon-dev libegl-dev libgles-dev libx11-dev
+          cargo install cargo-ndk --locked --version "^3"
+      - name: Tests (phone)
+        run: cargo test --locked --lib --profile fast
+        working-directory: phone
+      - name: Phone app for the emulator
+        run: ABI=x86_64 PROFILE=fast OXIDE_TEST_BUILD=1 bash scripts/build-apk.sh
+        working-directory: phone
+      - name: Watch app
+        run: OXIDE_TEST_BUILD=1 bash scripts/build-apk.sh
+        working-directory: wear
+      - name: Emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          IMG="system-images;android-34;google_apis;x86_64"
+          yes | sdkmanager --install emulator "$IMG" > /dev/null
+          echo no | avdmanager create avd -n t -k "$IMG" -d pixel_6 --force
+          nohup emulator -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 > /tmp/emu.log 2>&1 &
+          timeout 300 adb wait-for-device
+          timeout 300 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 3; done'
+          sleep 20
+      - name: The old app (to compare)
+        if: inputs.old_apk != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.old_apk }}
+        run: |
+          mkdir old && gh release download "$TAG" -p 'OxideRemote-*.apk' -D old
+          PATH="$ANDROID_HOME/platform-tools:$PATH" bash phone/scripts/emulator-test.sh old/OxideRemote-*.apk shots-old || echo "the old app fails (see above)"
+          "$ANDROID_HOME/platform-tools/adb" uninstall dev.oxide.remote
+      - name: Open, close and reopen the phone app
+        run: PATH="$ANDROID_HOME/platform-tools:$PATH" bash phone/scripts/emulator-test.sh phone/OxideRemote-*.apk shots
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: phone-shots
+          path: shots*
