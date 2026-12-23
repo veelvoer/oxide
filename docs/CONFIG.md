@@ -188,6 +188,7 @@ Keyboard and mouse help, also in Settings > Theme > Accessibility. See [ACCESSIB
 | `slow_keys_ms` | `0` | a key counts only after it was held this many ms (0 = off; 300 is a usual start) |
 | `bounce_keys_ms` | `0` | a key pressed again within this many ms after it was let go is ignored (0 = off; 300 is a usual start) |
 | `middle_click_paste` | `true` | `false`: apps are not offered the primary selection, so middle-click pastes nothing |
+| `zoom_step` | `0.5` | how much the screen magnifier zooms per `zoom_in` / `zoom_out` (or Super+Ctrl+scroll notch); 0.1 to 4, the factor goes from 1x (off) to 8x |
 
 ## `[update]`
 

@@ -11,6 +11,7 @@
 | Slow keys | A key counts only after it was held this long (0 = off). | `[accessibility] slow_keys_ms` |
 | Bounce keys | A key pressed again this soon after it was let go is ignored (0 = off). | `[accessibility] bounce_keys_ms` |
 | Middle-click paste | Off: the middle button no longer pastes the last selected text. | `[accessibility] middle_click_paste` |
+| Zoom step | How much the screen magnifier zooms per key press or wheel notch. | `[accessibility] zoom_step` |
 
 ## High contrast
 
@@ -73,6 +74,39 @@ layout and Oxide's own shortcuts (Super, then Return) all see an ordinary held m
 * Keys sent by `oxide-ctl input`, the phone app and send-key binds are not filtered.
 * While Super is on for the next key the shortcut overlay (Super held) shows, which lists what the next key does.
 * Turning sticky keys off lets go of every modifier it was holding.
+
+## Screen magnifier
+
+| Keys | Action | Bind action |
+|---|---|---|
+| `Super+Alt+=` | Zoom in by one step | `zoom_in` |
+| `Super+Alt+-` | Zoom out by one step | `zoom_out` |
+| `Super+Ctrl+scroll` | Zoom in (wheel up) or out, one step per notch | |
+| `Super+0` | Zoom off (every screen) | `zoom_reset` |
+
+```toml
+[accessibility]
+zoom_step = 0.5   # per press; the factor goes from 1x (off) to 8x
+```
+
+(`Super+=` and `Super+-` already make the main area bigger or smaller, so the magnifier uses `Super+Alt`, as GNOME
+does.) The whole screen under the pointer is magnified, the bar and the cursor included, and the view follows the
+pointer the way GNOME's *proportional* mode does: the pointer stays where it is on the screen and the picture is
+scaled around it, so pointing at the left edge shows the left edge of the desktop, the middle shows the middle, and
+everything under the pointer is exactly what a click hits. Each screen has its own factor; the keys act on the screen
+under the pointer. The zoom changes smoothly (like windows moving) and at once when animations are off (*Reduce
+motion*). The IPC state's `zoom` field has the focused screen's factor, for a shell that wants to show it
+(`OxideState.zoom`).
+
+Notes:
+
+* It is drawn by scaling every element of the frame around the pointer (no extra copy of the screen per frame), so
+  an app that redraws only redraws its magnified area; moving the pointer while zoomed redraws the whole screen.
+  Magnified pictures are scaled up from their normal size, so text gets soft at high factors (apps are not asked to
+  draw at a higher resolution).
+* Screenshots and screen sharing taken through Oxide show the magnified picture.
+* The pure math (focus point, the part of the screen shown, clamping) is in `crates/oxide-config/src/zoom.rs`, with
+  unit tests.
 
 ## Middle-click paste
 
