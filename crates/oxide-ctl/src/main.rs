@@ -1,3 +1,4 @@
+mod binds;
 mod clip;
 mod tools;
 mod layouts;
@@ -7,7 +8,7 @@ use oxide_config::Action;
 use oxide_ipc::{call, Request, Response};
 
 fn usage() -> ! {
-    eprintln!("usage: oxide-ctl <input ...|restart-shell|subscribe|get-config|reload|unlock|lock|state|set <config.toml>|import <hyprland|sway|i3|niri> [file] [--write [--yes]]|dispatch <json-action>|exec <cmd>|workspace <n>|rule <app> k=v..|terminal [cmd]|files|ipc <target> <fn>|mods [list|enable|disable|remove] |preset <list|save|show|use|delete> [name] [--yes|--safe]|session <console|desktop> [--no-restart]|layout <list|save|load|delete> [name]|doctor|edit-config [line]|signal <busy|error|ok|clear> [--pid N]|default-config|quit>");
+    eprintln!("usage: oxide-ctl <input ...|restart-shell|subscribe|get-config|reload|unlock|lock|state|set <config.toml>|import <hyprland|sway|i3|niri> [file] [--write [--yes]]|dispatch <json-action>|exec <cmd>|workspace <n>|rule <app> k=v..|terminal [cmd]|files|ipc <target> <fn>|mods [list|enable|disable|remove] |preset <list|save|show|use|delete> [name] [--yes|--safe]|session <console|desktop> [--no-restart]|layout <list|save|load|delete> [name]|doctor|edit-config [line]|signal <busy|error|ok|clear> [--pid N]|default-config|binds [--json]|quit>");
     std::process::exit(2)
 }
 
@@ -253,6 +254,7 @@ fn main() {
         _ => {}
     }
     match a.first().map(String::as_str) {
+        Some("binds") => binds::cmd(&a[1..]),
         Some("launcher") => launcher(),
         Some("terminal") => tools::terminal(&a[1..]),
         Some("files") => tools::files(),

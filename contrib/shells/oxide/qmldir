@@ -60,3 +60,4 @@ PopLoader PopLoader.qml
 Tip Tip.qml
 FocusRing FocusRing.qml
 Welcome Welcome.qml
+Cheatsheet Cheatsheet.qml

@@ -60,7 +60,9 @@ arg = "oxide-ctl ipc shell toggleLauncher"
 ```
 
 The default binds call `shell toggleControl | toggleCalendar | toggleLauncher | toggleClipboard | toggleWindow |
-toggleNotifications | lock` and `ai toggle`; a shell that provides these handlers works with the default keys.
+toggleNotifications | toggleShortcuts | lock` and `ai toggle`; a shell that provides these handlers works with the default keys.
+`toggleShortcuts` (Super+/, the `show_shortcuts` action) is the shortcut sheet: `oxide-ctl binds --json` lists every bind
+with `mods`, `key`, `desc` and `category`.
 
 ### Theme
 

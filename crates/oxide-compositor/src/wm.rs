@@ -1487,6 +1487,7 @@ impl Oxide {
                     self.spawn(cmd);
                 }
             }
+            Action::ShowShortcuts => self.dispatch_action(&Action::Exec("oxide-ctl ipc shell toggleShortcuts".into())),
             Action::Close => {
                 if let Some(w) = self.focused_idx().map(|i| self.wins[i].window.clone()) {
                     if let Some(t) = w.toplevel() {

