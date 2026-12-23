@@ -206,10 +206,31 @@ fn accessibility_card(app: &mut App, ui: &mut Ui) {
             ui,
             "Reduce motion",
             "Windows, panels and workspaces change without moving or zooming. The same switch as Animations, in reverse.",
-            true,
+            false,
             &mut reduce,
         );
         app.cfg.animations.enabled = !reduce;
+        let a = &mut app.cfg.accessibility;
+        toggle_row(
+            ui,
+            "Sticky keys",
+            "Press Shift, Ctrl, Alt or Super and let go: it stays on for the next key, so shortcuts need one finger. Press it twice to keep it on, a third time to turn it off. The bar shows which ones are on.",
+            false,
+            &mut a.sticky_keys,
+        );
+        let mut slow = a.slow_keys_ms as i64;
+        slider_row(ui, "Slow keys", "A key counts only after it is held this long, so brushing a key types nothing. 0 is off.", false, &mut slow, 0..=1000, " ms");
+        a.slow_keys_ms = slow.clamp(0, 1000) as u32;
+        let mut bounce = a.bounce_keys_ms as i64;
+        slider_row(ui, "Bounce keys", "A key pressed again this soon after it was let go is ignored, for hands that tremble. 0 is off.", false, &mut bounce, 0..=1000, " ms");
+        a.bounce_keys_ms = bounce.clamp(0, 1000) as u32;
+        toggle_row(
+            ui,
+            "Middle-click paste",
+            "Clicking the middle mouse button (or the wheel) pastes the text you last selected. Off: apps started from now on do not get it at all, apps already open no longer receive it.",
+            true,
+            &mut a.middle_click_paste,
+        );
     });
 }
 
