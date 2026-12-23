@@ -7,8 +7,8 @@ Pop {
     // keyboard: Escape closes, Left / Right (Page Up / Page Down) change the month, Home goes back to this month
     wantsKeyboard: true
     place: "top-center"
-    contentWidth: 330
-    contentHeight: 378
+    contentWidth: Theme.fit(330)
+    contentHeight: 58 + Theme.fit(28) + 6 * Theme.fit(40) + 52
 
     property date shownMonth: new Date()
     onShownChanged: if (shown) { shownMonth = new Date(); keys.forceActiveFocus(); }
@@ -42,7 +42,7 @@ Pop {
                 anchors.verticalCenter: parent.verticalCenter
                 text: Qt.formatDate(root.shownMonth, "MMMM yyyy")
                 color: Theme.text
-                font { pixelSize: 17; weight: Font.DemiBold }
+                font { pixelSize: Theme.textTitle; weight: Font.DemiBold }
             }
             Row {
                 anchors.right: parent.right
@@ -61,13 +61,13 @@ Pop {
                     horizontalAlignment: Text.AlignHCenter
                     text: modelData
                     color: Theme.muted
-                    font { pixelSize: 12; weight: Font.Medium }
+                    font { pixelSize: Theme.textSmall; weight: Font.Medium }
                 }
             }
         }
         Arrive { when: root.shown; order: 1 }
         Grid {
-            x: 18; y: 90; width: parent.width - 36
+            x: 18; y: 62 + Theme.fit(28); width: parent.width - 36
             columns: 7
             Repeater {
                 model: 42
@@ -77,10 +77,10 @@ Pop {
                     readonly property bool inMonth: day >= 1 && day <= root.days
                     readonly property bool today: inMonth && new Date().getDate() === day && new Date().getMonth() === root.shownMonth.getMonth() && new Date().getFullYear() === root.shownMonth.getFullYear()
                     width: parent.width / 7
-                    height: 40
+                    height: Theme.fit(40)
                     Rectangle {
                         anchors.centerIn: parent
-                        width: 34; height: 34; radius: Theme.expressive ? 17 : Theme.rBox
+                        width: Theme.fit(34); height: width; radius: Theme.expressive ? width / 2 : Theme.rBox
                         color: parent.today ? Theme.accent : Theme.clear(Theme.accent)
                         // today pops in with a spring (Expressive)
                         scale: parent.today ? 1 : 0.6
@@ -92,7 +92,7 @@ Pop {
                         visible: parent.inMonth
                         text: parent.day
                         color: parent.today ? Theme.ink : Theme.text
-                        font { pixelSize: 14; weight: parent.today ? Font.Bold : Font.Normal }
+                        font { pixelSize: Theme.textBody; weight: parent.today ? Font.Bold : Font.Normal }
                     }
                 }
             }

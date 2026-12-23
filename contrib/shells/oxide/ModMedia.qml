@@ -18,7 +18,7 @@ Row {
         elide: Text.ElideRight
         text: root.p ? ((root.p.trackArtist ? root.p.trackArtist + " - " : "") + root.p.trackTitle) : ""
         color: Theme.muted
-        font.pixelSize: 14
+        font.pixelSize: Theme.textBody
     }
     TapHandler { onTapped: if (root.p) root.p.togglePlaying() }
     HoverHandler { cursorShape: Qt.PointingHandCursor }

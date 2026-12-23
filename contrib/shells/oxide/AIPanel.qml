@@ -28,7 +28,7 @@ Dock {
         Item {
             id: head
             x: 16; y: 12
-            width: parent.width - 32; height: 44
+            width: parent.width - 32; height: Theme.fit(44)
             Rectangle {
                 id: badge
                 width: 34; height: 34; radius: Theme.rControl
@@ -39,7 +39,7 @@ Dock {
             Column {
                 x: 44
                 anchors.verticalCenter: parent.verticalCenter
-                Txt { text: root.ai.name !== "" ? root.ai.name : "Assistant"; color: Theme.text; font { pixelSize: 16; weight: Font.DemiBold } }
+                Txt { text: root.ai.name !== "" ? root.ai.name : "Assistant"; color: Theme.text; font { pixelSize: Theme.textTitle; weight: Font.DemiBold } }
                 Txt {
                     // the status line below takes its place while the API is being waited for
                     visible: root.ai.statusText === ""
@@ -49,7 +49,7 @@ Dock {
                         : !root.ai.ready ? "starting..."
                         : (root.ai.model + "  -  " + (root.ai.permission === "full" ? "full control" : root.ai.permission === "ask" ? "asks every time" : "asks before it reads files, runs commands or opens anything"))
                     color: root.ai.gaveUp ? Theme.bad : Theme.muted
-                    font.pixelSize: 11
+                    font.pixelSize: Theme.textSmall
                 }
                 // waiting for the API: retrying, rate limited or offline
                 Txt {
@@ -58,7 +58,7 @@ Dock {
                     elide: Text.ElideRight
                     text: root.ai.statusText
                     color: root.ai.netState === "offline" ? Theme.bad : Theme.warn
-                    font.pixelSize: 11
+                    font.pixelSize: Theme.textSmall
                 }
             }
             Row {
@@ -69,14 +69,14 @@ Dock {
                 IconButton { icon: "close"; tint: Theme.muted; onClicked: root.dismissed() }
             }
         }
-        Rectangle { x: 16; y: 60; width: parent.width - 32; height: 1; color: Theme.line }
+        Rectangle { x: 16; y: 16 + Theme.fit(44); width: parent.width - 32; height: 1; color: Theme.line }
 
         // ---------------- messages ----------------
         ListView {
             id: chat
-            x: 12; y: 68
+            x: 12; y: 24 + Theme.fit(44)
             width: parent.width - 24
-            height: parent.height - 68 - 24 - inputBox.height
+            height: parent.height - y - 24 - inputBox.height
             clip: true
             spacing: 10
             // new messages rise in
@@ -129,7 +129,7 @@ Dock {
                                 text: msg.text
                                 wrapMode: Text.Wrap
                                 color: Theme.ink
-                                font.pixelSize: 14
+                                font.pixelSize: Theme.textBody
                             }
                         }
                     }
@@ -143,7 +143,7 @@ Dock {
                         textFormat: Text.MarkdownText
                         wrapMode: Text.Wrap
                         color: Theme.text
-                        font.pixelSize: 14
+                        font.pixelSize: Theme.textBody
                         lineHeight: 1.15
                         linkColor: Theme.accentSoft
                     }
@@ -159,7 +159,7 @@ Dock {
                             x: 12; y: 10
                             spacing: 10
                             Icon { name: "alert-circle-outline"; size: 18; color: Theme.bad }
-                            Txt { id: errText; width: msg.width - 70; text: msg.text; wrapMode: Text.Wrap; color: Theme.text; font.pixelSize: 13 }
+                            Txt { id: errText; width: msg.width - 70; text: msg.text; wrapMode: Text.Wrap; color: Theme.text; font.pixelSize: Theme.textLabel }
                         }
                     }
                 }
@@ -198,12 +198,12 @@ Dock {
                                         elide: Text.ElideRight
                                         text: msg.name === "shell" ? (JSON.parse(msg.input).command || "") : msg.name === "oxide_dispatch" ? "Oxide: " + JSON.stringify(JSON.parse(msg.input).action) : msg.name === "screenshot" ? "Looking at the screen" : msg.name === "oxide_state" ? "Checking windows" : msg.name === "oxide_config" ? "Oxide settings" : msg.name
                                         color: Theme.text
-                                        font { pixelSize: 13; family: msg.name === "shell" ? "monospace" : "" }
+                                        font { pixelSize: Theme.textLabel; family: msg.name === "shell" ? "monospace" : "" }
                                     }
                                     Txt {
                                         text: msg.status === "running" ? "Working..." : msg.status === "ok" ? "Done" : msg.status === "failed" ? "Failed" : msg.status === "denied" ? "Not allowed" : "Needs your OK"
                                         color: msg.status === "confirm" ? Theme.warn : Theme.muted
-                                        font.pixelSize: 11
+                                        font.pixelSize: Theme.textSmall
                                     }
                                 }
                                 Item {
@@ -243,22 +243,22 @@ Dock {
                                             text: msg.summary
                                             wrapMode: Text.WrapAnywhere
                                             color: Theme.text
-                                            font { pixelSize: 12; family: "monospace" }
+                                            font { pixelSize: Theme.textSmall; family: "monospace" }
                                         }
                                     }
                                 }
                                 Row {
                                     spacing: 8
                                     Rectangle {
-                                        width: 96; height: 32; radius: Theme.rControl
+                                        width: allowTxt.implicitWidth + 32; height: Theme.fit(32); radius: Theme.rControl
                                         color: allow.containsMouse ? Theme.accentSoft : Theme.accent
-                                        Txt { anchors.centerIn: parent; text: msg.risk === "high" ? "Allow (risky)" : "Allow"; color: Theme.ink; font { pixelSize: 13; weight: Font.DemiBold } }
+                                        Txt { id: allowTxt; anchors.centerIn: parent; text: msg.risk === "high" ? "Allow (risky)" : "Allow"; color: Theme.ink; font { pixelSize: Theme.textLabel; weight: Font.DemiBold } }
                                         MouseArea { id: allow; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.ai.confirm(msg.tid, true) }
                                     }
                                     Rectangle {
-                                        width: 72; height: 32; radius: Theme.rControl
+                                        width: Theme.fit(72); height: Theme.fit(32); radius: Theme.rControl
                                         color: deny.containsMouse ? Theme.raised : Theme.alpha(Theme.text, 0.08)
-                                        Txt { anchors.centerIn: parent; text: "Deny"; color: Theme.text; font.pixelSize: 13 }
+                                        Txt { anchors.centerIn: parent; text: "Deny"; color: Theme.text; font.pixelSize: Theme.textLabel }
                                         MouseArea { id: deny; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.ai.confirm(msg.tid, false) }
                                     }
                                 }
@@ -271,7 +271,7 @@ Dock {
                                 maximumLineCount: 14
                                 elide: Text.ElideRight
                                 color: Theme.muted
-                                font { pixelSize: 11; family: "monospace" }
+                                font { pixelSize: Theme.textSmall; family: "monospace" }
                             }
                         }
                         MouseArea {
@@ -322,7 +322,7 @@ Dock {
                                       : "It can change settings, open apps and read your system state. In safe mode it asks before it reads files, runs commands or opens anything.")
                                      : "Add your Anthropic API key in Settings > Assistant to start."
                 color: Theme.muted
-                font.pixelSize: 13
+                font.pixelSize: Theme.textLabel
             }
         }
 
@@ -331,7 +331,7 @@ Dock {
             id: inputBox
             x: 12
             // grows with what you type (up to about six lines), the chat above makes room
-            height: Math.min(170, Math.max(52, input.contentHeight + 28))
+            height: Math.min(Theme.fit(170), Math.max(Theme.fit(52), input.contentHeight + 28))
             y: parent.height - 12 - height
             width: parent.width - 24
             Behavior on height { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
@@ -355,7 +355,7 @@ Dock {
                     width: parent.width
                     color: Theme.text
                     selectionColor: Theme.accent
-                    font.pixelSize: 14
+                    font.pixelSize: Theme.textBody
                     wrapMode: TextEdit.Wrap
                     // the chat never loses the cursor to a click somewhere else in the panel
                     enabled: root.ai.ready || root.ai.gaveUp
@@ -376,10 +376,10 @@ Dock {
             Txt {
                 visible: input.text === ""
                 x: 16
-                y: 17
+                anchors.verticalCenter: parent.verticalCenter
                 text: root.ai.busy ? "Working..." : "Ask anything... (Shift+Enter for a new line)"
                 color: Theme.muted
-                font.pixelSize: 14
+                font.pixelSize: Theme.textBody
             }
             Rectangle {
                 width: 38; height: 38; radius: Theme.rControl

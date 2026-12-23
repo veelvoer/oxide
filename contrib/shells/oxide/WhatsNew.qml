@@ -52,8 +52,8 @@ PanelWindow {
                 }
                 Column {
                     anchors.verticalCenter: parent.verticalCenter
-                    Txt { text: "Oxide was updated"; font { pixelSize: 15; weight: Font.DemiBold } }
-                    Txt { text: win.notes ? "Version " + win.notes.version : ""; color: Theme.muted; font.pixelSize: 12 }
+                    Txt { text: "Oxide was updated"; font { pixelSize: Theme.textBody; weight: Font.DemiBold } }
+                    Txt { text: win.notes ? "Version " + win.notes.version : ""; color: Theme.muted; font.pixelSize: Theme.textSmall }
                 }
             }
             Flickable {
@@ -72,14 +72,14 @@ PanelWindow {
                             required property string modelData
                             width: list.width
                             spacing: 8
-                            Rectangle { width: 5; height: 5; radius: 2.5; color: Theme.accent; y: 7 }
-                            Txt { width: parent.width - 13; wrapMode: Text.Wrap; text: modelData; font.pixelSize: 13 }
+                            Rectangle { width: 5; height: 5; radius: 2.5; color: Theme.accent; y: Theme.fit(7) }
+                            Txt { width: parent.width - 13; wrapMode: Text.Wrap; text: modelData; font.pixelSize: Theme.textLabel }
                         }
                     }
                     Txt {
                         visible: !!win.notes && win.notes.changes.length === 0
                         text: "Small fixes and improvements."
-                        color: Theme.muted; font.pixelSize: 13
+                        color: Theme.muted; font.pixelSize: Theme.textLabel
                     }
                 }
             }

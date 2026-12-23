@@ -70,11 +70,11 @@ PanelWindow {
                 Column {
                     anchors.verticalCenter: parent.verticalCenter
                     Txt {
-                        font { pixelSize: 15; weight: Font.DemiBold }
+                        font { pixelSize: Theme.textBody; weight: Font.DemiBold }
                         text: win.phase === 1 ? "Updating Oxide…" : win.phase === 2 ? "Oxide is updated" : "A new version of Oxide is available"
                     }
                     Txt {
-                        color: Theme.muted; font.pixelSize: 12
+                        color: Theme.muted; font.pixelSize: Theme.textSmall
                         width: col.width - 42
                         wrapMode: Text.Wrap
                         text: win.phase === 1 ? "This takes a few minutes. You can keep working."
@@ -86,7 +86,7 @@ PanelWindow {
             Txt {
                 visible: win.failed && win.phase === 0
                 width: parent.width; wrapMode: Text.Wrap
-                color: Theme.bad; font.pixelSize: 12
+                color: Theme.bad; font.pixelSize: Theme.textSmall
                 text: "The update did not finish. Settings > Config shows why."
             }
             Row {

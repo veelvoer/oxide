@@ -15,7 +15,7 @@ Rectangle {
     signal moved()
 
     readonly property string kind: spec.kind || "text"
-    width: kind === "dashboard" ? 340 : kind === "diagram" ? 460 : 320
+    width: Theme.fit(kind === "dashboard" ? 340 : kind === "diagram" ? 460 : 320)
     height: head.height + body.height + 26
     radius: Theme.rPop
     color: Theme.surface
@@ -30,8 +30,8 @@ Rectangle {
 
     Item {
         id: head
-        x: 14; y: 10; width: parent.width - 28; height: 30
-        Txt { text: root.spec.title || ({ dashboard: "This PC", chart: "Chart", tasks: "To do", menu: "Choose", text: "Note", diagram: "Diagram", timer: "Timer" })[root.kind]; font { pixelSize: 13; weight: Font.DemiBold } anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight; width: parent.width - 34 }
+        x: 14; y: 10; width: parent.width - 28; height: Theme.fit(30)
+        Txt { text: root.spec.title || ({ dashboard: "This PC", chart: "Chart", tasks: "To do", menu: "Choose", text: "Note", diagram: "Diagram", timer: "Timer" })[root.kind]; font { pixelSize: Theme.textLabel; weight: Font.DemiBold } anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight; width: parent.width - 34 }
         Rectangle {
             id: x; width: 26; height: 26; radius: 13; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
             color: xm.containsMouse ? Theme.raised : "transparent"
@@ -86,13 +86,13 @@ Rectangle {
                     readonly property var s: root.stats
                     readonly property bool has: modelData === "net" ? s.net_down !== undefined : (s[modelData] !== undefined)
                     visible: has
-                    width: col.width; height: has ? 34 : 0
+                    width: col.width; height: has ? Theme.fit(16) + 18 : 0
                     readonly property real frac: modelData === "temp" ? Math.min(1, (s.temp || 0) / 100) : modelData === "net" ? 0 : Math.min(1, (s[modelData] || 0) / 100)
                     readonly property color tone: frac > 0.9 ? Theme.bad : frac > 0.75 ? Theme.warn : Theme.accent
-                    Txt { text: ({ cpu: "Processor", gpu: "Graphics", mem: "Memory", temp: "Temperature", disk: "Storage", net: "Network", battery: "Battery" })[row.modelData] || row.modelData; color: Theme.muted; font.pixelSize: 11 }
+                    Txt { text: ({ cpu: "Processor", gpu: "Graphics", mem: "Memory", temp: "Temperature", disk: "Storage", net: "Network", battery: "Battery" })[row.modelData] || row.modelData; color: Theme.muted; font.pixelSize: Theme.textSmall }
                     Txt {
                         anchors.right: parent.right
-                        font { pixelSize: 12; weight: Font.DemiBold; family: Theme.mono }
+                        font { pixelSize: Theme.textSmall; weight: Font.DemiBold; family: Theme.mono }
                         text: row.modelData === "net" ? "↓ " + root.fmtBytes(row.s.net_down) + "   ↑ " + root.fmtBytes(row.s.net_up)
                             : row.modelData === "temp" ? Math.round(row.s.temp || 0) + " °C"
                             : row.modelData === "mem" ? (row.s.mem_used_gb || 0).toFixed(1) + " / " + (row.s.mem_total_gb || 0).toFixed(0) + " GB"
@@ -101,12 +101,12 @@ Rectangle {
                             : Math.round(row.s[row.modelData] || 0) + " %"
                     }
                     // the bar; the processor also shows its last minute
-                    Rectangle { y: 19; width: parent.width; height: 6; radius: 3; color: Theme.raised
+                    Rectangle { y: Theme.fit(16) + 3; width: parent.width; height: 6; radius: 3; color: Theme.raised
                         visible: row.modelData !== "net"
                         Rectangle { width: parent.width * row.frac; height: parent.height; radius: 3; color: row.tone; Behavior on width { NumberAnimation { duration: 700 * Theme.motionScale; easing.type: Easing.OutCubic } } Behavior on color { ColorAnimation { duration: Theme.normal } } }
                     }
                     Canvas {
-                        y: 17; width: parent.width; height: 14; visible: row.modelData === "net"
+                        y: Theme.fit(16) + 1; width: parent.width; height: 14; visible: row.modelData === "net"
                         readonly property var d: root.history.net_down || []
                         onDChanged: requestPaint()
                         onPaint: {
@@ -125,9 +125,9 @@ Rectangle {
                 model: root.stats.top || []
                 Item {
                     required property var modelData
-                    width: col.width; height: 18
-                    Txt { text: modelData.name; font.pixelSize: 12; elide: Text.ElideRight; width: parent.width - 110 }
-                    Txt { anchors.right: parent.right; text: modelData.cpu.toFixed(0) + " % cpu   " + modelData.mem.toFixed(1) + " % ram"; color: Theme.muted; font { pixelSize: 11; family: Theme.mono } }
+                    width: col.width; height: Theme.fit(18)
+                    Txt { text: modelData.name; font.pixelSize: Theme.textSmall; elide: Text.ElideRight; width: parent.width - topNums.width - 8 }
+                    Txt { id: topNums; anchors.right: parent.right; text: modelData.cpu.toFixed(0) + " % cpu   " + modelData.mem.toFixed(1) + " % ram"; color: Theme.muted; font { pixelSize: Theme.textSmall; family: Theme.mono } }
                 }
             }
         }
@@ -151,8 +151,8 @@ Rectangle {
                     if (!all.length) return;
                     let mx = Math.max.apply(null, all), mn = Math.min.apply(null, all.concat([0]));
                     if (mx === mn) mx = mn + 1;
-                    const L = 30, B = 18, W = width - L, H = height - B - 6;
-                    c.strokeStyle = Theme.line; c.lineWidth = 1; c.fillStyle = Theme.muted; c.font = "10px " + Theme.sans;
+                    const L = Theme.fit(30), B = Theme.fit(18), W = width - L, H = height - B - 6;
+                    c.strokeStyle = Theme.line; c.lineWidth = 1; c.fillStyle = Theme.muted; c.font = Math.round(10 * Theme.textScale) + "px " + Theme.sans;
                     for (let g = 0; g <= 3; g++) { const y = 6 + H - g / 3 * H; c.beginPath(); c.moveTo(L, y); c.lineTo(width, y); c.stroke(); c.fillText((mn + (mx - mn) * g / 3).toFixed(mx - mn < 10 ? 1 : 0), 0, y + 3); }
                     const n = Math.max.apply(null, ch.series.map(s => s.values.length));
                     for (let k = 0; k < n; k++) { const lab = ch.labels[k]; if (lab !== undefined && (n < 9 || k % Math.ceil(n / 8) === 0)) c.fillText(String(lab).slice(0, 7), L + (ch.bars ? (k + 0.5) / n * W - 8 : k / Math.max(1, n - 1) * W - 8), height - 4); }
@@ -180,7 +180,7 @@ Rectangle {
                         required property int index
                         spacing: 5
                         Rectangle { width: 8; height: 8; radius: 4; y: 3; color: ch.palette[index % ch.palette.length] }
-                        Txt { text: modelData.name + (root.spec.unit ? " (" + root.spec.unit + ")" : ""); color: Theme.muted; font.pixelSize: 11 }
+                        Txt { text: modelData.name + (root.spec.unit ? " (" + root.spec.unit + ")" : ""); color: Theme.muted; font.pixelSize: Theme.textSmall }
                     }
                 }
             }
@@ -196,7 +196,7 @@ Rectangle {
                 Rectangle {
                     required property var modelData
                     required property int index
-                    width: parent.width; height: 32; radius: Theme.rControl
+                    width: parent.width; height: Theme.fit(32); radius: Theme.rControl
                     color: tm.containsMouse ? Theme.raised : "transparent"
                     Behavior on color { ColorAnimation { duration: Theme.fast } }
                     Rectangle {
@@ -205,11 +205,11 @@ Rectangle {
                         Behavior on color { ColorAnimation { duration: Theme.fast } }
                         Icon { anchors.centerIn: parent; name: "check"; size: 12; color: Theme.ink; opacity: modelData.done ? 1 : 0; Behavior on opacity { NumberAnimation { duration: Theme.fast } } }
                     }
-                    Txt { x: 34; width: parent.width - 40; anchors.verticalCenter: parent.verticalCenter; text: modelData.text; elide: Text.ElideRight; font.pixelSize: 13; color: modelData.done ? Theme.muted : Theme.text; font.strikeout: modelData.done }
+                    Txt { x: 34; width: parent.width - 40; anchors.verticalCenter: parent.verticalCenter; text: modelData.text; elide: Text.ElideRight; font.pixelSize: Theme.textLabel; color: modelData.done ? Theme.muted : Theme.text; font.strikeout: modelData.done }
                     MouseArea { id: tm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.toggleTask(index) }
                 }
             }
-            Txt { visible: root.tasks.length === 0; text: "Nothing to do. Tell me what to add."; color: Theme.muted; font.pixelSize: 12 }
+            Txt { visible: root.tasks.length === 0; text: "Nothing to do. Tell me what to add."; color: Theme.muted; font.pixelSize: Theme.textSmall }
         }
     }
 
@@ -217,15 +217,15 @@ Rectangle {
     Component { id: menu
         Column {
             spacing: 6
-            Txt { visible: !!root.spec.text; text: root.spec.text || ""; width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; font.pixelSize: 12 }
+            Txt { visible: !!root.spec.text; text: root.spec.text || ""; width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; font.pixelSize: Theme.textSmall }
             Repeater {
                 model: root.spec.options || []
                 Rectangle {
                     required property var modelData
-                    width: parent.width; height: 34; radius: Theme.rControl
+                    width: parent.width; height: Theme.fit(34); radius: Theme.rControl
                     color: mm.pressed ? Theme.alpha(Theme.accent, 0.3) : mm.containsMouse ? Theme.alpha(Theme.accent, 0.18) : Theme.raised
                     Behavior on color { ColorAnimation { duration: Theme.fast } }
-                    Txt { anchors.centerIn: parent; text: modelData.label; font { pixelSize: 13; weight: Font.Medium } }
+                    Txt { anchors.centerIn: parent; text: modelData.label; font { pixelSize: Theme.textLabel; weight: Font.Medium } }
                     MouseArea { id: mm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { root.ask(modelData.say || modelData.label); root.closeRequested(); } }
                 }
             }
@@ -238,7 +238,7 @@ Rectangle {
             spacing: 5
             Repeater {
                 model: root.spec.lines || (root.spec.text ? [root.spec.text] : [])
-                Txt { required property string modelData; width: parent.width; wrapMode: Text.Wrap; text: modelData; font.pixelSize: 13; lineHeight: 1.15 }
+                Txt { required property string modelData; width: parent.width; wrapMode: Text.Wrap; text: modelData; font.pixelSize: Theme.textLabel; lineHeight: 1.15 }
             }
         }
     }
@@ -267,7 +267,7 @@ Rectangle {
                 anchors.fill: parent
                 onPaint: {
                     const c = getContext("2d"); c.clearRect(0, 0, width, height);
-                    c.strokeStyle = Theme.muted; c.fillStyle = Theme.muted; c.lineWidth = 1.5; c.font = "10px " + Theme.sans;
+                    c.strokeStyle = Theme.muted; c.fillStyle = Theme.muted; c.lineWidth = 1.5; c.font = Math.round(10 * Theme.textScale) + "px " + Theme.sans;
                     for (const e of dg.edges) {
                         const a = dg.layout.pos[e.from], b = dg.layout.pos[e.to]; if (!a || !b) continue;
                         const x1 = a.x + 110, y1 = a.y + 19, x2 = b.x, y2 = b.y + 19;
@@ -285,7 +285,7 @@ Rectangle {
                     x: dg.layout.pos[modelData.id] ? dg.layout.pos[modelData.id].x : 0; y: dg.layout.pos[modelData.id] ? dg.layout.pos[modelData.id].y : 0
                     width: 110; height: 38; radius: Theme.rControl
                     color: Theme.raised; border.color: Theme.line
-                    Txt { anchors.fill: parent; anchors.margins: 4; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; text: modelData.label || modelData.id; wrapMode: Text.Wrap; elide: Text.ElideRight; font.pixelSize: 11 }
+                    Txt { anchors.fill: parent; anchors.margins: 4; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; text: modelData.label || modelData.id; wrapMode: Text.Wrap; elide: Text.ElideRight; font.pixelSize: Theme.textSmall }
                 }
             }
         }
@@ -313,7 +313,7 @@ Rectangle {
                     c.strokeStyle = tm.done ? Theme.good : Theme.accent; c.beginPath(); c.arc(55, 55, 46, -Math.PI / 2, -Math.PI / 2 + 2 * Math.PI * f); c.stroke();
                 }
             }
-            Txt { anchors.centerIn: ring; font { pixelSize: 22; weight: Font.DemiBold; family: Theme.mono }
+            Txt { anchors.centerIn: ring; font { pixelSize: Theme.textDisplay; weight: Font.DemiBold; family: Theme.mono }
                 text: tm.done ? "Done" : (Math.floor(Math.ceil(tm.remaining) / 60) + ":" + ("0" + (Math.ceil(tm.remaining) % 60)).slice(-2)) }
         }
     }

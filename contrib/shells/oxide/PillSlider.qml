@@ -8,6 +8,8 @@ Item {
     property bool muted: false
     // show the number at the right
     property bool showValue: true
+    // the column the number sits in
+    readonly property real valueW: Theme.fit(40)
     property color fill: Theme.accent
     signal moved(real v)
     signal iconClicked()
@@ -34,7 +36,7 @@ Item {
     Item {
         id: m3
         visible: Theme.expressive
-        anchors { left: parent.left; top: parent.top; bottom: parent.bottom; right: parent.right; rightMargin: root.showValue ? 46 : 0 }
+        anchors { left: parent.left; top: parent.top; bottom: parent.bottom; right: parent.right; rightMargin: root.showValue ? root.valueW + 6 : 0 }
         readonly property real frac: root.muted ? 0 : root.value
         // the filled part always holds the icon (Material's slider with an inset icon)
         readonly property real start: 44
@@ -93,7 +95,7 @@ Item {
     Rectangle {
         id: track
         visible: !Theme.expressive
-        anchors { left: parent.left; top: parent.top; bottom: parent.bottom; right: parent.right; rightMargin: root.showValue ? 46 : 0 }
+        anchors { left: parent.left; top: parent.top; bottom: parent.bottom; right: parent.right; rightMargin: root.showValue ? root.valueW + 6 : 0 }
         // a pill when the theme is round, squarer as roundness goes down
         radius: Math.min(height / 2, Theme.roundness * 2.2)
         color: hover.hovered ? Theme.surfaceHighest : Theme.raised
@@ -132,14 +134,14 @@ Item {
     Txt {
         visible: root.showValue
         anchors { right: parent.right; verticalCenter: parent.verticalCenter }
-        width: 40
+        width: root.valueW
         horizontalAlignment: Text.AlignRight
         text: root.muted ? "Muted" : Math.round(root.value * 100) + "%"
         color: Theme.muted
-        font { pixelSize: 12; weight: Font.Medium }
+        font { pixelSize: Theme.textSmall; weight: Font.Medium }
     }
     FocusRing {
-        anchors.rightMargin: root.showValue ? 46 - 3 : -3
+        anchors.rightMargin: root.showValue ? root.valueW + 3 : -3
         baseRadius: Theme.expressive ? height / 2 : track.radius
     }
 }
