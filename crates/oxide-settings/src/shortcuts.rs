@@ -65,6 +65,9 @@ const KINDS: &[Kind] = &[
     Kind { label: "Snap window right (floating)", group: "Windows", make: || Action::SnapWindow("right".into()) },
     Kind { label: "Maximize window (floating)", group: "Windows", make: || Action::SnapWindow("max".into()) },
     Kind { label: "Put a snapped window back (floating)", group: "Windows", make: || Action::SnapWindow("restore".into()) },
+    Kind { label: "Zoom the screen in (magnifier)", group: "Screens", make: || Action::ZoomIn },
+    Kind { label: "Zoom the screen out", group: "Screens", make: || Action::ZoomOut },
+    Kind { label: "Turn the screen zoom off", group: "Screens", make: || Action::ZoomReset },
     Kind { label: "Lock the screen", group: "Power", make: || Action::Lock },
     Kind { label: "Switch performance profile", group: "Power", make: || Action::SetProfile("performance".into()) },
     Kind { label: "Focus another screen", group: "Screens", make: || Action::FocusMonitor(Dir::Right) },
@@ -159,6 +162,7 @@ fn action_icon(a: &Action) -> &'static str {
         Action::FocusWindow(_) | Action::CycleAppWindows(_) => "application-outline",
         Action::EnterMode(_) | Action::ExitMode => "keyboard-outline",
         Action::ToggleGroup | Action::MoveIntoGroup(_) | Action::GroupNext | Action::GroupPrev | Action::LeaveGroup => "layers-triple-outline",
+        Action::ZoomIn | Action::ZoomOut | Action::ZoomReset => "magnify",
         Action::Chain(v) => v.first().map_or("console-line", action_icon),
     }
 }
@@ -220,6 +224,9 @@ fn describe(a: &Action) -> String {
         Action::GroupNext => "Next tab of the group".into(),
         Action::GroupPrev => "Previous tab of the group".into(),
         Action::LeaveGroup => "Take the window out of its tab group".into(),
+        Action::ZoomIn => "Zoom the screen in (around the pointer)".into(),
+        Action::ZoomOut => "Zoom the screen out".into(),
+        Action::ZoomReset => "Turn the screen zoom off".into(),
         Action::Chain(v) if v.is_empty() => "Several actions (none yet)".into(),
         Action::Chain(v) => v.iter().map(describe).collect::<Vec<_>>().join(", then "),
     }

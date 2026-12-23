@@ -224,6 +224,17 @@ fn accessibility_card(app: &mut App, ui: &mut Ui) {
         let mut bounce = a.bounce_keys_ms as i64;
         slider_row(ui, "Bounce keys", "A key pressed again this soon after it was let go is ignored, for hands that tremble. 0 is off.", false, &mut bounce, 0..=1000, " ms");
         a.bounce_keys_ms = bounce.clamp(0, 1000) as u32;
+        let mut step = oxide_config::zoom::clamp_step(a.zoom_step);
+        slider_row(
+            ui,
+            "Zoom step",
+            "How much the screen magnifier zooms per press of Super+Alt+= / Super+Alt+- (or per notch of Super+Ctrl+scroll). It follows the pointer, up to 8x; Super+0 turns it off.",
+            false,
+            &mut step,
+            0.1..=2.0,
+            "x",
+        );
+        a.zoom_step = (step * 10.0).round() / 10.0;
         toggle_row(
             ui,
             "Middle-click paste",
