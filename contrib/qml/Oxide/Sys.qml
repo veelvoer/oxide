@@ -37,6 +37,18 @@ Singleton {
     // a connected cable (a desktop PC often has no Wi-Fi at all)
     readonly property var wired: Networking.devices.values.find(d => d.type === DeviceType.Wired && d.connected) || null
     readonly property bool online: !!wifiNet || !!wired
+    // connected, but is the internet there? NetworkManager checks that itself, unless the distribution switched it off (then
+    // it says Full or Unknown and nothing is shown). "portal": a network that wants a sign-in page first
+    readonly property string netTroubleNow: !networkUp || !online ? ""
+        : Networking.connectivity === NetworkConnectivity.Portal ? "portal"
+        : Networking.connectivity === NetworkConnectivity.None || Networking.connectivity === NetworkConnectivity.Limited ? "none" : ""
+    // right after connecting NetworkManager is still checking: only what lasts a few seconds is shown
+    property string netTrouble: ""
+    onNetTroubleNowChanged: if (netTroubleNow === "") netTrouble = ""; else troubleDelay.restart()
+    readonly property Timer troubleDelay: Timer { interval: 4000; onTriggered: root.netTrouble = root.netTroubleNow }
+    // a plain http page: the network's own sign-in page takes its place
+    function openPortal() { Quickshell.execDetached(["xdg-open", "http://nmcheck.gnome.org/"]); }
+    function recheckNetwork() { if (networkUp && Networking.canCheckConnectivity) Networking.checkConnectivity(); }
     readonly property string wifiIcon: {
         if (!networkUp) return "wifi-off";
         if (wifiNet) {
@@ -50,6 +62,7 @@ Singleton {
     // one line for tooltips and quick settings
     readonly property string networkLabel: !networkUp ? "NetworkManager is not running"
         : wifiNet ? wifiNet.name : wired ? "Wired" : "Not connected"
+    readonly property string networkStatus: networkLabel + (netTrouble === "portal" ? " · sign-in needed" : netTrouble === "none" ? " · no internet" : "")
 
     // ---- media ----
     readonly property var player: Mpris.players && Mpris.players.values.length > 0 ? Mpris.players.values[0] : null

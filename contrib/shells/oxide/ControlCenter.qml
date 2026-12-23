@@ -193,6 +193,8 @@ Pop {
                     icon: !Sys.networkUp ? "wifi-off" : !hasWifi ? "ethernet" : Networking.wifiEnabled ? (root.wifiNet || !Sys.wired ? "wifi" : "ethernet") : "wifi-off"
                     title: !Sys.networkUp ? "Network" : hasWifi ? "Wi-Fi" : "Ethernet"
                     sub: !Sys.networkUp ? "Not available"
+                       : Sys.netTrouble === "portal" ? "Sign-in needed"
+                       : Sys.netTrouble === "none" ? "No internet"
                        : !hasWifi ? (Sys.wired ? "Connected" : "Cable unplugged")
                        : !Networking.wifiHardwareEnabled ? "Switched off (key or rfkill)"
                        : !Networking.wifiEnabled ? (Sys.wired ? "Off · Wired" : "Off")
@@ -521,6 +523,27 @@ Pop {
                 text: "Network: NetworkManager is not running (Settings › Wi-Fi shows how to start it)."
                 color: Theme.muted
                 font.pixelSize: 12
+            }
+            // connected but no internet: say it, and open the sign-in page of a hotel or train network
+            Row {
+                visible: Sys.netTrouble !== ""
+                width: parent.width
+                spacing: 8
+                Txt {
+                    width: parent.width - portalChip.width - 8
+                    leftPadding: 4
+                    anchors.verticalCenter: parent.verticalCenter
+                    wrapMode: Text.Wrap
+                    text: Sys.netTrouble === "portal" ? Sys.networkLabel + " wants you to sign in first." : Sys.networkLabel + " is connected, but there is no internet."
+                    color: Theme.muted
+                    font.pixelSize: 12
+                }
+                Chip {
+                    id: portalChip
+                    anchors.verticalCenter: parent.verticalCenter
+                    label: Sys.netTrouble === "portal" ? "Sign in" : "Check again"
+                    onClicked: if (Sys.netTrouble === "portal") { Sys.openPortal(); root.dismissed(); } else Sys.recheckNetwork()
+                }
             }
             // no sound service: say so instead of a slider that does nothing
             Txt {
