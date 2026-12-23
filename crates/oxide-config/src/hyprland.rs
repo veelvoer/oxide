@@ -1,15 +1,11 @@
 //! Best-effort import of a `hyprland.conf` into an Oxide [`Config`].
 use std::collections::HashMap;
 
-use crate::{Action, Bind, Config, Dir, LayoutKind, Monitor, MouseAction, MouseBind, MouseButton, WindowRule};
+pub use crate::import_common::Imported;
+use crate::import_common::{boolean, dir, empty_config, mods};
+use crate::{Action, Bind, Config, LayoutKind, Monitor, MouseAction, MouseBind, MouseButton, WindowRule};
 
-/// Result of an import: the config plus lines that could not be mapped.
-pub struct Imported {
-    pub config: Config,
-    pub skipped: Vec<String>,
-}
-
-fn color(v: &str) -> Option<String> {
+pub(crate) fn color(v: &str) -> Option<String> {
     // rgba(33ccffee) / rgb(33ccff) / 0xeeRRGGBB; gradients: take the first color
     let first = v.split_whitespace().next()?;
     if let Some(h) = first.strip_prefix("rgba(").and_then(|s| s.strip_suffix(')')) {
@@ -26,36 +22,7 @@ fn color(v: &str) -> Option<String> {
     None
 }
 
-fn boolean(v: &str) -> bool {
-    matches!(v.trim(), "true" | "yes" | "on" | "1")
-}
-
-fn dir(s: &str) -> Option<Dir> {
-    match s.trim() {
-        "l" | "left" => Some(Dir::Left),
-        "r" | "right" => Some(Dir::Right),
-        "u" | "up" => Some(Dir::Up),
-        "d" | "down" => Some(Dir::Down),
-        _ => None,
-    }
-}
-
-fn mods(s: &str) -> String {
-    s.split(|c: char| c == '+' || c.is_whitespace())
-        .filter(|m| !m.is_empty())
-        .map(|m| match m.to_ascii_uppercase().as_str() {
-            "SUPER" | "WIN" | "MOD4" | "LOGO" => "SUPER",
-            "CTRL" | "CONTROL" => "CTRL",
-            "ALT" | "MOD1" => "ALT",
-            "SHIFT" => "SHIFT",
-            _ => "",
-        })
-        .filter(|m| !m.is_empty())
-        .collect::<Vec<_>>()
-        .join("+")
-}
-
-fn dispatcher(name: &str, arg: &str) -> Option<Action> {
+pub(crate) fn dispatcher(name: &str, arg: &str) -> Option<Action> {
     let arg = arg.trim();
     Some(match name.trim() {
         "exec" | "execr" => Action::Exec(arg.to_string()),
@@ -85,12 +52,7 @@ fn dispatcher(name: &str, arg: &str) -> Option<Action> {
 }
 
 pub fn import(text: &str) -> Imported {
-    let mut cfg = Config::default();
-    cfg.binds.clear();
-    cfg.mouse_binds.clear();
-    cfg.exec_once.clear();
-    cfg.monitors.clear();
-    cfg.rules.clear();
+    let mut cfg = empty_config();
     let mut skipped = vec![];
     let mut vars: HashMap<String, String> = HashMap::new();
     let mut path: Vec<String> = vec![];
@@ -117,144 +79,148 @@ pub fn import(text: &str) -> Imported {
             vars.insert(k, v);
             continue;
         }
-        let section = path.join(".");
-        let ok = match (section.as_str(), k.as_str()) {
-            ("general", "gaps_in") => v.parse().map(|n| cfg.general.gaps_in = n).is_ok(),
-            ("general", "gaps_out") => v.parse().map(|n| cfg.general.gaps_out = n).is_ok(),
-            ("general", "border_size") => v.parse().map(|n| cfg.general.border_size = n).is_ok(),
-            ("general", "col.active_border") => {
-                // every color of a gradient, then an optional "45deg"
-                let cols: Vec<String> = v.split_whitespace().filter_map(color).collect();
-                if let Some(deg) = v.split_whitespace().find_map(|w| w.strip_suffix("deg").and_then(|d| d.parse().ok())) {
-                    cfg.general.border_angle = deg;
-                }
-                if cols.is_empty() {
-                    false
-                } else {
-                    cfg.general.active_border = cols;
-                    true
-                }
-            }
-            ("general", "col.inactive_border") => color(&v).map(|c| cfg.general.inactive_border = c).is_some(),
-            ("general", "layout") => {
-                cfg.general.layout = if v == "master" { LayoutKind::Master } else { LayoutKind::Dwindle };
-                true
-            }
-            ("decoration", "rounding") => v.parse().map(|n| cfg.decoration.rounding = n).is_ok(),
-            ("decoration", "active_opacity") => v.parse().map(|n| cfg.decoration.active_opacity = n).is_ok(),
-            ("decoration", "inactive_opacity") => v.parse().map(|n| cfg.decoration.inactive_opacity = n).is_ok(),
-            ("decoration", "dim_inactive") => {
-                if boolean(&v) {
-                    cfg.decoration.dim_inactive = 0.3;
-                }
-                true
-            }
-            ("decoration.blur", "enabled") => {
-                cfg.decoration.blur.enabled = boolean(&v);
-                true
-            }
-            ("decoration.blur", "size") => v.parse().map(|n| cfg.decoration.blur.size = n).is_ok(),
-            ("decoration.blur", "passes") => v.parse().map(|n| cfg.decoration.blur.passes = n).is_ok(),
-            ("decoration.shadow", "enabled") => {
-                cfg.decoration.shadow.enabled = boolean(&v);
-                true
-            }
-            ("decoration.shadow", "range") => v.parse().map(|n| cfg.decoration.shadow.range = n).is_ok(),
-            ("animations", "enabled") => {
-                cfg.animations.enabled = boolean(&v);
-                true
-            }
-            ("input", "kb_layout") => {
-                cfg.input.kb_layout = v;
-                true
-            }
-            ("input", "kb_variant") => {
-                cfg.input.kb_variant = v;
-                true
-            }
-            ("input", "kb_options") => {
-                cfg.input.kb_options = v;
-                true
-            }
-            ("input", "repeat_rate") => v.parse().map(|n| cfg.input.repeat_rate = n).is_ok(),
-            ("input", "repeat_delay") => v.parse().map(|n| cfg.input.repeat_delay = n).is_ok(),
-            ("input", "sensitivity") => v.parse().map(|n| cfg.input.sensitivity = n).is_ok(),
-            ("input", "follow_mouse") => {
-                cfg.general.focus_follows_mouse = v != "0";
-                true
-            }
-            ("input.touchpad", "natural_scroll") | ("input", "natural_scroll") => {
-                cfg.input.natural_scroll = boolean(&v);
-                true
-            }
-            ("input.touchpad", "tap-to-click") => {
-                cfg.input.tap_to_click = boolean(&v);
-                true
-            }
-            ("input.touchpad", "disable_while_typing") => {
-                cfg.input.disable_while_typing = boolean(&v);
-                true
-            }
-            ("", "exec-once") => {
-                cfg.exec_once.push(v);
-                true
-            }
-            ("", "env") => match v.split_once(',') {
-                Some((n, val)) => {
-                    cfg.env.push((n.trim().into(), val.trim().into()));
-                    true
-                }
-                None => false,
-            },
-            ("", "monitor") => parse_monitor(&v).map(|m| cfg.monitors.push(m)).is_some(),
-            ("", "bind") | ("", "binde") | ("", "bindl") | ("", "bindr") => {
-                let p: Vec<&str> = v.splitn(4, ',').collect();
-                if p.len() >= 3 {
-                    dispatcher(p[2], p.get(3).copied().unwrap_or(""))
-                        .map(|action| {
-                            cfg.binds.push(Bind { mods: mods(p[0]), key: p[1].trim().to_string(), action });
-                        })
-                        .is_some()
-                } else {
-                    false
-                }
-            }
-            ("", "bindm") => {
-                let p: Vec<&str> = v.splitn(3, ',').collect();
-                if p.len() == 3 {
-                    let button = match p[1].trim() {
-                        "mouse:272" => Some(MouseButton::Left),
-                        "mouse:273" => Some(MouseButton::Right),
-                        "mouse:274" => Some(MouseButton::Middle),
-                        _ => None,
-                    };
-                    let action = match p[2].trim() {
-                        "movewindow" => Some(MouseAction::MoveWindow),
-                        "resizewindow" => Some(MouseAction::ResizeWindow),
-                        _ => None,
-                    };
-                    match (button, action) {
-                        (Some(button), Some(action)) => {
-                            cfg.mouse_binds.push(MouseBind { mods: mods(p[0]), button, action });
-                            true
-                        }
-                        _ => false,
-                    }
-                } else {
-                    false
-                }
-            }
-            ("", "windowrulev2") | ("", "windowrule") => parse_rule(&v).map(|r| cfg.rules.push(r)).is_some(),
-            _ => false,
-        };
-        if !ok {
+        if !apply(&mut cfg, &path.join("."), &k, v) {
             skipped.push(line.to_string());
         }
     }
     Imported { config: cfg, skipped }
 }
 
-fn parse_monitor(v: &str) -> Option<Monitor> {
+/// One `section.key = value` of hyprland.conf (`section` is e.g. "decoration.blur", "" at the top level) into `cfg`.
+/// False when Oxide has no equivalent. The Lua importer feeds its `hl.config({...})` tables through this too.
+pub(crate) fn apply(cfg: &mut Config, section: &str, k: &str, v: String) -> bool {
+    match (section, k) {
+        ("general", "gaps_in") => v.parse().map(|n| cfg.general.gaps_in = n).is_ok(),
+        ("general", "gaps_out") => v.parse().map(|n| cfg.general.gaps_out = n).is_ok(),
+        ("general", "border_size") => v.parse().map(|n| cfg.general.border_size = n).is_ok(),
+        ("general", "col.active_border") => {
+            // every color of a gradient, then an optional "45deg"
+            let cols: Vec<String> = v.split_whitespace().filter_map(color).collect();
+            if let Some(deg) = v.split_whitespace().find_map(|w| w.strip_suffix("deg").and_then(|d| d.parse().ok())) {
+                cfg.general.border_angle = deg;
+            }
+            if cols.is_empty() {
+                false
+            } else {
+                cfg.general.active_border = cols;
+                true
+            }
+        }
+        ("general", "col.inactive_border") => color(&v).map(|c| cfg.general.inactive_border = c).is_some(),
+        ("general", "layout") => {
+            cfg.general.layout = if v == "master" { LayoutKind::Master } else { LayoutKind::Dwindle };
+            true
+        }
+        ("decoration", "rounding") => v.parse().map(|n| cfg.decoration.rounding = n).is_ok(),
+        ("decoration", "active_opacity") => v.parse().map(|n| cfg.decoration.active_opacity = n).is_ok(),
+        ("decoration", "inactive_opacity") => v.parse().map(|n| cfg.decoration.inactive_opacity = n).is_ok(),
+        ("decoration", "dim_inactive") => {
+            if boolean(&v) {
+                cfg.decoration.dim_inactive = 0.3;
+            }
+            true
+        }
+        ("decoration.blur", "enabled") => {
+            cfg.decoration.blur.enabled = boolean(&v);
+            true
+        }
+        ("decoration.blur", "size") => v.parse().map(|n| cfg.decoration.blur.size = n).is_ok(),
+        ("decoration.blur", "passes") => v.parse().map(|n| cfg.decoration.blur.passes = n).is_ok(),
+        ("decoration.shadow", "enabled") => {
+            cfg.decoration.shadow.enabled = boolean(&v);
+            true
+        }
+        ("decoration.shadow", "range") => v.parse().map(|n| cfg.decoration.shadow.range = n).is_ok(),
+        ("animations", "enabled") => {
+            cfg.animations.enabled = boolean(&v);
+            true
+        }
+        ("input", "kb_layout") => {
+            cfg.input.kb_layout = v;
+            true
+        }
+        ("input", "kb_variant") => {
+            cfg.input.kb_variant = v;
+            true
+        }
+        ("input", "kb_options") => {
+            cfg.input.kb_options = v;
+            true
+        }
+        ("input", "repeat_rate") => v.parse().map(|n| cfg.input.repeat_rate = n).is_ok(),
+        ("input", "repeat_delay") => v.parse().map(|n| cfg.input.repeat_delay = n).is_ok(),
+        ("input", "sensitivity") => v.parse().map(|n| cfg.input.sensitivity = n).is_ok(),
+        ("input", "follow_mouse") => {
+            cfg.general.focus_follows_mouse = v != "0";
+            true
+        }
+        ("input.touchpad", "natural_scroll") | ("input", "natural_scroll") => {
+            cfg.input.natural_scroll = boolean(&v);
+            true
+        }
+        ("input.touchpad", "tap-to-click") => {
+            cfg.input.tap_to_click = boolean(&v);
+            true
+        }
+        ("input.touchpad", "disable_while_typing") => {
+            cfg.input.disable_while_typing = boolean(&v);
+            true
+        }
+        ("", "exec-once") => {
+            cfg.exec_once.push(v);
+            true
+        }
+        ("", "env") => match v.split_once(',') {
+            Some((n, val)) => {
+                cfg.env.push((n.trim().into(), val.trim().into()));
+                true
+            }
+            None => false,
+        },
+        ("", "monitor") => parse_monitor(&v).map(|m| cfg.monitors.push(m)).is_some(),
+        ("", "bind") | ("", "binde") | ("", "bindl") | ("", "bindr") => {
+            let p: Vec<&str> = v.splitn(4, ',').collect();
+            if p.len() >= 3 {
+                dispatcher(p[2], p.get(3).copied().unwrap_or(""))
+                    .map(|action| {
+                        cfg.binds.push(Bind { mods: mods(p[0]), key: p[1].trim().to_string(), action, desc: None });
+                    })
+                    .is_some()
+            } else {
+                false
+            }
+        }
+        ("", "bindm") => {
+            let p: Vec<&str> = v.splitn(3, ',').collect();
+            if p.len() == 3 {
+                let button = match p[1].trim() {
+                    "mouse:272" => Some(MouseButton::Left),
+                    "mouse:273" => Some(MouseButton::Right),
+                    "mouse:274" => Some(MouseButton::Middle),
+                    _ => None,
+                };
+                let action = match p[2].trim() {
+                    "movewindow" => Some(MouseAction::MoveWindow),
+                    "resizewindow" => Some(MouseAction::ResizeWindow),
+                    _ => None,
+                };
+                match (button, action) {
+                    (Some(button), Some(action)) => {
+                        cfg.mouse_binds.push(MouseBind { mods: mods(p[0]), button, action });
+                        true
+                    }
+                    _ => false,
+                }
+            } else {
+                false
+            }
+        }
+        ("", "windowrulev2") | ("", "windowrule") => parse_rule(&v).map(|r| cfg.rules.push(r)).is_some(),
+        _ => false,
+    }
+}
+
+pub(crate) fn parse_monitor(v: &str) -> Option<Monitor> {
     // name,1920x1080@60,0x0,1
     let p: Vec<&str> = v.split(',').map(str::trim).collect();
     if p.len() < 4 || p[1] == "disable" {
@@ -277,7 +243,7 @@ fn parse_monitor(v: &str) -> Option<Monitor> {
     })
 }
 
-fn parse_rule(v: &str) -> Option<WindowRule> {
+pub(crate) fn parse_rule(v: &str) -> Option<WindowRule> {
     // float, class:^(foo)$      |   workspace 2, class:^(foo)$    |   opacity 0.9, title:bar
     let (what, matcher) = v.split_once(',')?;
     let mut rule = WindowRule::default();

@@ -12,6 +12,10 @@ pub mod anim;
 pub mod autotheme;
 pub mod defaults;
 pub mod hyprland;
+pub mod import_common;
+pub mod import_hyprlua;
+pub mod import_niri;
+pub mod import_sway;
 pub mod material;
 pub mod theme;
 
