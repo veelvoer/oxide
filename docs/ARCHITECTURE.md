@@ -62,9 +62,11 @@ monitor, activate). Both are diffed against the window manager's state after eve
 Sandboxed clients (connected through security-context, e.g. Flatpak) do not see the privileged globals:
 session-lock, layer-shell, wlr-screencopy, wlr-data-control, ext-foreign-toplevel-list, input-method,
 virtual-keyboard and security-context itself (`trusted()` in `state.rs`).
-Not covered: X11. XWayland listens on an abstract socket without authentication, which a Flatpak that shares the
-host network can reach; an X11 client can read other X11 windows and the keys typed into them. For apps you do not
-trust, prefer Wayland-only sandboxes without network sharing, or turn `xwayland` off. idle-notify has no filter either (smithay 0.7 has no hook for it).
+X11: XWayland listens only on `/tmp/.X11-unix`, not on an abstract socket, so a Flatpak needs its X11 permission
+(`--socket=x11`) to reach it. An app that has that permission can read other X11 windows and the keys typed into them
+(X11 has no isolation between its clients; Wayland windows are not affected). For apps you do not trust take that
+permission away (`flatpak override --nosocket=x11`), or turn `xwayland` off.
+idle-notify has no filter (smithay 0.7 has no hook for it).
 
 xdg-activation: a token only moves the focus when its serial is a real recent input event of the client that has the
 keyboard or pointer focus (or when the window just opened); otherwise the window is marked urgent.
