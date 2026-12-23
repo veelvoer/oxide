@@ -608,7 +608,7 @@ Scope {
                 x: bubble.width - 26; y: 6; width: 20; height: 20; radius: 10
                 color: closeMa.containsMouse ? Theme.raised : "transparent"
                 Icon { anchors.centerIn: parent; name: "close"; size: 12; color: Theme.muted }
-                MouseArea { id: closeMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { root.bubbleText = ""; root.bubbleActions = []; root.poke(); } }
+                PressArea { id: closeMa; tip: "Close"; onActivated: { root.bubbleText = ""; root.bubbleActions = []; root.poke(); } }
             }
         }
 
@@ -639,8 +639,8 @@ Scope {
             }
             Row {
                 anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; spacing: 2
-                IconButton { icon: "microphone"; tint: root.listening ? Theme.accent : Theme.muted; onClicked: root.listen() }
-                IconButton { icon: "send"; tint: field.text !== "" ? Theme.accent : Theme.muted; onClicked: root.submit(field.text) }
+                IconButton { icon: "microphone"; tip: "Speak"; tint: root.listening ? Theme.accent : Theme.muted; onClicked: root.listen() }
+                IconButton { icon: "send"; tip: "Send"; tint: field.text !== "" ? Theme.accent : Theme.muted; onClicked: root.submit(field.text) }
             }
         }
 
@@ -673,7 +673,7 @@ Scope {
                         width: items.width; height: Theme.fit(32); radius: Theme.rControl
                         color: mm.containsMouse ? Theme.raised : "transparent"
                         Txt { x: 10; anchors.verticalCenter: parent.verticalCenter; text: modelData.label; font.pixelSize: Theme.textLabel }
-                        MouseArea { id: mm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { menu.open = false; root.menuAct(modelData.act); } }
+                        PressArea { id: mm; onActivated: { menu.open = false; root.menuAct(modelData.act); } }
                     }
                 }
             }

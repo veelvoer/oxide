@@ -66,12 +66,9 @@ Scope {
                                         radius: Theme.rControl
                                         color: zone.containsMouse ? Theme.accent : Theme.alpha(Theme.text, 0.14)
                                         Behavior on color { ColorAnimation { duration: 120 * Theme.motionScale } }
-                                        MouseArea {
+                                        PressArea {
                                             id: zone
-                                            anchors.fill: parent
-                                            hoverEnabled: true
-                                            cursorShape: Qt.PointingHandCursor
-                                            onClicked: { OxideState.dispatch({ "type": "snap_window", "arg": modelData[0] }); root.close(); }
+                                            onActivated: { OxideState.dispatch({ "type": "snap_window", "arg": modelData[0] }); root.close(); }
                                         }
                                     }
                                 }

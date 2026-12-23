@@ -37,7 +37,7 @@ Rectangle {
             color: xm.containsMouse ? Theme.raised : "transparent"
             Behavior on color { ColorAnimation { duration: Theme.fast } }
             Icon { anchors.centerIn: parent; name: "close"; size: 14; color: Theme.muted }
-            MouseArea { id: xm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.closeRequested() }
+            PressArea { id: xm; tip: "Close"; onActivated: root.closeRequested() }
         }
         // dragging by the title
         Item {
@@ -206,7 +206,7 @@ Rectangle {
                         Icon { anchors.centerIn: parent; name: "check"; size: 12; color: Theme.ink; opacity: modelData.done ? 1 : 0; Behavior on opacity { NumberAnimation { duration: Theme.fast } } }
                     }
                     Txt { x: 34; width: parent.width - 40; anchors.verticalCenter: parent.verticalCenter; text: modelData.text; elide: Text.ElideRight; font.pixelSize: Theme.textLabel; color: modelData.done ? Theme.muted : Theme.text; font.strikeout: modelData.done }
-                    MouseArea { id: tm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.toggleTask(index) }
+                    PressArea { id: tm; onActivated: root.toggleTask(index) }
                 }
             }
             Txt { visible: root.tasks.length === 0; text: "Nothing to do. Tell me what to add."; color: Theme.muted; font.pixelSize: Theme.textSmall }
@@ -226,7 +226,7 @@ Rectangle {
                     color: mm.pressed ? Theme.alpha(Theme.accent, 0.3) : mm.containsMouse ? Theme.alpha(Theme.accent, 0.18) : Theme.raised
                     Behavior on color { ColorAnimation { duration: Theme.fast } }
                     Txt { anchors.centerIn: parent; text: modelData.label; font { pixelSize: Theme.textLabel; weight: Font.Medium } }
-                    MouseArea { id: mm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { root.ask(modelData.say || modelData.label); root.closeRequested(); } }
+                    PressArea { id: mm; onActivated: { root.ask(modelData.say || modelData.label); root.closeRequested(); } }
                 }
             }
         }

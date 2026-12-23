@@ -47,8 +47,8 @@ Pop {
             Row {
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                IconButton { icon: "chevron-left"; onClicked: root.shownMonth = new Date(root.shownMonth.getFullYear(), root.shownMonth.getMonth() - 1, 1) }
-                IconButton { icon: "chevron-right"; onClicked: root.shownMonth = new Date(root.shownMonth.getFullYear(), root.shownMonth.getMonth() + 1, 1) }
+                IconButton { icon: "chevron-left"; tip: "Previous month"; onClicked: root.shownMonth = new Date(root.shownMonth.getFullYear(), root.shownMonth.getMonth() - 1, 1) }
+                IconButton { icon: "chevron-right"; tip: "Next month"; onClicked: root.shownMonth = new Date(root.shownMonth.getFullYear(), root.shownMonth.getMonth() + 1, 1) }
             }
         }
         Row {

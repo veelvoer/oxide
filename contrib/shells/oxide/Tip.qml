@@ -1,7 +1,7 @@
 // A small tooltip: shows `text` after 500 ms while `hovered` is true, in the theme's colours, below the bar (above
 // it when the bar is at the bottom). It is a click-through popup that exists only while shown, so it never takes a
 // click or the pointer. Use inside a bar control: `Tip { text: "Notifications"; hovered: mouse.containsMouse }`.
-// It needs the bar window: pass `window`, or it finds the nearest parent that has one (Lane and bar modules do).
+// It opens on the window it is in (`window` to say another).
 import Quickshell
 import QtQuick
 
@@ -16,10 +16,7 @@ Item {
     property bool open: false
     property var host: null
     function findWindow() {
-        if (tip.window) return tip.window;
-        for (let p = tip.parent; p; p = p.parent)
-            if (p.window !== undefined && p.window) return p.window;
-        return null;
+        return tip.window || tip.QsWindow.window || null;
     }
 
     Timer {

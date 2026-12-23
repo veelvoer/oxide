@@ -52,6 +52,16 @@ Scope {
                 property real value: 0
                 property int decimals: 2
                 signal moved(real v)
+                // keyboard: Tab reaches it, Left / Right move it a twentieth, Home / End go to the ends
+                activeFocusOnTab: true
+                Keys.onPressed: e => {
+                    const step = (to - from) / 20;
+                    const v = e.key === Qt.Key_Left ? value - step : e.key === Qt.Key_Right ? value + step : e.key === Qt.Key_Home ? from : e.key === Qt.Key_End ? to : NaN;
+                    if (isNaN(v)) return;
+                    sl.moved(Math.max(from, Math.min(to, v)));
+                    e.accepted = true;
+                }
+                opacity: enabled ? 1 : 0.38
                 width: parent ? parent.width : 280
                 height: 26 + Theme.fit(16)
                 Txt { text: sl.title; color: Theme.muted; font { pixelSize: Theme.textSmall; weight: Font.DemiBold; letterSpacing: 1 } }
@@ -65,6 +75,7 @@ Scope {
                     color: Theme.accent
                     scale: area.pressed ? 1.2 : 1
                     Behavior on scale { NumberAnimation { duration: 100 * Theme.motionScale } }
+                    FocusRing { shown: sl.activeFocus }
                 }
                 MouseArea {
                     id: area
@@ -167,11 +178,11 @@ Scope {
                             model: ["left", "hcenter", "right", "top", "vcenter", "bottom"]
                             Rectangle {
                                 required property string modelData
-                                width: 32; height: 30; radius: 15
-                                opacity: items.selected !== "" ? 1 : 0.35
+                                width: 32; height: Theme.fit(30); radius: Math.min(width, height) / 2
+                                opacity: am.enabled ? 1 : 0.38
                                 color: am.containsMouse ? Theme.raised : Theme.clear(Theme.raised)
                                 AIcon { anchors.centerIn: parent; kind: parent.modelData }
-                                MouseArea { id: am; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; enabled: items.selected !== ""; onClicked: items.alignTo(items.selected, parent.modelData) }
+                                PressArea { id: am; enabled: items.selected !== ""; tip: ({ left: "Align left", hcenter: "Centre across", right: "Align right", top: "Align to the top", vcenter: "Centre up and down", bottom: "Align to the bottom" })[parent.modelData]; onActivated: items.alignTo(items.selected, parent.modelData) }
                             }
                         }
                         Chip { label: "Space evenly"; onClicked: items.stackEvenly() }
@@ -340,7 +351,7 @@ Scope {
                                         color: modelData[0] === "" ? Theme.text : modelData[0] === "accent" ? Theme.accent : modelData[0] === "muted" ? Theme.muted : modelData[0]
                                         border.width: on ? 3 : 1; border.color: on ? Theme.accent : Theme.alpha(Theme.text, 0.3)
                                         Rectangle { visible: modelData[0] === ""; anchors.centerIn: parent; width: 10; height: 2; rotation: -45; color: Theme.bg }
-                                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: items.set(panel.sel, "col", modelData[0]) }
+                                        PressArea { tip: modelData[1]; onActivated: items.set(panel.sel, "col", modelData[0]) }
                                     }
                                 }
                             }
@@ -384,7 +395,7 @@ Scope {
                                             readonly property bool on: panel.sel !== "" && items.get(panel.sel, "font") === modelData
                                             color: on ? Theme.alpha(Theme.accent, 0.25) : fm.containsMouse ? Theme.alpha(Theme.text, 0.08) : "transparent"
                                             Txt { anchors { verticalCenter: parent.verticalCenter; left: parent.left; leftMargin: 10 } text: modelData === "" ? "Default" : modelData; font { family: modelData === "" ? Theme.sans : modelData; pixelSize: Theme.textBody } }
-                                            MouseArea { id: fm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: items.set(panel.sel, "font", modelData) }
+                                            PressArea { id: fm; onActivated: items.set(panel.sel, "font", modelData) }
                                         }
                                     }
                                 }

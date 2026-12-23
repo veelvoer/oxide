@@ -31,9 +31,10 @@ Pop {
             IconButton {
                 icon: root.shell.dnd ? "bell-off-outline" : "bell-outline"
                 active: root.shell.dnd
+                tip: root.shell.dnd ? "Do not disturb is on" : "Do not disturb"
                 onClicked: root.shell.dnd = !root.shell.dnd
             }
-            IconButton { icon: "delete-outline"; onClicked: root.shell.clearNotifications() }
+            IconButton { icon: "delete-outline"; tip: "Remove all"; onClicked: root.shell.clearNotifications() }
         }
         Rectangle { x: 12; y: 48; width: parent.width - 24; height: 1; color: Theme.line }
 
@@ -97,6 +98,7 @@ Pop {
                 IconButton {
                     anchors { right: parent.right; verticalCenter: parent.verticalCenter }
                     icon: "close"
+                    tip: "Remove"
                     onClicked: root.shell.dismissNotification(modelData.uid)
                 }
                 Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.alpha(Theme.line, 0.6) }
