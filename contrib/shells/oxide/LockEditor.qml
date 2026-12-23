@@ -190,7 +190,7 @@ Scope {
                     anchors { bottom: parent.bottom; horizontalCenter: parent.horizontalCenter; bottomMargin: 24 + (1 - win.shownT) * 40 }
                     width: Math.min(parent.width - 48, 900)
                     height: tools.childrenRect.height + 28
-                    radius: 16
+                    radius: Theme.rPop
                     color: Theme.alpha(Theme.surface, 0.92)
                     border.color: Theme.line
                     Flow {
@@ -225,7 +225,7 @@ Scope {
                     anchors { top: parent.top; bottom: parent.bottom; right: parent.right; topMargin: 84; bottomMargin: bar.height + 48; rightMargin: 20 + (sel === "" ? -340 : 0) }
                     Behavior on anchors.rightMargin { NumberAnimation { duration: 220 * Theme.motionScale; easing.type: Easing.OutCubic } }
                     width: 300
-                    radius: 18
+                    radius: Theme.rPop
                     color: Theme.alpha(Theme.surface, 0.94)
                     border.color: Theme.line
                     visible: x < wrap.width
@@ -366,7 +366,7 @@ Scope {
                                     Txt { visible: fontIn.text === ""; anchors { verticalCenter: parent.verticalCenter; left: parent.left; leftMargin: 14 } text: panel.sel !== "" && items.get(panel.sel, "font") !== "" ? items.get(panel.sel, "font") : "Search fonts…"; color: Theme.muted; font.pixelSize: 13 }
                                 }
                                 Rectangle {
-                                    width: parent.width; height: 170; radius: 12; color: Theme.alpha(Theme.text, 0.05); clip: true
+                                    width: parent.width; height: 170; radius: Theme.rBox; color: Theme.alpha(Theme.text, 0.05); clip: true
                                     ListView {
                                         id: fontList
                                         anchors.fill: parent; anchors.margins: 4
@@ -380,7 +380,7 @@ Scope {
                                         }
                                         delegate: Rectangle {
                                             required property string modelData
-                                            width: fontList.width; height: 30; radius: 8
+                                            width: fontList.width; height: 30; radius: Theme.rControl
                                             readonly property bool on: panel.sel !== "" && items.get(panel.sel, "font") === modelData
                                             color: on ? Theme.alpha(Theme.accent, 0.25) : fm.containsMouse ? Theme.alpha(Theme.text, 0.08) : "transparent"
                                             Txt { anchors { verticalCenter: parent.verticalCenter; left: parent.left; leftMargin: 10 } text: modelData === "" ? "Default" : modelData; font { family: modelData === "" ? Theme.sans : modelData; pixelSize: 14 } }

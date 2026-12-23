@@ -38,33 +38,46 @@ Scope {
             anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 56 }
             width: Math.min(parent.width - 80, count * (cardW + 8) + 24)
             height: 150
-            radius: 20
+            radius: Theme.rPop
             color: Theme.alpha(Theme.surface, 0.94)
             border.color: Theme.line
             opacity: Math.min(1, root.shownT)
             scale: 0.94 + 0.06 * root.shownT
 
-            // the choice: one block that slides
-            Rectangle {
-                id: pick
-                y: 12; width: panel.cardW; height: panel.height - 24
-                radius: 14
-                color: Theme.alpha(Theme.accent, 0.18)
-                border.width: 2; border.color: Theme.accent
-                x: 12 + (root.data ? root.data.index : 0) * (panel.cardW + 8)
-                Behavior on x { NumberAnimation { duration: 160 * Theme.motionScale; easing.type: Easing.OutCubic } }
-            }
-            Row {
+            // the cards scroll sideways when there are more than fit; the choice is one block that slides
+            ListView {
+                id: cards
                 x: 12; y: 12
+                width: panel.width - 24; height: panel.height - 24
+                orientation: ListView.Horizontal
                 spacing: 8
-                Repeater {
-                    model: root.data ? root.data.uids : []
-                    Item {
+                clip: true
+                interactive: false
+                model: root.data ? root.data.uids : []
+                // the choice comes from the compositor; set after the model has updated (a new model resets the index)
+                function sync() {
+                    const i = root.data ? root.data.index : -1;
+                    if (i < 0 || i >= count) return;
+                    if (currentIndex !== i) currentIndex = i;
+                    positionViewAtIndex(i, ListView.Contain);
+                }
+                onCountChanged: Qt.callLater(sync)
+                Connections { target: OxideState; function onSwitcherChanged() { Qt.callLater(cards.sync); } }
+                highlightFollowsCurrentItem: true
+                highlightMoveDuration: 160 * Theme.motionScale
+                highlightMoveVelocity: -1
+                highlight: Rectangle {
+                    width: panel.cardW; height: cards.height
+                    radius: Theme.rBox
+                    color: Theme.alpha(Theme.accent, 0.18)
+                    border.width: 2; border.color: Theme.accent
+                }
+                delegate: Item {
                         id: card
                         required property int index
                         required property var modelData
                         readonly property var w: root.info(modelData)
-                        width: panel.cardW; height: panel.height - 24
+                        width: panel.cardW; height: cards.height
                         Image {
                             id: ic
                             anchors { horizontalCenter: parent.horizontalCenter; top: parent.top; topMargin: 16 }
@@ -77,9 +90,9 @@ Scope {
                         Rectangle {
                             visible: !ic.visible
                             anchors.fill: ic
-                            radius: 16
+                            radius: Theme.rControl >= 999 ? width / 2 : Theme.rControl
                             color: Theme.raised
-                            Txt { anchors.centerIn: parent; text: card.w && card.w.app_id ? card.w.app_id.charAt(0).toUpperCase() : "?"; font { pixelSize: 28; weight: Font.DemiBold } }
+                            Txt { anchors.centerIn: parent; text: card.w && card.w.app_id ? card.w.app_id.charAt(0).toUpperCase() : "?"; font { pixelSize: Theme.textDisplay; weight: Font.DemiBold } }
                         }
                         Txt {
                             anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 10; bottomMargin: 14 }
@@ -88,10 +101,9 @@ Scope {
                             maximumLineCount: 2
                             elide: Text.ElideRight
                             text: card.w ? (card.w.title || card.w.app_id) : ""
-                            font.pixelSize: 12
+                            font.pixelSize: Theme.textSmall
                             color: card.index === (root.data ? root.data.index : -1) ? Theme.text : Theme.muted
                         }
-                    }
                 }
             }
         }
