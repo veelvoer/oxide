@@ -66,8 +66,13 @@ Errors come back as `{"status":"error","message":"…"}`.
                "focused": true, "geometry": [4, 40, 950, 1000], "rule": null}],
   "outputs": [{"name": "DP-1", "width": 1920, "height": 1080, "x": 0, "y": 0, "scale": 1.0, "refresh": 144.0,
                "workspace": 1, "focused": true}],
-  "mode": null, "sticky": ["shift"], "sticky_locked": [] }
+  "mode": null, "sticky": ["shift"], "sticky_locked": [],
+  "groups": [{"id": 1, "members": [7, 9], "active": 7, "workspace": 1, "tabs": [[4, 40, 473, 26], [481, 40, 473, 26]]}] }
 ```
+
+`groups` are the tabbed window groups ([GROUPS.md](GROUPS.md)): window uids in tab order, the shown one, and where
+each tab is drawn (global logical px; empty while the group is not on screen). The compositor draws the tabs without
+text, so a shell overlay can put the titles (from `windows`) on these rects.
 
 ## Actions
 
@@ -76,8 +81,9 @@ Errors come back as `{"status":"error","message":"…"}`.
 `workspace_rel` / `workspace_existing` / `move_to_workspace_rel` (±1), `toggle_special`, `move_to_special`,
 `cycle_layout`, `grow_master`, `shrink_master`, `reload_config`, `send_key` (string), `show_shortcuts` (the shell's
 shortcut sheet), `focus_window` (a window `uid` from the state: goes to its workspace and focuses it), `cycle_windows` /
-`cycle_app_windows` (±1), `enter_mode` (a `[[mode]]` name) / `exit_mode`, `chain` (a list of actions, run in order),
-`quit`.
+`cycle_app_windows` (±1), `enter_mode` (a `[[mode]]` name) / `exit_mode`, `toggle_group`, `move_into_group`
+(`left|right|up|down`), `group_next`, `group_prev`, `leave_group` (tabbed groups, [GROUPS.md](GROUPS.md)), `chain` (a
+list of actions, run in order), `quit`.
 
 ## Examples
 
