@@ -1,6 +1,5 @@
 //! The network side: discovery (UDP), pairing and encrypted sessions (TCP), screen streaming.
 use std::{
-    io::Write,
     net::{TcpListener, TcpStream, UdpSocket},
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
@@ -25,6 +24,8 @@ pub struct Shared {
     pub reach: Arc<Mutex<crate::reach::Reach>>,
     /// connections that are still in the handshake (from the local network, from outside)
     pub local_handshakes: hs::Slots,
+    /// the sessions open now
+    pub live: oxide_remote_proto::sender::Live,
     pub remote_handshakes: hs::Slots,
 }
 
@@ -109,20 +110,12 @@ fn handle(mut c: TcpStream, sh: Shared) -> std::io::Result<()> {
     }
 }
 
-/// Sends encrypted messages; shared by the request loop and the screen thread.
-pub struct Sender {
-    stream: TcpStream,
-    cipher: Cipher,
-}
+/// Sends encrypted messages; shared by the request loop and the screen threads (see `oxide_remote_proto::sender`).
+pub use oxide_remote_proto::sender::Sender;
 
-impl Sender {
-    fn send(&mut self, body: &[u8]) -> std::io::Result<()> {
-        let sealed = self.cipher.seal(body);
-        write_frame(&mut self.stream, &sealed)
-    }
-    pub fn json(&mut self, m: &ToPhone) -> std::io::Result<()> {
-        self.send(&json_body(m))
-    }
+/// TCP keepalive: a phone that vanished (Wi-Fi gone) is noticed even while nothing is sent.
+fn set_keepalive(c: &TcpStream) -> std::io::Result<()> {
+    rustix::net::sockopt::set_socket_keepalive(c, true).map_err(std::io::Error::from)
 }
 
 fn session(mut c: TcpStream, sh: Shared, phone_id: String, mut from_phone: Cipher, to_phone: Cipher, mut first: Option<Vec<u8>>) -> std::io::Result<()> {
@@ -139,10 +132,13 @@ fn session(mut c: TcpStream, sh: Shared, phone_id: String, mut from_phone: Ciphe
         st.save();
     }
     c.set_read_timeout(Some(Duration::from_secs(60)))?;
-    let sender = Arc::new(Mutex::new(Sender { stream: c.try_clone()?, cipher: to_phone }));
+    let _ = set_keepalive(&c);
+    let sender = Sender::start(c.try_clone()?, to_phone)?;
+    // listed while it is open: Settings shows it as connected, Forget closes it
+    let _live = sh.live.add(&phone_id, sender.clone());
     // where to find this PC away from home, for next time
     let r = sh.reach.lock().map(|r| r.clone()).unwrap_or_default();
-    let _ = sender.lock().unwrap().json(&ToPhone::Whereabouts(r.whereabouts()));
+    let _ = sender.json(&ToPhone::Whereabouts(r.whereabouts()));
     let streaming = Arc::new(AtomicBool::new(false));
     let acked = Arc::new(AtomicU64::new(0));
     let mut screen_output: Option<String> = None;
@@ -164,6 +160,9 @@ fn session(mut c: TcpStream, sh: Shared, phone_id: String, mut from_phone: Ciphe
                 if !store.lock().ok().and_then(|s| s.phone(&id).map(|p| p.perms.clipboard)).unwrap_or(false) {
                     continue;
                 }
+                if actions::clipboard_is_secret() {
+                    continue;
+                }
                 let t = actions::clipboard();
                 let changed = {
                     let mut l = last.lock().unwrap();
@@ -173,7 +172,7 @@ fn session(mut c: TcpStream, sh: Shared, phone_id: String, mut from_phone: Ciphe
                     }
                     c
                 };
-                if changed && sender.lock().unwrap().json(&ToPhone::Clipboard { text: t, auto: true }).is_err() {
+                if changed && sender.json(&ToPhone::Clipboard { text: t, auto: true }).is_err() {
                     break;
                 }
             }
@@ -198,17 +197,17 @@ fn session(mut c: TcpStream, sh: Shared, phone_id: String, mut from_phone: Ciphe
             };
             if let Err(e) = oxide_remote_proto::perms::check(&perms, &msg, crate::actions::pc_locked, || oxide_config::Config::load().map(|c| c.remote.phone_unlock).unwrap_or(false)) {
                 if matches!(msg, ToPc::Action { .. } | ToPc::Key { .. } | ToPc::Text { .. } | ToPc::Ask { .. } | ToPc::ClipboardGet | ToPc::ScreenStart { .. }) {
-                    sender.lock().unwrap().json(&ToPhone::Done { ok: false, message: e })?;
+                    sender.json(&ToPhone::Done { ok: false, message: e })?;
                 }
                 continue;
             }
-            let reply = |m: ToPhone| sender.lock().unwrap().json(&m);
+            let reply = |m: ToPhone| sender.json(&m);
             let done = |r: Result<(), String>| {
                 let (ok, message) = match r {
                     Ok(()) => (true, String::new()),
                     Err(e) => (false, e),
                 };
-                sender.lock().unwrap().json(&ToPhone::Done { ok, message })
+                sender.json(&ToPhone::Done { ok, message })
             };
             match msg {
                 ToPc::Ping => reply(ToPhone::Pong)?,
@@ -312,7 +311,7 @@ fn session(mut c: TcpStream, sh: Shared, phone_id: String, mut from_phone: Ciphe
 /// encoded while the next is captured. At most two frames are in flight, so the phone always sees the newest
 /// picture instead of a queue of old ones. A screen that does not change is sent once a second.
 #[allow(clippy::too_many_arguments)]
-fn stream_screen(sender: Arc<Mutex<Sender>>, on: Arc<AtomicBool>, acked: Arc<AtomicU64>, output: Option<String>, max_w: u32, quality: u8, fps: u8) {
+fn stream_screen(sender: Arc<Sender>, on: Arc<AtomicBool>, acked: Arc<AtomicU64>, output: Option<String>, max_w: u32, quality: u8, fps: u8) {
     let (img_tx, img_rx) = std::sync::mpsc::sync_channel::<capture::Image>(1);
     let sent = Arc::new(AtomicU64::new(acked.load(Ordering::SeqCst)));
     // encoder: JPEG and send
@@ -334,7 +333,7 @@ fn stream_screen(sender: Arc<Mutex<Sender>>, on: Arc<AtomicBool>, acked: Arc<Ato
                 if debug {
                     eprintln!("frame {seq}: encode {} ms, {} KB", te.elapsed().as_millis(), f.jpeg.len() / 1024);
                 }
-                if sender.lock().unwrap().send(&f.encode()).is_err() {
+                if sender.send(&f.encode()).is_err() {
                     on.store(false, Ordering::SeqCst);
                     break;
                 }
@@ -346,7 +345,7 @@ fn stream_screen(sender: Arc<Mutex<Sender>>, on: Arc<AtomicBool>, acked: Arc<Ato
         let mut cap = match capture::Capturer::new() {
             Ok(c) => c,
             Err(e) => {
-                let _ = sender.lock().unwrap().json(&ToPhone::Done { ok: false, message: e });
+                let _ = sender.json(&ToPhone::Done { ok: false, message: e });
                 on.store(false, Ordering::SeqCst);
                 return;
             }
@@ -378,16 +377,16 @@ fn stream_screen(sender: Arc<Mutex<Sender>>, on: Arc<AtomicBool>, acked: Arc<Ato
                     }
                 }
                 Err(e) => {
-                    let _ = sender.lock().unwrap().json(&ToPhone::Done { ok: false, message: e });
+                    let _ = sender.json(&ToPhone::Done { ok: false, message: e });
                     std::thread::sleep(Duration::from_secs(1));
                 }
             }
-            let spent = t0.elapsed();
-            if spent < period {
-                std::thread::sleep(period - spent);
+            if let Some(rest) = period.checked_sub(t0.elapsed()) {
+                std::thread::sleep(rest);
             }
         }
-        let _ = sender.lock().map(|mut s| s.stream.flush());
+        // the capture ended: a new ScreenStart starts it again
+        on.store(false, Ordering::SeqCst);
     });
 }
 
@@ -395,13 +394,13 @@ fn stream_screen(sender: Arc<Mutex<Sender>>, on: Arc<AtomicBool>, acked: Arc<Ato
 /// PC to PC: the screen as H.264 (see `oxide_remote_proto::video`). Frames are grabbed, handed to the encoder and the stream
 /// it makes is sent as it comes; when the link is busy the encoder blocks and so does the grabbing, so nothing queues up and
 /// the delay stays as small as it can be.
-fn stream_video(sender: Arc<Mutex<Sender>>, on: Arc<AtomicBool>, output: Option<String>, max_w: u32, fps: u8) {
+fn stream_video(sender: Arc<Sender>, on: Arc<AtomicBool>, output: Option<String>, max_w: u32, fps: u8) {
     use oxide_remote_proto::video::{Encoder, Packet};
     std::thread::spawn(move || {
         let mut cap = match capture::Capturer::new() {
             Ok(c) => c,
             Err(e) => {
-                let _ = sender.lock().unwrap().json(&ToPhone::Done { ok: false, message: e });
+                let _ = sender.json(&ToPhone::Done { ok: false, message: e });
                 on.store(false, Ordering::SeqCst);
                 return;
             }
@@ -435,7 +434,7 @@ fn stream_video(sender: Arc<Mutex<Sender>>, on: Arc<AtomicBool>, output: Option<
                                             }
                                             let p = Packet { width: size.0, height: size.1, start: first, data };
                                             first = false;
-                                            if sender.lock().unwrap().send(&p.encode()).is_err() {
+                                            if sender.send(&p.encode()).is_err() {
                                                 on.store(false, Ordering::SeqCst);
                                                 break;
                                             }
@@ -444,7 +443,7 @@ fn stream_video(sender: Arc<Mutex<Sender>>, on: Arc<AtomicBool>, output: Option<
                                     enc = Some((e, size));
                                 }
                                 Err(e) => {
-                                    let _ = sender.lock().unwrap().json(&ToPhone::Done { ok: false, message: format!("ffmpeg: {e}") });
+                                    let _ = sender.json(&ToPhone::Done { ok: false, message: format!("ffmpeg: {e}") });
                                     on.store(false, Ordering::SeqCst);
                                     break;
                                 }
@@ -470,7 +469,7 @@ fn stream_video(sender: Arc<Mutex<Sender>>, on: Arc<AtomicBool>, output: Option<
                     }
                 }
                 Err(e) => {
-                    let _ = sender.lock().unwrap().json(&ToPhone::Done { ok: false, message: e });
+                    let _ = sender.json(&ToPhone::Done { ok: false, message: e });
                     std::thread::sleep(Duration::from_secs(1));
                 }
             }

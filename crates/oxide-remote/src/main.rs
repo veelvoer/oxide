@@ -54,10 +54,11 @@ fn control(shared: server::Shared) {
                     let pairing = shared.pairing.lock().unwrap().status(&s.pc_id, qr_addr());
                     let waiting = pairing["code"].clone();
                     let reach = shared.reach.lock().map(|r| r.clone()).unwrap_or_default();
+                    let connected = shared.live.connected();
                     serde_json::json!({
                         "name": s.pc_name, "id": s.pc_id, "macs": store::macs(), "pairing": waiting, "pair": pairing, "reach": reach,
                         "allow_legacy_pairing": s.allow_legacy_pairing,
-                        "phones": s.phones.iter().map(|p| serde_json::json!({"id": p.id, "name": p.name, "paired": p.paired, "last_seen": p.last_seen, "perms": p.perms})).collect::<Vec<_>>(),
+                        "phones": s.phones.iter().map(|p| serde_json::json!({"id": p.id, "name": p.name, "paired": p.paired, "last_seen": p.last_seen, "perms": p.perms, "connected": connected.contains(&p.id)})).collect::<Vec<_>>(),
                     })
                     .to_string()
                 }
@@ -65,6 +66,9 @@ fn control(shared: server::Shared) {
                     let mut s = shared.store.lock().unwrap();
                     s.phones.retain(|p| p.id != id.trim());
                     s.save();
+                    drop(s);
+                    // its open sessions end now, not at the next connection
+                    shared.live.close(id.trim());
                     "{\"ok\":true}".into()
                 }
                 // a permission of one paired phone: "perm ID NAME on|off"
@@ -160,6 +164,7 @@ fn main() {
         sampler: stats::Sampler::default(),
         reach: Default::default(),
         local_handshakes: Default::default(),
+        live: Default::default(),
         remote_handshakes: Default::default(),
     };
     reach::start(shared.reach.clone(), shared.store.clone());

@@ -19,7 +19,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 wayland-client = "0.31"
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }
-rustix = { version = "1", features = ["fs", "mm"] }
+rustix = { version = "1", features = ["fs", "mm", "net"] }
 jpeg-encoder = { version = "0.6", features = ["simd"] }
 ureq = { version = "2", default-features = false, features = ["tls"] }
 

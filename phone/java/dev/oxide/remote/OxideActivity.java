@@ -354,12 +354,23 @@ public class OxideActivity extends NativeActivity {
 
     // ------------------------------------------------------------------ clipboard (sync with the PCs)
 
-    /** The text on the clipboard ("" when empty, or when Android does not let a background app look). */
+    /** ClipDescription.EXTRA_IS_SENSITIVE (API 33), as text so older SDKs compile it. */
+    private static final String EXTRA_IS_SENSITIVE = "android.content.extra.IS_SENSITIVE";
+
+    /**
+     * The text on the clipboard ("" when empty, when Android does not let a background app look, or when a password
+     * manager marked it as sensitive: that never goes to a PC).
+     */
     public String clipboardText() {
         try {
             android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
             android.content.ClipData d = cm == null ? null : cm.getPrimaryClip();
             if (d == null || d.getItemCount() == 0) return "";
+            android.content.ClipDescription desc = d.getDescription();
+            if (desc != null && android.os.Build.VERSION.SDK_INT >= 24) {
+                android.os.PersistableBundle extras = desc.getExtras();
+                if (extras != null && extras.getBoolean(EXTRA_IS_SENSITIVE, false)) return "";
+            }
             CharSequence t = d.getItemAt(0).coerceToText(this);
             return t == null ? "" : t.toString();
         } catch (Throwable e) {
@@ -371,7 +382,15 @@ public class OxideActivity extends NativeActivity {
         runOnUiThread(() -> {
             try {
                 android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-                if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("Oxide", text));
+                if (cm == null) return;
+                android.content.ClipData clip = android.content.ClipData.newPlainText("Oxide", text);
+                // text from the PC can be a password: keep it out of the clipboard preview and history
+                if (android.os.Build.VERSION.SDK_INT >= 24) {
+                    android.os.PersistableBundle extras = new android.os.PersistableBundle();
+                    extras.putBoolean(EXTRA_IS_SENSITIVE, true);
+                    clip.getDescription().setExtras(extras);
+                }
+                cm.setPrimaryClip(clip);
             } catch (Throwable ignored) {
             }
         });

@@ -115,6 +115,11 @@ pub fn pc_locked() -> bool {
     std::fs::read_dir(dir).map(|rd| rd.flatten().any(|e| e.file_name().to_string_lossy().starts_with("oxide-locked"))).unwrap_or(false)
 }
 
+/// Password managers (KeePassXC, KDE) mark what they copy with `x-kde-passwordManagerHint`: such a clip is never synced.
+pub fn clipboard_is_secret() -> bool {
+    Command::new("wl-paste").arg("--list-types").output().map(|o| String::from_utf8_lossy(&o.stdout).lines().any(|l| l.trim() == "x-kde-passwordManagerHint")).unwrap_or(false)
+}
+
 pub fn clipboard() -> String {
     Command::new("wl-paste").args(["-n", "-t", "text"]).output().map(|o| String::from_utf8_lossy(&o.stdout).to_string()).unwrap_or_default()
 }
