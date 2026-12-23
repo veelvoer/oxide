@@ -58,6 +58,9 @@ follow the key's **position** on the keyboard.
 | `Super+Shift+S` | Send the window to the scratchpad |
 | `Super+Shift+Left/Right` | Focus the screen on the left / right |
 | `Super+Ctrl+Left/Right` | Send the window to the screen on the left / right |
+| `Super+Alt+=`, `Super+Alt+-` | Screen magnifier: zoom in / out around the pointer, up to 8x ([more](ACCESSIBILITY.md#screen-magnifier)) |
+| `Super+Ctrl+scroll` | Zoom in / out |
+| `Super+0` | Turn the zoom off |
 
 The screen under the mouse pointer is the active one: new windows open there.
 

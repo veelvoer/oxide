@@ -32,6 +32,8 @@ Singleton {
     property var stickyLocked: []
     // tabbed window groups: [{id, members: [uid], active, workspace, tabs: [[x, y, w, h]]}]
     property var groups: []
+    // screen magnifier factor of the focused screen (1 = off, up to 8)
+    property real zoom: 1.0
     // the shell asks for the HUD without Super being held (the welcome card's "Show me the shortcuts"); Hud.qml clears it
     property bool hudShown: false
     // performance profile in force ("eco" | "normal" | "performance"), what was chosen, and mains power
@@ -104,6 +106,7 @@ Singleton {
                     root.sticky = s.sticky || [];
                     root.stickyLocked = s.sticky_locked || [];
                     root.groups = s.groups || [];
+                    root.zoom = s.zoom || 1.0;
                     root.profile = s.profile || "normal";
                     root.profileChoice = s.profile_choice || "normal";
                     root.onAc = s.on_ac !== false;
