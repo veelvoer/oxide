@@ -178,6 +178,17 @@ Performance profile, lid and idle. All of it is also in Settings > Power.
 
 Oxide holds logind's lid-switch inhibitor while a lid action is set, so the system does not sleep before the screen is locked.
 
+## `[accessibility]`
+
+Keyboard and mouse help, also in Settings > Theme > Accessibility. See [ACCESSIBILITY.md](ACCESSIBILITY.md).
+
+| Key | Default | Meaning |
+|---|---|---|
+| `sticky_keys` | `false` | Shift, Ctrl, Alt or Super tapped on its own stays on for the next key; tapped twice it locks, a third time it is off |
+| `slow_keys_ms` | `0` | a key counts only after it was held this many ms (0 = off; 300 is a usual start) |
+| `bounce_keys_ms` | `0` | a key pressed again within this many ms after it was let go is ignored (0 = off; 300 is a usual start) |
+| `middle_click_paste` | `true` | `false`: apps are not offered the primary selection, so middle-click pastes nothing |
+
 ## `[update]`
 
 `auto` (false): look for a new release every six hours, build and install it at the lowest priority, show what
