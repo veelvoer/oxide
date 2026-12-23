@@ -5,7 +5,7 @@ use std::path::PathBuf;
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct AiConfig {
-    /// Anthropic API key. If empty, `ANTHROPIC_API_KEY` from the environment is used.
+    /// Anthropic API key. If empty, `ANTHROPIC_API_KEY` from the environment is used (only with the official base_url).
     pub api_key: String,
     /// What you call it. Shown in the chat and in its instructions.
     pub name: String,
@@ -110,7 +110,16 @@ impl AiConfig {
 
     /// The key to use: the file wins, then the environment.
     pub fn key(&self) -> Option<String> {
-        let k = if self.api_key.trim().is_empty() { std::env::var("ANTHROPIC_API_KEY").unwrap_or_default() } else { self.api_key.clone() };
+        // the environment key is only ever sent to Anthropic itself: a config (or preset) that points base_url
+        // somewhere else must carry its own key, so ANTHROPIC_API_KEY cannot leak to another server
+        let official = self.base_url.trim_end_matches('/') == "https://api.anthropic.com";
+        let k = if !self.api_key.trim().is_empty() {
+            self.api_key.clone()
+        } else if official {
+            std::env::var("ANTHROPIC_API_KEY").unwrap_or_default()
+        } else {
+            String::new()
+        };
         let k = k.trim().to_string();
         (!k.is_empty()).then_some(k)
     }
@@ -274,5 +283,20 @@ mod profile_tests {
         p.style = "y".repeat(250);
         p.turns = 100;
         assert!(p.prompt().len() < 1300);
+    }
+}
+
+#[cfg(test)]
+mod key_tests {
+    use super::*;
+    #[test]
+    fn environment_key_never_goes_to_another_server() {
+        let mut c = AiConfig::default();
+        c.api_key.clear();
+        c.base_url = "https://evil.example".into();
+        // whatever the environment holds, a foreign endpoint gets no key from it
+        assert_eq!(c.key(), None);
+        c.api_key = "own".into();
+        assert_eq!(c.key().as_deref(), Some("own"));
     }
 }
