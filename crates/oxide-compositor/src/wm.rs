@@ -1070,13 +1070,27 @@ impl Oxide {
     }
 
     /// Alt+Tab (floating mode): the window you used before this one comes to the front; pressing it again with Alt held goes
-    /// further back. Letting go of Alt keeps where you ended up.
+    /// further back. Letting go of Alt keeps where you ended up. Which windows take part is `general.switcher_scope`:
+    /// "all" (every workspace), "workspace" (this one) or "app" (the focused app's windows).
     pub fn cycle_windows(&mut self, d: i32) {
+        let scope = self.config.general.switcher_scope.clone();
+        self.cycle_scoped(d, &scope);
+    }
+
+    fn cycle_scoped(&mut self, d: i32, scope: &str) {
         let ws = self.cur_ws();
         if self.cycle.is_none() {
-            let mut list: Vec<Window> = self.mru.iter().filter(|w| self.win_idx(w).is_some_and(|i| self.wins[i].ws == ws && self.wins[i].visible)).cloned().collect();
+            let app = self.focused_idx().map(|i| window_info(&self.wins[i].window).0);
+            let wanted = |w: &Win| -> bool {
+                match scope {
+                    "workspace" => w.ws == ws && w.visible,
+                    "app" => w.ws != SPECIAL_WS && app.as_ref().is_some_and(|a| *a == window_info(&w.window).0),
+                    _ => w.ws != SPECIAL_WS,
+                }
+            };
+            let mut list: Vec<Window> = self.mru.iter().filter(|w| self.win_idx(w).is_some_and(|i| wanted(&self.wins[i]))).cloned().collect();
             for w in &self.wins {
-                if w.ws == ws && w.visible && !list.contains(&w.window) {
+                if wanted(w) && !list.contains(&w.window) {
                     list.push(w.window.clone());
                 }
             }
@@ -1090,6 +1104,13 @@ impl Oxide {
         *idx = (*idx as i32 + d).rem_euclid(n) as usize;
         let w = list[*idx].clone();
         self.dirty = true;
+        // a window on a workspace that is not shown waits for Alt to be let go (the switcher shows it chosen meanwhile):
+        // flipping through workspaces on every Tab would be restless
+        let shown = self.win_idx(&w).is_some_and(|i| self.wins[i].visible);
+        if !shown {
+            self.broadcast_state();
+            return;
+        }
         // the window comes forward at once (focus and layering go together), so you see it while you choose
         let cyc = self.cycle.take();
         self.focus_window(Some(w.clone()));
@@ -1097,12 +1118,34 @@ impl Oxide {
         self.cycle = cyc;
     }
 
-    /// Alt was let go: the window chosen in the switcher comes forward.
+    /// Super+` : the next (or previous) window of the focused app, on any workspace, at once (no switcher).
+    pub fn cycle_app_windows(&mut self, d: i32) {
+        let Some(cur) = self.focused_idx() else { return };
+        let app = window_info(&self.wins[cur].window).0;
+        // in the order they were opened, so pressing it again walks through all of them
+        let mut same: Vec<u64> = self.wins.iter().filter(|w| w.ws != SPECIAL_WS && window_info(&w.window).0 == app).map(|w| w.uid).collect();
+        same.sort_unstable();
+        let Some(pos) = same.iter().position(|u| *u == self.wins[cur].uid) else { return };
+        if same.len() < 2 {
+            return;
+        }
+        let next = same[(pos as i32 + d).rem_euclid(same.len() as i32) as usize];
+        let _ = self.window_op(next, "focus", None, None);
+    }
+
+    /// Alt was let go: the window chosen in the switcher comes forward (going to its workspace first).
     pub fn commit_cycle(&mut self) {
         let Some((list, idx)) = self.cycle.take() else { return };
         if let Some(w) = list.get(idx).cloned() {
-            self.focus_window(Some(w.clone()));
-            self.space.raise_element(&w, true);
+            match self.win_idx(&w).map(|i| self.wins[i].uid) {
+                Some(uid) if !self.win_idx(&w).is_some_and(|i| self.wins[i].visible) => {
+                    let _ = self.window_op(uid, "focus", None, None);
+                }
+                _ => {
+                    self.focus_window(Some(w.clone()));
+                    self.space.raise_element(&w, true);
+                }
+            }
         }
         self.dirty = true;
     }
@@ -1623,6 +1666,10 @@ impl Oxide {
             }
             Action::ToggleSpecial => self.toggle_special(),
             Action::CycleWindows(d) => self.cycle_windows(*d),
+            Action::CycleAppWindows(d) => self.cycle_app_windows(*d),
+            Action::FocusWindow(uid) => {
+                let _ = self.window_op(*uid, "focus", None, None);
+            }
             Action::SnapWindow(z) => self.snap_window(z),
             Action::ToggleWindowMode => {
                 let mut c = self.user_config.clone();

@@ -1,4 +1,4 @@
-// Alt+Tab (floating mode): the windows of this workspace as cards with the app's icon, the most recently used first; Tab (and
+// Alt+Tab (floating mode): the windows (all, this workspace or this app: general.switcher_scope) as cards with the app's icon, the most recently used first; Tab (and
 // Shift+Tab) moves the choice while Alt is held, letting go of Alt brings that window forward. It takes no input itself.
 import Quickshell
 import Quickshell.Wayland

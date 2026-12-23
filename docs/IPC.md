@@ -74,7 +74,8 @@ Errors come back as `{"status":"error","message":"…"}`.
 `move_dir` / `focus_monitor` / `move_to_monitor` (`left|right|up|down`), `workspace` / `move_to_workspace` (number),
 `workspace_rel` / `workspace_existing` / `move_to_workspace_rel` (±1), `toggle_special`, `move_to_special`,
 `cycle_layout`, `grow_master`, `shrink_master`, `reload_config`, `send_key` (string), `show_shortcuts` (the shell's
-shortcut sheet), `quit`.
+shortcut sheet), `focus_window` (a window `uid` from the state: goes to its workspace and focuses it), `cycle_windows` /
+`cycle_app_windows` (±1), `quit`.
 
 ## Examples
 

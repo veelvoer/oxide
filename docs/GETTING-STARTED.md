@@ -32,7 +32,7 @@ shortcuts" remembers that in `~/.local/state/oxide/welcome-seen` (delete the fil
 * **Bar** (top): launcher button, workspaces, window title, clock (click for the calendar), tray, quick settings
   (Wi-Fi, Bluetooth, sound, battery), notifications, assistant. Change what it shows and where in
   *Settings → Bar* by dragging modules around.
-* **Launcher** (`Super+R`, `Alt+Space` or `Super+D`): type to search apps, do maths (`2+3*4`), run a command
+* **Launcher** (`Super+R`, `Alt+Space` or `Super+D`): type to search apps and open windows (a window that matches is listed first; Enter goes to it, on its workspace), do maths (`2+3*4`), run a command
   (start with `>`), or search the web. Arrows and Enter pick; Esc closes.
 * **Quick settings** (`Super+Z`): Wi-Fi and Bluetooth (click the round icon to switch, the tile to see the
   list), Do not disturb, volume, brightness, notifications, Lock / Log out / Restart / Shut down.

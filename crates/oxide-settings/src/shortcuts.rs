@@ -54,6 +54,7 @@ const KINDS: &[Kind] = &[
     Kind { label: "Show / hide a group of apps", group: "Workspaces", make: || Action::ToggleScratchpad(String::new()) },
     Kind { label: "Overview of all workspaces", group: "Workspaces", make: || Action::ToggleOverview },
     Kind { label: "Next / previous window (Alt+Tab)", group: "Windows", make: || Action::CycleWindows(1) },
+    Kind { label: "Next window of the same app", group: "Windows", make: || Action::CycleAppWindows(1) },
     Kind { label: "Tiling or floating windows", group: "Windows", make: || Action::ToggleWindowMode },
     Kind { label: "Snap window left (floating)", group: "Windows", make: || Action::SnapWindow("left".into()) },
     Kind { label: "Snap window right (floating)", group: "Windows", make: || Action::SnapWindow("right".into()) },
@@ -147,6 +148,7 @@ fn action_icon(a: &Action) -> &'static str {
         Action::SendKey(_) => "keyboard-outline",
         Action::Quit => "power",
         Action::ShowShortcuts => "keyboard-outline",
+        Action::FocusWindow(_) | Action::CycleAppWindows(_) => "application-outline",
     }
 }
 
@@ -197,6 +199,8 @@ fn describe(a: &Action) -> String {
         Action::SendKey(c) => format!("Press {}", combo_pretty(c)),
         Action::Quit => "Quit Oxide".into(),
         Action::ShowShortcuts => "Show every shortcut".into(),
+        Action::FocusWindow(uid) => format!("Focus window {uid}"),
+        Action::CycleAppWindows(d) => if *d >= 0 { "Next window of the same app".into() } else { "Previous window of the same app".into() },
     }
 }
 

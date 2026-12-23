@@ -154,6 +154,9 @@ pub struct General {
     pub xwayland: bool,
     /// Super + mouse wheel switches workspaces.
     pub scroll_workspaces: bool,
+    /// Which windows Alt+Tab goes through: "all" (every workspace; one elsewhere is gone to when Alt is let go),
+    /// "workspace" (the current one) or "app" (the windows of the focused app).
+    pub switcher_scope: String,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
@@ -480,6 +483,10 @@ pub enum Action {
     Quit,
     /// Open or close the shortcut sheet (every bind, searchable).
     ShowShortcuts,
+    /// Focus a window by its uid (see the IPC state), going to its workspace first (the launcher's window results).
+    FocusWindow(u64),
+    /// The next (+1) or previous (-1) window of the focused app, on any workspace (Super+`).
+    CycleAppWindows(i32),
 }
 
 impl Action {
@@ -536,6 +543,8 @@ impl Action {
             Lock => "Lock the screen".into(),
             Quit => "Log out (quit Oxide)".into(),
             ShowShortcuts => "Show every shortcut".into(),
+            FocusWindow(_) => "Focus a window".into(),
+            CycleAppWindows(d) => if *d > 0 { "Next window of this app".into() } else { "Previous window of this app".into() },
         }
     }
 
@@ -552,7 +561,7 @@ impl Action {
                 }
             }
             Close | ToggleFloating | ToggleFullscreen | TogglePin | FocusUrgent | ToggleAbove | FocusDir(_) | MoveDir(_) | CycleWindows(_)
-            | SnapWindow(_) | CycleLayout | GrowMaster | ShrinkMaster | SendKey(_) => "Windows",
+            | SnapWindow(_) | CycleLayout | GrowMaster | ShrinkMaster | SendKey(_) | FocusWindow(_) | CycleAppWindows(_) => "Windows",
             Workspace(_) | MoveToWorkspace(_) | WorkspaceRel(_) | WorkspaceExisting(_) | MoveToWorkspaceRel(_) | ToggleSpecial | MoveToSpecial
             | FocusMonitor(_) | MoveToMonitor(_) | ToggleOverview | ShowDesktop | ToggleScratchpad(_) => "Workspaces",
             _ => "System",
@@ -883,6 +892,7 @@ impl Default for General {
             floating_mode: false,
             xwayland: true,
             scroll_workspaces: true,
+            switcher_scope: "all".into(),
         }
     }
 }
@@ -1054,6 +1064,7 @@ impl Default for Config {
             b("SUPER", "space", "Change the layout", CycleLayout),
             b("SUPER", "Tab", "Overview of all workspaces", ToggleOverview),
             b("SUPER", "slash", "Show every shortcut", ShowShortcuts),
+            b("SUPER", "grave", "Next window of this app", CycleAppWindows(1)),
             b("SUPER", "minus", "Make the main area smaller", ShrinkMaster),
             b("SUPER", "equal", "Make the main area bigger", GrowMaster),
             b("SUPER+SHIFT", "r", "Reload the settings", ReloadConfig),
@@ -1252,7 +1263,7 @@ impl Config {
 
     /// Older config files do not know the shell shortcuts: add them unless the key is taken.
     pub fn add_missing_shell_binds(&mut self) {
-        for d in Config::default().binds.into_iter().filter(|b| matches!(&b.action, Action::SendKey(_)) || (matches!(&b.action, Action::Exec(c) if c.contains("active-shell") || c.starts_with("oxide-ctl ipc ") || c.starts_with("oxide-ctl phone")) || matches!(&b.action, Action::ToggleOverview | Action::ShowShortcuts))) {
+        for d in Config::default().binds.into_iter().filter(|b| matches!(&b.action, Action::SendKey(_)) || (matches!(&b.action, Action::Exec(c) if c.contains("active-shell") || c.starts_with("oxide-ctl ipc ") || c.starts_with("oxide-ctl phone")) || matches!(&b.action, Action::ToggleOverview | Action::ShowShortcuts | Action::CycleAppWindows(_)))) {
             let taken = self.binds.iter().any(|b| b.mods.eq_ignore_ascii_case(&d.mods) && b.key.eq_ignore_ascii_case(&d.key));
             let has_action = self.binds.iter().any(|b| b.action == d.action);
             if !taken && !has_action {
@@ -1528,6 +1539,17 @@ mod round_trip_tests {
         let list = c.bind_list();
         assert_eq!(list.len(), c.binds.len());
         assert!(list.iter().all(|b| ["Windows", "Workspaces", "Apps", "System"].contains(&b.category.as_str())));
+    }
+
+    #[test]
+    fn switcher_scope_defaults_to_all_and_loads_from_old_files() {
+        let c = Config::from_toml("[general]\ngaps_in = 4\n").unwrap();
+        assert_eq!(c.general.switcher_scope, "all");
+        let c = Config::from_toml("[general]\nswitcher_scope = \"app\"\n").unwrap();
+        assert_eq!(c.general.switcher_scope, "app");
+        let a = Action::FocusWindow(42);
+        assert_eq!(serde_json::to_string(&a).unwrap(), r#"{"type":"focus_window","arg":42}"#);
+        assert!(Config::default().binds.iter().any(|b| b.key == "grave" && b.action == Action::CycleAppWindows(1)));
     }
 
     #[test]
