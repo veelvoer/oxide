@@ -265,7 +265,8 @@ impl Oxide {
     pub fn telemetry_animating(&self) -> bool {
         self.config.decoration.telemetry
             && self.wins.iter().any(|w| w.visible && match w.signal {
-                Some((Sig::Error | Sig::Busy | Sig::Call, _)) => true,
+                // pulsing, unless animations are off (then they are drawn still and need no frames)
+                Some((Sig::Error | Sig::Busy | Sig::Call, _)) => self.config.animations.enabled,
                 Some((Sig::Ok, t)) => t.elapsed() < Duration::from_millis(1800),
                 _ => false,
             })

@@ -50,9 +50,10 @@ impl Oxide {
             Some(o) if !o.closing => {
                 // zoom back in from wherever the opening got to
                 let p = self.overview_progress();
+                let d = self.overview_duration();
                 let o = self.overview.as_mut().unwrap();
                 o.closing = true;
-                o.start = now.saturating_sub(Duration::from_secs_f64((1.0 - p) * DURATION));
+                o.start = now.saturating_sub(Duration::from_secs_f64((1.0 - p) * d));
                 o.drag = None;
             }
             _ => {
@@ -63,11 +64,17 @@ impl Oxide {
         self.dirty = true;
     }
 
+    /// How long the zoom takes: instant when "Animate things" is off.
+    fn overview_duration(&self) -> f64 {
+        if self.config.animations.enabled { DURATION } else { 0.0 }
+    }
+
     /// 0 = normal view, 1 = fully zoomed out.
     pub fn overview_progress(&self) -> f64 {
         let Some(o) = &self.overview else { return 0.0 };
         let now: Duration = self.clock.now().into();
-        let t = now.saturating_sub(o.start).as_secs_f64() / DURATION;
+        let d = self.overview_duration();
+        let t = if d > 0.0 { now.saturating_sub(o.start).as_secs_f64() / d } else { 1.0 };
         if o.closing { 1.0 - ease(t) } else { ease(t) }
     }
 

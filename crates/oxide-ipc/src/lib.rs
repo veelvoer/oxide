@@ -127,6 +127,13 @@ pub struct State {
     /// Running on mains power.
     #[serde(default)]
     pub on_ac: bool,
+    /// "Animate things" is on (`animations.enabled`); off = reduce motion, the shell follows it.
+    #[serde(default = "yes")]
+    pub animations: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

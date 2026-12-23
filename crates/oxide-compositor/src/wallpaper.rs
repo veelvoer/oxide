@@ -124,6 +124,8 @@ pub struct Wallpaper {
     files: Vec<String>,
     index: usize,
     next_slide: Instant,
+    /// "Animate things" is off: a new picture replaces the old one at once (no cross-fade)
+    pub instant: bool,
 }
 
 impl Wallpaper {
@@ -150,7 +152,7 @@ impl Wallpaper {
             })
             .ok();
         let (opts, stamp) = Opts::load();
-        let mut w = Wallpaper { opts, stamp, checked: Instant::now(), slots: HashMap::new(), jobs, done, files: vec![], index: 0, next_slide: Instant::now() };
+        let mut w = Wallpaper { opts, stamp, checked: Instant::now(), slots: HashMap::new(), jobs, done, files: vec![], index: 0, next_slide: Instant::now(), instant: false };
         w.scan();
         w
     }
@@ -224,7 +226,10 @@ impl Wallpaper {
             let new = d.bgra.map(|px| Pic { cpu: Some((px, (d.dims.0 as i32, d.dims.1 as i32))), gpu: None });
             slot.old = slot.shown.take();
             slot.shown = new;
-            slot.fade = Some(Instant::now());
+            slot.fade = (!self.instant).then(Instant::now);
+            if self.instant {
+                slot.old = None;
+            }
             redraw = true;
         }
         redraw
