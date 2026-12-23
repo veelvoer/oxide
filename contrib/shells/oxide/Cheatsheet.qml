@@ -14,7 +14,7 @@ Pop {
 
     property var binds: []
     property string query: ""
-    readonly property var order: ["Windows", "Workspaces", "Apps", "System"]
+    readonly property var order: ["Windows", "Workspaces", "Apps", "System", "Typing"]
 
     onShownChanged: if (shown) { query = ""; input.text = ""; input.forceActiveFocus(); loader.running = true; }
 
