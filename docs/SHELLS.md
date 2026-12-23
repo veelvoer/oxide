@@ -104,3 +104,7 @@ file in the shell folder and putting its id in a lane. Edit it visually in *Sett
 The `mode` module (a pill with the active binding mode, see [SHORTCUTS.md](SHORTCUTS.md#binding-modes)) takes no room while
 no mode is active; it is placed after `workspaces` by itself unless a lane lists it or the workspaces entry has `"mode": false`.
 The state's `mode` field (`OxideState.mode`) is the mode's name, or empty.
+The `sticky` module shows the modifiers [sticky keys](ACCESSIBILITY.md#sticky-slow-and-bounce-keys) keeps on (outlined: for
+the next key, filled: locked) and takes no room otherwise; it is placed before `status` by itself unless a lane lists it or
+the status entry has `"sticky": false`. The state's `sticky` and `sticky_locked` fields (`OxideState.sticky`,
+`OxideState.stickyLocked`) list them as `"shift"`, `"ctrl"`, `"alt"`, `"super"`.

@@ -84,6 +84,7 @@ const DEFS: &[Def] = &[
     Def { id: "cpu", label: "CPU", icon: "speedometer", about: "CPU load.", opts: &[] },
     Def { id: "memory", label: "Memory", icon: "chart-bell-curve", about: "Memory in use.", opts: &[] },
     Def { id: "mode", label: "Binding mode", icon: "keyboard-outline", about: "The name of the binding mode in force (a [[mode]] in oxide.toml); only seen while one is. Placed after the workspaces by itself unless you place it.", opts: &[] },
+    Def { id: "sticky", label: "Sticky keys", icon: "keyboard-outline", about: "The modifiers sticky keys keep on (outlined: for the next key, filled: locked); only seen while one is. Placed before quick settings by itself unless you place it.", opts: &[] },
     Def { id: "spacer", label: "Spacer", icon: "arrow-expand-horizontal", about: "Empty space of a fixed width.", opts: &[
         Opt::Int("width", "Width", 4, 200, 24),
     ] },

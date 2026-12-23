@@ -80,7 +80,7 @@ impl Page {
         nav(Page::Power, "Power", "battery-high", "System", "battery performance saver charge", false),
         nav(Page::Phone, "Phone", "cellphone", "System", "phone remote android pair wake on lan screen mouse control", false),
         nav(Page::Accounts, "Accounts", "account-circle-outline", "System", "users friends guest login permissions user add", false),
-        nav(Page::Theme, "Theme", "palette-outline", "Look", "colors accent dark kitty terminal nord gruvbox catppuccin preset", false),
+        nav(Page::Theme, "Theme", "palette-outline", "Look", "colors accent dark kitty terminal nord gruvbox catppuccin preset accessibility contrast text size sticky slow bounce keys middle click paste", false),
         nav(Page::Appearance, "Windows", "application-outline", "Look", "border gap rounding blur shadow opacity transparent gradient", false),
         nav(Page::Animations, "Animations", "animation-play-outline", "Look", "motion spring bezier curve speed fade", false),
         nav(Page::Bar, "Bar", "view-dashboard-outline", "Shell", "panel modules clock workspaces tray drag position layout widgets", false),

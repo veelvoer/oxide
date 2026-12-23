@@ -28,7 +28,7 @@ Row {
     // Add an id here when you add a module file. Anything else in bar.json (unknown ids, ids that are not lower-case
     // words, entries that are not objects) shows nothing and is reported in the shell's log.
     readonly property var known: ["assistant", "bell", "clipboard", "clock", "cpu", "launcher", "media", "memory", "mode", "power",
-                                  "separator", "spacer", "status", "tray", "window", "workspaces"]
+                                  "separator", "spacer", "status", "sticky", "tray", "window", "workspaces"]
     function valid(m) {
         return m !== null && typeof m === "object" && !Array.isArray(m) && typeof m.id === "string"
             && /^[a-z][a-z0-9-]*$/.test(m.id) && known.indexOf(m.id) >= 0;
@@ -44,6 +44,10 @@ Row {
         // itself, or the workspaces say "mode": false
         const ws = out.findIndex(m => m.id === "workspaces");
         if (ws >= 0 && out[ws].mode !== false && !out.some(m => m.id === "mode")) out.splice(ws + 1, 0, { "id": "mode" });
+        // the sticky-keys pill (only seen while a modifier is latched or locked) goes just before the status button,
+        // unless the layout places it itself or the status says "sticky": false
+        const st = out.findIndex(m => m.id === "status");
+        if (st >= 0 && out[st].sticky !== false && !out.some(m => m.id === "sticky")) out.splice(st, 0, { "id": "sticky" });
         return out;
     }
     function fileFor(id) {
