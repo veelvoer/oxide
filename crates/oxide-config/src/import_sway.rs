@@ -183,7 +183,7 @@ fn output(w: &[&str]) -> Option<Monitor> {
     if name == "*" {
         return None;
     }
-    let mut m = Monitor { name, width: 0, height: 0, refresh: None, x: None, y: None, scale: 1.0 };
+    let mut m = Monitor { name, ..Default::default() };
     let mut i = 1;
     while i < w.len() {
         match w[i] {
