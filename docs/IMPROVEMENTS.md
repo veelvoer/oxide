@@ -25,7 +25,7 @@ DRM session; the Android app changes were not compiled; the Settings app changes
 | S11 | Bar module ids are used unchecked to build a QML file name (`Mod` + id): a bad id throws, `../` loads any local QML file. **checked** | `Lane.qml:48` | medium | S | fixed |
 | S12 | Pairing: the PC does work before the phone proves the key (writes store, starts clipboard sync); Forget does not close live sessions; pre-auth threads / 16 MiB hello; key file briefly world-readable. | `server.rs:157-211`, `store.rs:68` | medium | S-M | fixed |
 | S13 | Assistant: memory poisoning, untrusted text not marked, screenshot/clipboard sent without asking, dialog elides long commands, "build passed" file can be forged. | `memory.rs:63`, `AIPanel.qml:213`, `extend.rs:122` | medium | M | fixed |
-| S14 | XWayland: abstract socket, no auth: an X11 Flatpak is not sandboxed. | `xwayland.rs:49-53` | medium | M | open (documented) |
+| S14 | XWayland: abstract socket, no auth: an X11 Flatpak is not sandboxed. | `xwayland.rs:49-53` | medium | M | fixed (no abstract socket; an app with X11 permission can still read other X11 windows) |
 | S15 | IPC server can be frozen by a slow same-user client; `/tmp/oxide.sock` fallback can be squatted. | `ipc.rs:62-86`, `oxide-ipc/src/lib.rs:208` | low | M | fixed |
 
 ## B. Design
@@ -53,13 +53,13 @@ DRM session; the Android app changes were not compiled; the Settings app changes
 | C3 | Mute never read correctly on the Sound page (`MUTED()`); the test uses the same invented format. **checked** | `system.rs:335,439` | S | fixed |
 | C4 | Settings > Phone calls `oxide-remoted` on the UI thread every 3 s and on every click. | `phonepage.rs:75-85` | S | fixed (not compiled here; CI builds it) |
 | C5 | `run()` has no timeout; Bluetooth page can spin forever; "not installed" and "service not running" give the same message; raw nmcli errors. | `system.rs:13,153` | S | fixed |
-| C6 | No VPN, no airplane mode, no connection state (connecting / no internet / captive portal), no audio device choice in quick settings. | grep | M | partly (VPN, airplane mode, audio devices done; no "no internet" / captive-portal state) |
-| C7 | Remote: no keepalive / read timeout on the phone, no automatic reconnect or "Reconnecting" state, PC writes with no timeout while holding a lock. | `phone/src/net.rs:70-74`, `server.rs:148` | M | fixed (phone app side not compiled yet) |
+| C6 | No VPN, no airplane mode, no connection state (connecting / no internet / captive portal), no audio device choice in quick settings. | grep | M | fixed (no-internet and sign-in state not seen on a real network yet) |
+| C7 | Remote: no keepalive / read timeout on the phone, no automatic reconnect or "Reconnecting" state, PC writes with no timeout while holding a lock. | `phone/src/net.rs:70-74`, `server.rs:148` | M | fixed |
 | C8 | Assistant: stream that ends early is shown as success and the user message and tool history are dropped; 500/502/504 not retried; `retry-after` ignored; Stop does not cancel a stalled read for up to 180 s; offline error is a raw transport string; panel shows nothing when `oxide-ai` dies. | `api.rs:300-451`, `AIClient.qml:149` | M | fixed |
 | C9 | Updater: no network timeout or low-speed limit, stale lock and `running` flag, older tags offered as updates with a misleading message, rollback writes the new version stamp before backing up. | `update.rs:54-65,150,175`, `install.sh:13-25` | S | fixed |
 | C10 | A broken `oxide.toml` can be overwritten with defaults (`unwrap_or_default` then save); config from a newer version loses keys on save; preset undo keeps one step only. | `oxide-ctl/main.rs:112`, `lib.rs:1011`, `presets.rs:117` | S | fixed |
 | C11 | Displays: modes are typed, not picked; no mirror / disable; no EDID make/model. | `pages.rs:638`, `drm.rs:300` | L | open |
-| C12 | CI: no fmt, clippy, shellcheck, qmllint, phone/wear builds, no permissions block, actions not pinned. | `ci.yml` | M | partly (read-only token, shellcheck, QML syntax check; no fmt, clippy, phone/wear builds, pinned actions) |
+| C12 | CI: no fmt, clippy, shellcheck, qmllint, phone/wear builds, no permissions block, actions not pinned. | `ci.yml` | M | fixed (clippy for real mistakes, phone and watch builds, emulator test, pinned actions; no fmt check on purpose: the code is not rustfmt-formatted) |
 | C13 | Docs out of date (see section D). | `docs/*.md` | S | fixed |
 
 ## D. Doc corrections found
@@ -99,7 +99,7 @@ Finding → commit(s), in the order of the tables (`git show <hash>` for the det
 | S11 | 1d85fbc |
 | S12 | ebd4613, ff30472 (handshake limits), 8262ddd (Forget closes sessions, key file 0600) |
 | S13 | 0aa4d51, ea7421d (full confirmation text) |
-| S14 | none (the gap is described in ARCHITECTURE.md, sandbox section) |
+| S14 | 1d86855 |
 | S15 | 3f945cf |
 | D1 | 02592ef, a1a04c1, 5ea573b |
 | D2 | 02592ef |
@@ -117,13 +117,13 @@ Finding → commit(s), in the order of the tables (`git show <hash>` for the det
 | C3 | 87e3068 |
 | C4 | 19a90a8 |
 | C5 | c67438c |
-| C6 | accd99c |
+| C6 | accd99c, f8b03ef |
 | C7 | 8262ddd |
 | C8 | 1aaffea, ea7421d |
 | C9 | bdc3bb3 |
 | C10 | e0772a1, 2ae5b81 (five undo steps) |
 | C11 | none |
-| C12 | df4a7b7 |
+| C12 | df4a7b7, 5b00172 |
 | C13 | 6e0e69d, 428dd74, 109b3f8, bd30b11, bdc3bb3, a1a04c1, 59e1caf, and the docs pass after them |
 
 Not from this list but done in the same night: b42e219 (DRM: no dead wl_output after a failed init, paced frame

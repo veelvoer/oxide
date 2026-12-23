@@ -5,10 +5,17 @@
 A security and polish release after an audit of the whole project (findings and status in
 [docs/IMPROVEMENTS.md](docs/IMPROVEMENTS.md)).
 
-**How much of this was tried.** The compositor changes were built and unit-tested by CI, but not run on a real GPU or
-in a DRM session. The Android app changes (pairing v2, reconnecting, permissions) were not compiled at all yet. The
-Settings app changes were built by CI but not seen on screen. The shell (QML) changes pass CI's syntax check. Small
-crates (`oxide-config`, `oxide-ai`, `oxide-remote-proto`) were tested locally. Please report anything odd.
+**How much of this was tried.** Built and unit-tested by CI; the desktop, the shell and Settings ran in a nested test
+session with software rendering, the phone app on an emulator. Not tried: a real GPU or DRM session, several monitors,
+a real network or sound device, screen sharing in a live call, and the watch app on a watch. Please report anything odd.
+
+### Phone and watch apps (Oxide Remote 0.10.0, watch 0.9.0)
+
+* **Closing the app no longer crashes it** ("Oxide Remote isn't responding"). Android waited for a part of the app that
+  never ended. The app's process now ends cleanly, and reopening it works too.
+* The **watch connection** runs in its own process: it goes on when you close the app.
+* **Scan the QR code** in *Settings → Phone* with the phone's camera: the app opens with the pairing link filled in.
+* Back on the first screen goes to the home screen.
 
 ### Security
 
@@ -17,7 +24,7 @@ crates (`oxide-config`, `oxide-ai`, `oxide-remote-proto`) were tested locally. P
   the locker runs it refuses (stop the locker first, see TROUBLESHOOTING).
 * **Sandboxed apps (Flatpak)** no longer see the screen-capture, clipboard-manager, panel (layer-shell), lock and
   window-list interfaces, so they cannot read the screen, the clipboard or window titles, or draw fake prompts.
-  X11 apps are not covered by this (see ARCHITECTURE).
+  XWayland has no abstract socket any more, so a sandbox without its X11 permission cannot reach X11 either.
 * **Focus stealing:** a program can no longer make up an activation token to grab the focus while you type; it gets
   marked as wanting attention instead.
 * **Assistant, safe mode** (the default) now asks for everything except a short list of harmless actions: looking at
@@ -48,6 +55,11 @@ crates (`oxide-config`, `oxide-ai`, `oxide-remote-proto`) were tested locally. P
 
 ### Design
 
+* **Text size** applies everywhere in the shell: the last fixed sizes use the theme's type scale.
+* **Console mode** takes its accent and tints from the theme (always readable on its dark background); icons that were
+  nearly black there are visible.
+* More of the shell works with Tab, Space and Enter (quick settings, lock editor, assistant, clipboard, snap layouts),
+  with tooltips.
 * **Reduce motion** really works now: *Animate things: off* (or *Theme → Accessibility → Reduce motion*) stops every
   shell animation and loop, the overview zoom, wallpaper and night-light fades and the telemetry pulse.
 * **Accessibility card** in *Settings → Theme*: a high-contrast palette (dark and light, checked against WCAG AA by a
@@ -63,6 +75,8 @@ crates (`oxide-config`, `oxide-ai`, `oxide-remote-proto`) were tested locally. P
 
 ### Connectivity
 
+* **No internet / sign-in needed:** quick settings say when a network is connected but has no internet, with a *Sign in*
+  button for hotel and train networks.
 * **Quick settings:** wired PCs show *Wired* (and an Ethernet tile without Wi-Fi), secured networks have a lock and you
   can join them, *Connecting…* / *Failed – wrong password?*, VPN and airplane-mode tiles, output and microphone with a
   device list. A missing NetworkManager, PipeWire or brightnessctl says *Not available* and how to fix it, instead of
@@ -105,6 +119,9 @@ crates (`oxide-config`, `oxide-ai`, `oxide-remote-proto`) were tested locally. P
 * CI: read-only token, shellcheck on the session scripts, a QML syntax check.
 * `docs/oxide.default.toml` regenerated; docs updated throughout (no more "0 % CPU when idle": the compositor renders
   only when something changes, and an idle software-rendered test session measured about 6 %).
+* **Tabs with the mouse:** click a tab to show it, middle-click to close it, turn the wheel over the strip.
+* Session restore brings a fullscreen window back fullscreen.
+* A key bound to `oxide-ctl ipc shell lock` or `editLock` works (it did nothing; the default lock keys were fine).
 
 ## 0.40.0
 

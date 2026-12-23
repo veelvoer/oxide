@@ -107,7 +107,11 @@ from the QR code (*Paste a pairing link*; scan the code with the camera app and 
 address field). The PC appears on the home screen from then on.
 
 The QR code holds `oxide-pair:2?h=<ip:port>&id=<pc_id>&s=<secret>`: a 128-bit secret instead of the 6 digits, and the
-PC's id, so the phone refuses any other device answering at that address.
+PC's id, so the phone refuses any other device answering at that address. Scanned with the phone's camera app it opens
+Oxide Remote with the link filled in; pairing starts when you press *Pair* (a web page could open such a link too).
+
+Closing the app ends its process. The watch connection (`BridgeService`) runs in a process of its own, `:bridge`, so it
+goes on; `phone/scripts/emulator-test.sh` opens, closes and reopens the app on an emulator and CI runs it.
 
 ## Security
 
