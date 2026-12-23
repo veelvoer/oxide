@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.41.0 (unreleased)
+## 0.41.0
 
 A security and polish release after an audit of the whole project (findings and status in
 [docs/IMPROVEMENTS.md](docs/IMPROVEMENTS.md)).
