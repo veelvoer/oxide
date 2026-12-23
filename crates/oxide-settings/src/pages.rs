@@ -236,7 +236,15 @@ pub fn floating(app: &mut App, ui: &mut Ui) {
         });
     });
     card(ui, "Switching", |ui| {
-        toggle_row(ui, "Alt+Tab switcher", "Shows a card with the icon of each window. Off: Alt+Tab switches at once, without a picture.", true, &mut f.switcher);
+        toggle_row(ui, "Alt+Tab switcher", "Shows a card with the icon of each window. Off: Alt+Tab switches at once, without a picture.", false, &mut f.switcher);
+        choice_row(
+            ui,
+            "Alt+Tab goes through",
+            "Every workspace (a window elsewhere is gone to when you let go of Alt), this workspace only, or the windows of the app you are in. Super+` always goes through the windows of the app you are in.",
+            true,
+            &mut app.cfg.general.switcher_scope,
+            &[("all".to_string(), "All"), ("workspace".to_string(), "This workspace"), ("app".to_string(), "This app")],
+        );
     });
     let g = &mut app.cfg.general;
     card(ui, "Focus", |ui| {

@@ -35,6 +35,7 @@ follow the key's **position** on the keyboard.
 | `Super+F` | Fullscreen |
 | `Super+Arrows` or `Super+I/J/K/L` | Focus up / left / down / right |
 | `Super+Ctrl+I/J/K/L` | Move the window |
+| `` Super+` `` | Next window of the same app (on any workspace) |
 | `Super+Space` | Switch dwindle ↔ master layout (for this workspace) |
 | `Super+-`, `Super+=` | Shrink / grow the main area |
 | `Super+Left drag` | Move (the window floats) |
@@ -93,6 +94,6 @@ Actions: `exec` (command), `close`, `toggle_floating`, `toggle_fullscreen`, `foc
 `up`, `down`), `workspace` (number), `move_to_workspace`, `workspace_rel`, `workspace_existing`,
 `move_to_workspace_rel`, `toggle_special`, `move_to_special`, `focus_monitor`, `move_to_monitor`, `cycle_layout`,
 `grow_master`, `shrink_master`, `reload_config`, `send_key` (press another key for the app, e.g. `alt+Left`),
-`show_shortcuts` (the shortcut sheet), `quit`.
+`show_shortcuts` (the shortcut sheet), `cycle_windows` / `cycle_app_windows` (±1), `focus_window` (a window uid), `quit`.
 Mouse binds are `[[mouse_bind]]` with `button` (`left`, `right`, `middle`) and `action` (`move_window`,
 `resize_window`).

@@ -1,9 +1,11 @@
-// Launcher: the apps you start most come first ("sort": "recent" puts the latest first instead), plus a calculator, ">" commands and web search.
+// Launcher: open windows whose title or app matches what you typed come first (Enter goes to the window, on its workspace),
+// then the apps you start most ("sort": "recent" puts the latest first instead), plus a calculator, ">" commands and web search.
 // Options come from ~/.config/oxide/launcher.json (Settings > Launcher):
 //   { "calculator": true, "history": true, "web": true, "sort": "used", "searchUrl": "https://duckduckgo.com/?q=%s", "maxResults": 7 }
 import Quickshell
 import Quickshell.Io
 import QtQuick
+import Oxide
 
 Pop {
     id: root
@@ -40,6 +42,12 @@ Pop {
         } catch (e) { return null; }
     }
 
+    function windowIcon(appId) {
+        if (!appId) return "";
+        const e = DesktopEntries.heuristicLookup(appId);
+        return Quickshell.iconPath(e && e.icon ? e.icon : appId.toLowerCase(), true);
+    }
+
     // every app once, with the lowercase texts the search compares against
     property var appIndex: []
     function buildIndex() {
@@ -61,6 +69,14 @@ Pop {
         }
         const r = calc(q);
         if (r !== null) out.push({ kind: "calc", name: r, sub: q + " =", arg: r });
+        // running windows (not the macro scratchpad groups): "find that window" without remembering where it went
+        if (ql !== "") {
+            const wins = OxideState.windows.filter(w => w.workspace < 200 && ((w.title || "").toLowerCase().includes(ql) || (w.app_id || "").toLowerCase().includes(ql)));
+            for (const w of wins.slice(0, 5)) {
+                const where = w.workspace === 100 ? "Scratchpad" : "Workspace " + w.workspace;
+                out.push({ kind: "window", name: w.title || w.app_id, sub: (w.app_id ? w.app_id + "  ·  " : "") + where, icon: windowIcon(w.app_id), arg: w.uid });
+            }
+        }
         const hist = opts.history !== false;
         // the index is built once (and when apps change): opening and typing stay fast
         const apps = appIndex.filter(x => ql === "" || x.name.includes(ql) || x.generic.includes(ql) || x.keywords.some(k => k.includes(ql)));
@@ -88,7 +104,8 @@ Pop {
         if (e.kind === "app") {
             e.entry.execute();
             if (opts.history !== false) { const v = counts[e.entry.id]; const n = (typeof v === "number" ? v : (v ? v.n : 0)) + 1; counts[e.entry.id] = { n: n, t: Date.now() }; hist.setText(JSON.stringify(counts)); }
-        } else if (e.kind === "cmd") Quickshell.execDetached(["sh", "-c", e.arg]);
+        } else if (e.kind === "window") OxideState.dispatch({ "type": "focus_window", "arg": e.arg });
+        else if (e.kind === "cmd") Quickshell.execDetached(["sh", "-c", e.arg]);
         else if (e.kind === "calc") Quickshell.execDetached(["sh", "-c", "command -v wl-copy >/dev/null && printf %s \"$0\" | wl-copy", e.arg]);
         else if (e.kind === "web") Quickshell.execDetached(["xdg-open", (opts.searchUrl || "https://duckduckgo.com/?q=%s").replace("%s", encodeURIComponent(e.arg))]);
         root.dismissed();
@@ -125,7 +142,7 @@ Pop {
                 visible: input.text === ""
                 x: 48
                 anchors.verticalCenter: parent.verticalCenter
-                text: "Search apps, do math, or type > to run a command"
+                text: "Search apps and open windows, do math, or type > to run a command"
                 color: Theme.muted
                 font.pixelSize: Theme.textTitle
                 elide: Text.ElideRight
@@ -172,9 +189,9 @@ Pop {
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: 14
                     Image {
-                        visible: item.modelData.kind === "app"
+                        visible: item.modelData.kind === "app" || (item.modelData.kind === "window" && item.modelData.icon !== "")
                         width: 30; height: 30
-                        source: item.modelData.icon ? Quickshell.iconPath(item.modelData.icon, true) : ""
+                        source: !item.modelData.icon ? "" : item.modelData.kind === "window" ? item.modelData.icon : Quickshell.iconPath(item.modelData.icon, true)
                         sourceSize: Qt.size(60, 60)
                         smooth: true
                         // decoded off the main thread: the list shows at once, icons follow a moment later
@@ -182,9 +199,9 @@ Pop {
                         cache: true
                     }
                     Icon {
-                        visible: item.modelData.kind !== "app"
+                        visible: item.modelData.kind !== "app" && !(item.modelData.kind === "window" && item.modelData.icon !== "")
                         anchors.verticalCenter: parent.verticalCenter
-                        name: item.modelData.kind === "web" ? "web" : item.modelData.kind === "cmd" ? "console-line" : "check"
+                        name: item.modelData.kind === "web" ? "web" : item.modelData.kind === "cmd" ? "console-line" : item.modelData.kind === "window" ? "application-outline" : "check"
                         size: 22; color: Theme.muted
                     }
                     Column {

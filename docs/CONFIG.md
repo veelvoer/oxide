@@ -21,6 +21,7 @@ and are saved). The settings app and the file are two views of the same data.
 | `floating_mode` | false | a desktop like Windows or Plasma: every window opens as big as the screen allows and the windows lie over each other (move/resize with Super+drag or the edges), Alt+Tab opens a switcher with the app icons, no scratchpad (Settings > Layout, or the `toggle_window_mode` action) |
 | `xwayland` | true | start XWayland for X11 apps |
 | `scroll_workspaces` | true | `Super+scroll` switches workspaces |
+| `switcher_scope` | `all` | which windows Alt+Tab (`cycle_windows`) goes through: `all` (every workspace; a window elsewhere is gone to when Alt is let go), `workspace` (the current one) or `app` (the focused app's windows) |
 
 ## `[layout]` (scrolling)
 
