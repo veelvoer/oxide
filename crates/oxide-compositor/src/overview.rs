@@ -133,7 +133,7 @@ impl Oxide {
         for (ws, cell) in self.overview_cells(mi) {
             let s = k(cell);
             // topmost first: focused, floating, then the rest
-            let mut members: Vec<usize> = (0..self.wins.len()).filter(|&i| self.wins[i].ws == ws && self.wins[i].rect.size.w > 0).collect();
+            let mut members: Vec<usize> = (0..self.wins.len()).filter(|&i| self.wins[i].ws == ws && self.wins[i].rect.size.w > 0 && !self.tab_hidden(i)).collect();
             members.sort_by_key(|&i| (!self.wins[i].floating, self.focus.as_ref() != Some(&self.wins[i].window)));
             for i in members {
                 let r = self.wins[i].rect;
@@ -265,7 +265,7 @@ impl Oxide {
             let alpha = if *ws == cur { 1.0 } else { p as f32 };
             // the windows of this workspace, scaled into the cell
             let mut members: Vec<usize> = (0..self.wins.len())
-                .filter(|&i| self.wins[i].ws == *ws && self.wins[i].rect.size.w > 0 && drag.map(|d| d.0) != Some(i))
+                .filter(|&i| self.wins[i].ws == *ws && self.wins[i].rect.size.w > 0 && drag.map(|d| d.0) != Some(i) && !self.tab_hidden(i))
                 .collect();
             members.sort_by_key(|&i| (!self.wins[i].floating, self.focus.as_ref() != Some(&self.wins[i].window)));
             for i in members {

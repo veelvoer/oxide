@@ -577,6 +577,17 @@ pub enum Action {
     EnterMode(String),
     /// Leave the binding mode (also its `exit` keys, Escape by default).
     ExitMode,
+    /// Tabbed groups: make the focused window a group of tabs (one tile, one window shown); on a grouped window it
+    /// dissolves the group.
+    ToggleGroup,
+    /// Join the window in that direction into the focused window's group (made a group first if it is not one).
+    MoveIntoGroup(Dir),
+    /// Show the next tab of the focused group.
+    GroupNext,
+    /// Show the previous tab of the focused group.
+    GroupPrev,
+    /// Take the focused window out of its group (it gets its own tile again).
+    LeaveGroup,
     /// Several actions, in order: what `action = [ ... ]` in a bind becomes.
     Chain(Vec<Action>),
 }
@@ -639,6 +650,11 @@ impl Action {
             CycleAppWindows(d) => if *d > 0 { "Next window of this app".into() } else { "Previous window of this app".into() },
             EnterMode(m) => format!("Enter the {m} mode"),
             ExitMode => "Leave the mode".into(),
+            ToggleGroup => "Make the window a tab group (or ungroup it)".into(),
+            MoveIntoGroup(d) => format!("Put the window {} into this tab group", dir(d)),
+            GroupNext => "Next tab of the group".into(),
+            GroupPrev => "Previous tab of the group".into(),
+            LeaveGroup => "Take the window out of its tab group".into(),
             Chain(v) => v.iter().map(Action::describe).collect::<Vec<_>>().join(", then "),
         }
     }
@@ -656,7 +672,8 @@ impl Action {
                 }
             }
             Close | ToggleFloating | ToggleFullscreen | TogglePin | FocusUrgent | ToggleAbove | FocusDir(_) | MoveDir(_) | CycleWindows(_)
-            | SnapWindow(_) | CycleLayout | GrowMaster | ShrinkMaster | FocusWindow(_) | CycleAppWindows(_) => "Windows",
+            | SnapWindow(_) | CycleLayout | GrowMaster | ShrinkMaster | FocusWindow(_) | CycleAppWindows(_) | ToggleGroup | MoveIntoGroup(_)
+            | GroupNext | GroupPrev | LeaveGroup => "Windows",
             // keys that type other keys (Alt+J = Left arrow, ...): their own group, they are not window commands
             SendKey(_) => "Typing",
             Workspace(_) | MoveToWorkspace(_) | WorkspaceRel(_) | WorkspaceExisting(_) | MoveToWorkspaceRel(_) | ToggleSpecial | MoveToSpecial
@@ -1151,6 +1168,15 @@ impl Default for Config {
             b("SUPER+CTRL", "l", "Move the window right", MoveDir(Dir::Right)),
             b("SUPER+CTRL", "i", "Move the window up", MoveDir(Dir::Up)),
             b("SUPER+CTRL", "k", "Move the window down", MoveDir(Dir::Down)),
+            // tabbed groups: several windows in one tile, one shown, tabs above it
+            b("SUPER", "g", "Make the window a tab group (or ungroup it)", ToggleGroup),
+            b("SUPER+SHIFT", "g", "Take the window out of its tab group", LeaveGroup),
+            b("SUPER", "bracketright", "Next tab of the group", GroupNext),
+            b("SUPER", "bracketleft", "Previous tab of the group", GroupPrev),
+            b("SUPER+ALT", "j", "Put the window to the left into this tab group", MoveIntoGroup(Dir::Left)),
+            b("SUPER+ALT", "l", "Put the window to the right into this tab group", MoveIntoGroup(Dir::Right)),
+            b("SUPER+ALT", "i", "Put the window above into this tab group", MoveIntoGroup(Dir::Up)),
+            b("SUPER+ALT", "k", "Put the window below into this tab group", MoveIntoGroup(Dir::Down)),
             // workspaces
             b("SUPER+SHIFT", "l", "Next workspace", WorkspaceRel(1)),
             b("SUPER+SHIFT", "j", "Previous workspace", WorkspaceRel(-1)),
@@ -1656,6 +1682,25 @@ mod round_trip_tests {
         assert!(t.contains("scrolling"));
         assert!(t.contains("toggle_pin"));
         assert_eq!(Config::from_toml(&t).unwrap().general.layout, LayoutKind::Scrolling);
+    }
+
+    #[test]
+    fn tab_group_actions_have_default_keys_and_round_trip() {
+        let c = Config::default();
+        let key = |a: Action| c.binds.iter().find(|b| b.action == a).map(|b| format!("{}+{}", b.mods, b.key));
+        assert_eq!(key(Action::ToggleGroup).as_deref(), Some("SUPER+g"));
+        assert_eq!(key(Action::LeaveGroup).as_deref(), Some("SUPER+SHIFT+g"));
+        assert_eq!(key(Action::GroupNext).as_deref(), Some("SUPER+bracketright"));
+        assert_eq!(key(Action::GroupPrev).as_deref(), Some("SUPER+bracketleft"));
+        assert_eq!(key(Action::MoveIntoGroup(Dir::Left)).as_deref(), Some("SUPER+ALT+j"));
+        for a in [Action::ToggleGroup, Action::MoveIntoGroup(Dir::Up), Action::GroupNext, Action::GroupPrev, Action::LeaveGroup] {
+            assert_eq!(a.category(), "Windows");
+        }
+        let mut c = Config::default();
+        c.binds = vec![Bind::new("SUPER", "x", Action::MoveIntoGroup(Dir::Right)), Bind::new("SUPER", "y", Action::GroupPrev)];
+        let t = c.to_toml().unwrap();
+        assert!(t.contains("move_into_group") && t.contains("group_prev"));
+        assert_eq!(Config::from_toml(&t).unwrap().binds, c.binds);
     }
 
     #[test]

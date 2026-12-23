@@ -25,6 +25,7 @@ mod ext_workspace;
 mod shell;
 mod shaders;
 mod state;
+mod tabs;
 mod winit;
 mod wm;
 mod xwayland;

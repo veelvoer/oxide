@@ -137,12 +137,31 @@ pub struct State {
     /// The binding mode in force (a `[[mode]]` name; the bar shows it), None for the normal binds.
     #[serde(default)]
     pub mode: Option<String>,
+    /// Tabbed window groups (Super+G): one tile, one member shown. The compositor draws the tabs as plain segments; a
+    /// shell can write the titles on them from this.
+    #[serde(default)]
+    pub groups: Vec<GroupInfo>,
     /// Sticky keys: the modifiers that are on for the next key or locked ("shift", "ctrl", "alt", "super").
     #[serde(default)]
     pub sticky: Vec<String>,
     /// The ones of `sticky` that are locked (pressed twice) rather than on for one key.
     #[serde(default)]
     pub sticky_locked: Vec<String>,
+}
+
+/// A tabbed window group.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct GroupInfo {
+    pub id: u32,
+    /// Window uids, in tab order.
+    pub members: Vec<u64>,
+    /// The uid of the member that is shown.
+    pub active: u64,
+    pub workspace: u32,
+    /// Where each tab is drawn (x, y, width, height, global logical px), in `members` order; empty while the group
+    /// is not shown (its workspace is hidden, or the shown member is fullscreen).
+    #[serde(default)]
+    pub tabs: Vec<[i32; 4]>,
 }
 
 fn yes() -> bool {
