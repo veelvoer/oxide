@@ -129,9 +129,9 @@ Item {
                         Column {
                             width: parent.width - 50
                             spacing: 3
-                            Txt { text: toast.app; color: Theme.muted; font.pixelSize: 11 }
-                            Txt { width: parent.width; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; text: toast.summary; color: Theme.text; font { pixelSize: 14; weight: Font.DemiBold } }
-                            Txt { visible: toast.body !== ""; width: parent.width; wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight; text: toast.body; color: Theme.muted; font.pixelSize: 13 }
+                            Txt { text: toast.app; textFormat: Text.PlainText; color: Theme.muted; font.pixelSize: 11 }
+                            Txt { width: parent.width; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; text: toast.summary; textFormat: Text.PlainText; color: Theme.text; font { pixelSize: 14; weight: Font.DemiBold } }
+                            Txt { visible: toast.body !== ""; width: parent.width; wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight; text: toast.body; textFormat: Text.PlainText; color: Theme.muted; font.pixelSize: 13 }
                             Row {
                                 visible: toast.actionList.length > 0
                                 spacing: 6
@@ -143,7 +143,7 @@ Item {
                                         width: label.implicitWidth + 22; height: 28; radius: Theme.rControl
                                         color: am.containsMouse ? Theme.accent : Theme.raised
                                         Behavior on color { ColorAnimation { duration: Theme.fast } }
-                                        Txt { id: label; anchors.centerIn: parent; text: modelData.text; color: am.containsMouse ? Theme.ink : Theme.text; font.pixelSize: 12 }
+                                        Txt { id: label; anchors.centerIn: parent; text: modelData.text; textFormat: Text.PlainText; color: am.containsMouse ? Theme.ink : Theme.text; font.pixelSize: 12 }
                                         MouseArea {
                                             id: am
                                             anchors.fill: parent

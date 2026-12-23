@@ -6,12 +6,15 @@ Pop {
     id: root
     required property var shell
     closeOnLeave: true
-    // keyboard: Escape closes, Up / Down move through the list, Delete dismisses the chosen one
+    // keyboard: Escape closes, Up / Down move through the list, Enter opens the chosen one, Delete dismisses it
     wantsKeyboard: true
-    onShownChanged: if (shown) { list.currentIndex = -1; list.forceActiveFocus(); }
+    onShownChanged: if (shown) { root.openUid = null; list.currentIndex = -1; list.forceActiveFocus(); }
+    function toggleOpen(uid) { root.openUid = root.openUid === uid ? null : uid; }
     place: "top-right"
     contentWidth: 380
-    contentHeight: 56 + Math.min(7, Math.max(list.count, 1)) * 70 + 12
+    contentHeight: 56 + list.height + 12
+    // the row that is open to show its whole text (click it, or Enter on the chosen one); one at a time
+    property var openUid: null
 
     Rectangle {
         anchors.fill: parent
@@ -19,7 +22,7 @@ Pop {
         color: Theme.surface
         border.color: Theme.expressive ? "transparent" : Theme.line
 
-        Txt { x: 16; y: 16; text: "Notifications"; color: Theme.expressive ? Theme.accent : Theme.text; font { pixelSize: Theme.expressive ? 16 : 15; weight: Font.DemiBold } }
+        Txt { x: 16; y: 16; text: "Notifications"; color: Theme.expressive ? Theme.accent : Theme.text; font { pixelSize: Theme.expressive ? Theme.textTitle : Theme.textBody; weight: Font.DemiBold } }
         Row {
             anchors { right: parent.right; rightMargin: 12; top: parent.top; topMargin: 10 }
             spacing: 2
@@ -36,7 +39,8 @@ Pop {
             id: list
             x: 12; y: 56
             width: parent.width - 24
-            height: Math.min(7, Math.max(count, 1)) * 70
+            // up to about seven rows; an open row makes it taller (then it scrolls)
+            height: Math.min(7 * 70, Math.max(contentHeight, 70))
             clip: true
             focus: true
             keyNavigationEnabled: true
@@ -44,12 +48,17 @@ Pop {
             highlightMoveDuration: Theme.fast
             model: root.shell.allNotifications
             Keys.onDeletePressed: if (currentIndex >= 0 && currentItem) root.shell.dismissNotification(currentItem.modelData.uid)
+            Keys.onReturnPressed: if (currentIndex >= 0 && currentItem) root.toggleOpen(currentItem.modelData.uid)
+            Keys.onEnterPressed: if (currentIndex >= 0 && currentItem) root.toggleOpen(currentItem.modelData.uid)
             delegate: Item {
                 id: nrow
                 required property var modelData
                 required property int index
+                readonly property bool open: root.openUid !== null && root.openUid === modelData.uid
                 width: list.width
-                height: 70
+                height: open ? Math.max(70, texts.implicitHeight + 16) : 70
+                Behavior on height { NumberAnimation { duration: Theme.normal; easing.type: Easing.OutCubic } }
+                clip: true
                 Arrive { when: root.shown; order: nrow.index + 1 }
                 // the row chosen with the keyboard
                 Rectangle {
@@ -58,13 +67,30 @@ Pop {
                     color: nrow.ListView.isCurrentItem && list.activeFocus ? Theme.raised : Theme.clear(Theme.raised)
                     Behavior on color { ColorAnimation { duration: Theme.fast } }
                 }
+                // a click opens the row to show the whole text, another click closes it
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: { list.currentIndex = nrow.index; root.toggleOpen(nrow.modelData.uid); }
+                }
+                // app-provided text is shown as plain text: no markup, no images, no links
                 Column {
+                    id: texts
                     x: 4; y: 8
                     width: parent.width - 8 - 34
                     spacing: 2
-                    Txt { text: modelData.appName; color: Theme.muted; font.pixelSize: 11 }
-                    Txt { width: parent.width; elide: Text.ElideRight; text: modelData.summary; color: Theme.text; font { pixelSize: 13; weight: Font.DemiBold } }
-                    Txt { visible: modelData.body !== ""; width: parent.width; elide: Text.ElideRight; text: modelData.body.replace(/\s+/g, " "); color: Theme.muted; font.pixelSize: 12 }
+                    Txt { text: modelData.appName; textFormat: Text.PlainText; color: Theme.muted; font.pixelSize: Theme.textSmall }
+                    Txt {
+                        width: parent.width; text: modelData.summary; textFormat: Text.PlainText
+                        elide: Text.ElideRight; wrapMode: nrow.open ? Text.Wrap : Text.NoWrap
+                        color: Theme.text; font { pixelSize: Theme.textBody; weight: Font.DemiBold }
+                    }
+                    Txt {
+                        visible: modelData.body !== ""; width: parent.width; textFormat: Text.PlainText
+                        text: nrow.open ? modelData.body : modelData.body.replace(/\s+/g, " ")
+                        elide: nrow.open ? Text.ElideNone : Text.ElideRight; wrapMode: nrow.open ? Text.Wrap : Text.NoWrap
+                        color: Theme.muted; font.pixelSize: Theme.textSmall
+                    }
                 }
                 IconButton {
                     anchors { right: parent.right; verticalCenter: parent.verticalCenter }
@@ -74,6 +100,6 @@ Pop {
                 Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.alpha(Theme.line, 0.6) }
             }
         }
-        Txt { visible: list.count === 0; x: 16; y: 68; text: root.shell.dnd ? "Do not disturb is on." : "Nothing new."; color: Theme.muted; font.pixelSize: 13 }
+        Txt { visible: list.count === 0; x: 16; y: 68; text: root.shell.dnd ? "Do not disturb is on." : "Nothing new."; color: Theme.muted; font.pixelSize: Theme.textBody }
     }
 }
