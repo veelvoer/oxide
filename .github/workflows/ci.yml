@@ -1,5 +1,8 @@
 name: ci
 on: [push, pull_request]
+# read-only token: CI only builds and tests
+permissions:
+  contents: read
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -14,3 +17,24 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --release --locked
       - run: cargo test --release --locked
+  # shell scripts and QML: catches syntax errors that no Rust build sees
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y shellcheck qt6-declarative-dev-tools
+      - name: Shell scripts (errors only)
+        run: shellcheck -S error contrib/install.sh contrib/oxide-session contrib/oxide-rollback contrib/oxide-accounts
+      - name: QML syntax
+        run: |
+          QMLLINT=$(command -v qmllint || ls /usr/lib/qt6/bin/qmllint)
+          # Quickshell and the Oxide module are not installed here, so unknown imports are expected: only syntax errors fail
+          fail=0
+          for f in $(git ls-files 'contrib/**/*.qml'); do
+            out=$("$QMLLINT" "$f" 2>&1 | grep -E "Error: .*(Expected token|Syntax error|Unexpected token|Unexpected end)" || true)
+            if [ -n "$out" ]; then echo "$f"; echo "$out"; fail=1; fi
+          done
+          exit $fail
