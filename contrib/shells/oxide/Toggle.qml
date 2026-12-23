@@ -6,6 +6,8 @@ import QtQuick
 Rectangle {
     id: root
     property bool checked: false
+    // a tooltip after a short hover
+    property string tip: ""
     signal toggled(bool value)
 
     readonly property bool m3: Theme.expressive
@@ -56,4 +58,5 @@ Rectangle {
         onClicked: root.toggled(!root.checked)
     }
     FocusRing {}
+    Tip { text: root.tip; hovered: press.containsMouse }
 }

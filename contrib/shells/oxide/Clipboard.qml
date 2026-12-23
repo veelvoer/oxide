@@ -123,9 +123,10 @@ Pop {
                     IconButton {
                         icon: row.modelData.pinned ? "pin" : "pin-outline"
                         active: row.modelData.pinned
+                        tip: row.modelData.pinned ? "Unpin" : "Pin"
                         onClicked: root.act(["pin", row.modelData.id])
                     }
-                    IconButton { icon: "delete-outline"; onClicked: root.act(["delete", row.modelData.id]) }
+                    IconButton { icon: "delete-outline"; tip: "Remove"; onClicked: root.act(["delete", row.modelData.id]) }
                 }
                 HoverHandler { id: hover; onPointChanged: if (hovered) list.currentIndex = row.index }
                 TapHandler { onTapped: { list.currentIndex = row.index; root.pick(row.modelData); } }
@@ -153,10 +154,9 @@ Pop {
             anchors { right: parent.right; rightMargin: 16 }
             y: parent.height - Theme.fit(34)
             text: "Clear all"
-            color: clearHover.hovered ? Theme.text : Theme.muted
+            color: clearAll.containsMouse ? Theme.text : Theme.muted
             font.pixelSize: Theme.textSmall
-            HoverHandler { id: clearHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: root.act(["clear"]) }
+            PressArea { id: clearAll; anchors.margins: -6; tip: "Remove everything that is not pinned"; onActivated: root.act(["clear"]) }
         }
     }
 }

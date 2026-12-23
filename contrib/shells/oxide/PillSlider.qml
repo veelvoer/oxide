@@ -8,6 +8,8 @@ Item {
     property bool muted: false
     // show the number at the right
     property bool showValue: true
+    // a tooltip after a short hover: what this slider sets
+    property string tip: ""
     // the column the number sits in
     readonly property real valueW: Theme.fit(40)
     property color fill: Theme.accent
@@ -140,6 +142,7 @@ Item {
         color: Theme.muted
         font { pixelSize: Theme.textSmall; weight: Font.Medium }
     }
+    Tip { text: root.tip; hovered: hover.hovered && !drag.pressed && !m3drag.pressed }
     FocusRing {
         anchors.rightMargin: root.showValue ? root.valueW + 3 : -3
         baseRadius: Theme.expressive ? height / 2 : track.radius

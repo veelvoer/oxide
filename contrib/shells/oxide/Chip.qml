@@ -7,6 +7,8 @@ Rectangle {
     property string label: ""
     property bool on: false
     property bool danger: false
+    // a tooltip after a short hover, when the label alone does not say enough
+    property string tip: ""
     signal clicked()
     // keyboard: Tab reaches it, Space / Enter press it; disabled: dimmed and inert
     activeFocusOnTab: true
@@ -65,4 +67,5 @@ Rectangle {
     }
     Elastic { radius: root.radius }
     FocusRing {}
+    Tip { text: root.tip; hovered: mouse.containsMouse }
 }

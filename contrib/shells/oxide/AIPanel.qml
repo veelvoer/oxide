@@ -64,9 +64,9 @@ Dock {
             Row {
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                IconButton { icon: "delete-outline"; tint: Theme.muted; onClicked: root.ai.reset() }
-                IconButton { icon: "cog-outline"; tint: Theme.muted; onClicked: Quickshell.execDetached(["oxide-settings", "assistant"]) }
-                IconButton { icon: "close"; tint: Theme.muted; onClicked: root.dismissed() }
+                IconButton { icon: "delete-outline"; tip: "New conversation"; tint: Theme.muted; onClicked: root.ai.reset() }
+                IconButton { icon: "cog-outline"; tip: "Assistant settings"; tint: Theme.muted; onClicked: Quickshell.execDetached(["oxide-settings", "assistant"]) }
+                IconButton { icon: "close"; tip: "Close"; tint: Theme.muted; onClicked: root.dismissed() }
             }
         }
         Rectangle { x: 16; y: 16 + Theme.fit(44); width: parent.width - 32; height: 1; color: Theme.line }
@@ -253,13 +253,13 @@ Dock {
                                         width: allowTxt.implicitWidth + 32; height: Theme.fit(32); radius: Theme.rControl
                                         color: allow.containsMouse ? Theme.accentSoft : Theme.accent
                                         Txt { id: allowTxt; anchors.centerIn: parent; text: msg.risk === "high" ? "Allow (risky)" : "Allow"; color: Theme.ink; font { pixelSize: Theme.textLabel; weight: Font.DemiBold } }
-                                        MouseArea { id: allow; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.ai.confirm(msg.tid, true) }
+                                        PressArea { id: allow; onActivated: root.ai.confirm(msg.tid, true) }
                                     }
                                     Rectangle {
                                         width: Theme.fit(72); height: Theme.fit(32); radius: Theme.rControl
                                         color: deny.containsMouse ? Theme.raised : Theme.alpha(Theme.text, 0.08)
                                         Txt { anchors.centerIn: parent; text: "Deny"; color: Theme.text; font.pixelSize: Theme.textLabel }
-                                        MouseArea { id: deny; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.ai.confirm(msg.tid, false) }
+                                        PressArea { id: deny; onActivated: root.ai.confirm(msg.tid, false) }
                                     }
                                 }
                             }
@@ -353,6 +353,8 @@ Dock {
                 TextEdit {
                     id: input
                     width: parent.width
+                    // one line sits in the middle of the box, on the same line as the hint
+                    y: Math.max(0, (scroller.height - contentHeight) / 2)
                     color: Theme.text
                     selectionColor: Theme.accent
                     font.pixelSize: Theme.textBody
@@ -368,6 +370,10 @@ Dock {
                             event.accepted = true;
                         } else if (event.key === Qt.Key_Escape && text !== "") {
                             text = "";
+                            event.accepted = true;
+                        } else if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {
+                            // to the buttons: a chat has no use for tab characters
+                            input.nextItemInFocusChain(event.key === Qt.Key_Tab).forceActiveFocus(Qt.TabFocusReason);
                             event.accepted = true;
                         }
                     }
@@ -387,11 +393,9 @@ Dock {
                 color: root.ai.busy ? Theme.surface : Theme.accent
 
                 Icon { anchors.centerIn: parent; name: root.ai.busy ? "stop-circle-outline" : "send"; size: 19; color: root.ai.busy ? Theme.text : Theme.ink }
-                MouseArea {
-                    id: sendMouse
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: { if (root.ai.busy) root.ai.cancel(); else { root.ai.send(input.text); input.text = ""; } }
+                PressArea {
+                    tip: root.ai.busy ? "Stop" : "Send"
+                    onActivated: { if (root.ai.busy) root.ai.cancel(); else { root.ai.send(input.text); input.text = ""; } }
                 }
             }
         }

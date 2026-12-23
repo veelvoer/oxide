@@ -111,6 +111,14 @@ Pop {
             x: 12; y: 12
             width: parent.width - 24
             spacing: 10
+            // arrows move between everything in here that does not use them itself (sliders do)
+            Keys.onPressed: e => {
+                const next = e.key === Qt.Key_Right || e.key === Qt.Key_Down;
+                if (!next && e.key !== Qt.Key_Left && e.key !== Qt.Key_Up) return;
+                const item = body.Window.activeFocusItem;
+                if (item) item.nextItemInFocusChain(next).forceActiveFocus(Qt.TabFocusReason);
+                e.accepted = true;
+            }
 
             // ---- tiles ----
             Grid {
@@ -136,8 +144,6 @@ Pop {
                     Keys.onPressed: e => {
                         if (e.key === Qt.Key_Space) { if (tile.switchable) tile.toggled(); else tile.clicked(); e.accepted = true; }
                         else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter) { tile.clicked(); e.accepted = true; }
-                        else if (e.key === Qt.Key_Right || e.key === Qt.Key_Down) { tile.nextItemInFocusChain(true).forceActiveFocus(); e.accepted = true; }
-                        else if (e.key === Qt.Key_Left || e.key === Qt.Key_Up) { tile.nextItemInFocusChain(false).forceActiveFocus(); e.accepted = true; }
                     }
                     FocusRing {}
                     // Expressive: an on tile fills with the container color and turns squarer; pressing squishes it
@@ -293,6 +299,7 @@ Pop {
                             required property var modelData
                             required property int index
                             width: perf.cellW; height: perf.height - 8
+                            readonly property real radius: Theme.rBox - 2
                             readonly property bool sel: index === perf.cur
                             Column {
                                 anchors.centerIn: parent
@@ -300,20 +307,18 @@ Pop {
                                 Row {
                                     anchors.horizontalCenter: parent.horizontalCenter
                                     spacing: 6
-                                    Icon { name: modelData.icon; size: 16; color: sel ? (Theme.expressive ? Theme.onContainer : Theme.onAccent) : Theme.muted; anchors.verticalCenter: parent.verticalCenter }
-                                    Txt { text: modelData.label; color: sel ? (Theme.expressive ? Theme.onContainer : Theme.onAccent) : Theme.text; font.pixelSize: Theme.textLabel; font.weight: Font.DemiBold; anchors.verticalCenter: parent.verticalCenter }
+                                    Icon { name: modelData.icon; size: 16; color: sel ? (Theme.expressive ? Theme.onContainer : Theme.ink) : Theme.muted; anchors.verticalCenter: parent.verticalCenter }
+                                    Txt { text: modelData.label; color: sel ? (Theme.expressive ? Theme.onContainer : Theme.ink) : Theme.text; font.pixelSize: Theme.textLabel; font.weight: Font.DemiBold; anchors.verticalCenter: parent.verticalCenter }
                                 }
                                 Txt {
                                     anchors.horizontalCenter: parent.horizontalCenter
                                     text: sel && perf.forced ? "Eco: battery low" : modelData.hint
-                                    color: sel ? Theme.alpha(Theme.expressive ? Theme.onContainer : Theme.onAccent, 0.75) : Theme.muted
+                                    color: sel ? Theme.alpha(Theme.expressive ? Theme.onContainer : Theme.ink, 0.75) : Theme.muted
                                     font.pixelSize: Theme.textSmall
                                 }
                             }
-                            MouseArea {
-                                anchors.fill: parent
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: OxideState.dispatch({ "type": "set_profile", "arg": modelData.id })
+                            PressArea {
+                                onActivated: OxideState.dispatch({ "type": "set_profile", "arg": modelData.id })
                             }
                         }
                     }
@@ -473,6 +478,7 @@ Pop {
                 PillSlider {
                     Arrive { when: root.shown; order: 4 }
                     width: parent.width - outPick.width - 6
+                    tip: "Volume (the icon mutes)"
                     icon: root.sink && root.sink.audio && (root.sink.audio.muted || root.sink.audio.volume <= 0) ? "volume-off" : "volume-high"
                     value: root.sink && root.sink.audio ? root.sink.audio.volume : 0
                     muted: root.sink && root.sink.audio ? root.sink.audio.muted : false
@@ -496,6 +502,7 @@ Pop {
                 PillSlider {
                     Arrive { when: root.shown; order: 4 }
                     width: parent.width - inPick.width - 6
+                    tip: "Microphone (the icon mutes)"
                     icon: root.source && root.source.audio && root.source.audio.muted ? "microphone-off" : "microphone"
                     value: root.source && root.source.audio ? root.source.audio.volume : 0
                     muted: root.source && root.source.audio ? root.source.audio.muted : false
@@ -537,6 +544,7 @@ Pop {
                 Arrive { when: root.shown; order: 5 }
                 width: parent.width
                 icon: "brightness-6"
+                tip: "Screen brightness"
                 value: Math.max(0, root.brightness)
                 onMoved: v => { root.brightness = v; setBright.command = ["brightnessctl", "set", Math.max(1, Math.round(v * 100)) + "%"]; setBright.running = true; }
             }
@@ -571,9 +579,9 @@ Pop {
                 }
                 Row {
                     anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter }
-                    IconButton { icon: "skip-previous"; onClicked: if (root.player) root.player.previous() }
-                    IconButton { icon: root.player && root.player.isPlaying ? "pause" : "play"; onClicked: if (root.player) root.player.togglePlaying() }
-                    IconButton { icon: "skip-next"; onClicked: if (root.player) root.player.next() }
+                    IconButton { icon: "skip-previous"; tip: "Previous"; onClicked: if (root.player) root.player.previous() }
+                    IconButton { icon: root.player && root.player.isPlaying ? "pause" : "play"; tip: root.player && root.player.isPlaying ? "Pause" : "Play"; onClicked: if (root.player) root.player.togglePlaying() }
+                    IconButton { icon: "skip-next"; tip: "Next"; onClicked: if (root.player) root.player.next() }
                 }
             }
 
@@ -590,7 +598,7 @@ Pop {
                         text: "Clear"
                         color: clearMouse.containsMouse ? Theme.accent : Theme.muted
                         font.pixelSize: Theme.textSmall
-                        MouseArea { id: clearMouse; anchors.fill: parent; anchors.margins: -6; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.shell.clearNotifications() }
+                        PressArea { id: clearMouse; anchors.margins: -6; tip: "Remove all notifications"; onActivated: root.shell.clearNotifications() }
                     }
                 }
                 Repeater {
@@ -638,12 +646,9 @@ Pop {
                         Txt { anchors.horizontalCenter: parent.horizontalCenter; text: pb.armed ? "Sure?" : pb.label; color: pb.armed ? Theme.ink : Theme.muted; font.pixelSize: Theme.textSmall }
                     }
                     Timer { id: disarm; interval: 3000; onTriggered: if (root.confirm === pb.label) root.confirm = "" }
-                    MouseArea {
+                    PressArea {
                         id: pm
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
+                        onActivated: {
                             if (pb.label === "Lock" || pb.armed) root.run(pb.cmd);
                             else { root.confirm = pb.label; disarm.restart(); }
                         }

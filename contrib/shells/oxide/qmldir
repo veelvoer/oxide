@@ -58,6 +58,7 @@ Switcher Switcher.qml
 LockText LockText.qml
 SnapLayouts SnapLayouts.qml
 PopLoader PopLoader.qml
+PressArea PressArea.qml
 Tip Tip.qml
 FocusRing FocusRing.qml
 Welcome Welcome.qml

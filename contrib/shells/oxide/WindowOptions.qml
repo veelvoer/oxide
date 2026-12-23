@@ -161,9 +161,9 @@ Pop {
                         anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                         spacing: 4
                         readonly property int ws: root.rule && root.rule.workspace ? root.rule.workspace : 0
-                        IconButton { icon: "chevron-left"; onClicked: root.setRule({ workspace: parent.ws <= 1 ? null : parent.ws - 1 }) }
+                        IconButton { icon: "chevron-left"; tip: "Previous workspace"; onClicked: root.setRule({ workspace: parent.ws <= 1 ? null : parent.ws - 1 }) }
                         Txt { width: 34; anchors.verticalCenter: parent.verticalCenter; horizontalAlignment: Text.AlignHCenter; text: parent.ws === 0 ? "Any" : String(parent.ws); color: parent.ws === 0 ? Theme.muted : Theme.text }
-                        IconButton { icon: "chevron-right"; onClicked: root.setRule({ workspace: Math.min(9, parent.ws + 1) }) }
+                        IconButton { icon: "chevron-right"; tip: "Next workspace"; onClicked: root.setRule({ workspace: Math.min(9, parent.ws + 1) }) }
                     }
                 }
                 // see-through
