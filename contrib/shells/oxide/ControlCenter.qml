@@ -192,7 +192,7 @@ Pop {
                     readonly property bool hasWifi: !!root.wifi
                     icon: !Sys.networkUp ? "wifi-off" : !hasWifi ? "ethernet" : Networking.wifiEnabled ? (root.wifiNet || !Sys.wired ? "wifi" : "ethernet") : "wifi-off"
                     title: !Sys.networkUp ? "Network" : hasWifi ? "Wi-Fi" : "Ethernet"
-                    sub: !Sys.networkUp ? "NetworkManager is not running"
+                    sub: !Sys.networkUp ? "Not available"
                        : !hasWifi ? (Sys.wired ? "Connected" : "Cable unplugged")
                        : !Networking.wifiHardwareEnabled ? "Switched off (key or rfkill)"
                        : !Networking.wifiEnabled ? (Sys.wired ? "Off · Wired" : "Off")
@@ -511,6 +511,16 @@ Pop {
                     rotation: root.expand === "mic" ? 180 : 0
                     onClicked: root.expand = root.expand === "mic" ? "" : "mic"
                 }
+            }
+            // no network service: the tile only says "Not available", the reason and the fix are here
+            Txt {
+                visible: !Sys.networkUp
+                width: parent.width
+                leftPadding: 4
+                wrapMode: Text.Wrap
+                text: "Network: NetworkManager is not running (Settings › Wi-Fi shows how to start it)."
+                color: Theme.muted
+                font.pixelSize: 12
             }
             // no sound service: say so instead of a slider that does nothing
             Txt {
