@@ -265,6 +265,7 @@ impl Oxide {
             opened: std::time::Instant::now(),
             float_pref,
             shadow_el: None,
+            tab_els: vec![],
         });
         self.arrange();
         if self.shown_on(ws).is_some() {
@@ -347,9 +348,14 @@ impl Oxide {
         if had_focus {
             self.focus = None;
         }
+        // a tabbed group whose shown member closed shows its neighbour, which takes the focus
+        let next_tab = self.tabs.remove(win.uid).and_then(|u| self.wins.iter().find(|w| w.uid == u)).map(|w| w.window.clone());
         self.arrange();
         if had_focus {
-            self.refocus();
+            match next_tab {
+                Some(w) => self.focus_window(Some(w)),
+                None => self.refocus(),
+            }
         }
     }
 
@@ -361,7 +367,7 @@ impl Oxide {
             .get(&ws)
             .cloned()
             .filter(|w| self.win_idx(w).is_some_and(|i| self.wins[i].ws == ws))
-            .or_else(|| self.wins.iter().rev().find(|w| w.ws == ws).map(|w| w.window.clone()));
+            .or_else(|| self.wins.iter().rev().find(|w| w.ws == ws && !self.tabs.hidden(w.uid)).map(|w| w.window.clone()));
         self.focus_window(next);
     }
 
@@ -369,6 +375,13 @@ impl Oxide {
         if self.locked() {
             self.focus_lock();
             return;
+        }
+        // a hidden tab of a group that gets the focus (Alt+Tab, a task bar, an app asking) is shown
+        if let Some(uid) = window.as_ref().and_then(|w| self.win_idx(w)).map(|i| self.wins[i].uid) {
+            if self.tabs.activate(uid) {
+                self.arrange();
+                self.broadcast_state();
+            }
         }
         let serial = SERIAL_COUNTER.next_serial();
         self.layer_focus = None;
@@ -507,6 +520,8 @@ impl Oxide {
     }
 
     fn arrange_windows(&mut self) {
+        // tabbed groups follow the windows (closed or moved members leave) before anything is placed
+        self.sync_tabs();
         let g = self.config.general.clone();
         let bs = g.border_size.max(0);
 
@@ -525,8 +540,10 @@ impl Oxide {
             let area = Rect::new(ogeo.loc.x + zone.loc.x, ogeo.loc.y + zone.loc.y, zone.size.w, zone.size.h);
 
             let snap: Vec<(u32, bool, bool)> = self.wins.iter().map(|w| (w.ws, w.floating, w.fullscreen)).collect();
+            // the hidden tabs of a group take no place (and are not mapped)
+            let hidden: Vec<bool> = (0..self.wins.len()).map(|i| self.tab_hidden(i)).collect();
             let pick = |pred: &dyn Fn(bool, bool) -> bool| -> Vec<usize> {
-                (0..snap.len()).filter(|&i| snap[i].0 == ws && pred(snap[i].1, snap[i].2)).collect()
+                (0..snap.len()).filter(|&i| snap[i].0 == ws && !hidden[i] && pred(snap[i].1, snap[i].2)).collect()
             };
             let tiled = pick(&|fl, fs| !fl && !fs);
             let floating = pick(&|fl, fs| fl && !fs);
@@ -559,6 +576,8 @@ impl Oxide {
             for (&i, r) in tiled.iter().zip(rects) {
                 visible[i] = true;
                 self.wins[i].visible = true;
+                // a tabbed group: the strip of tabs takes the top of the tile
+                let r = if self.tabs.is_active_member(self.wins[i].uid) { oxide_layout::tabs::split_tab_bar(r).1 } else { r };
                 self.place(i, from_rect(r), bs, true);
             }
             for i in floating {
@@ -601,7 +620,7 @@ impl Oxide {
             }
             // a macro scratchpad over this workspace: its windows side by side in a centered block
             if let Some(gws) = self.monitors[mi].overlay {
-                let members: Vec<usize> = (0..self.wins.len()).filter(|&i| self.wins[i].ws == gws).collect();
+                let members: Vec<usize> = (0..self.wins.len()).filter(|&i| self.wins[i].ws == gws && !self.tab_hidden(i)).collect();
                 if !members.is_empty() {
                     let (fw, fh) = self
                         .config
@@ -1083,7 +1102,8 @@ impl Oxide {
             let app = self.focused_idx().map(|i| window_info(&self.wins[i].window).0);
             let wanted = |w: &Win| -> bool {
                 match scope {
-                    "workspace" => w.ws == ws && w.visible,
+                    // (the hidden tabs of a group on this workspace count: choosing one shows it)
+                    "workspace" => w.ws == ws && (w.visible || self.tabs.hidden(w.uid)),
                     "app" => w.ws != SPECIAL_WS && app.as_ref().is_some_and(|a| *a == window_info(&w.window).0),
                     _ => w.ws != SPECIAL_WS,
                 }
@@ -1499,7 +1519,7 @@ impl Oxide {
         neighbor(&geos, self.focused_mon, dir)
     }
 
-    fn focused_idx(&self) -> Option<usize> {
+    pub(crate) fn focused_idx(&self) -> Option<usize> {
         // while a popup holds the keyboard, actions from it (the window options) apply to the window it was opened over
         let w = self.focus.clone().or_else(|| self.layer_focus.as_ref().and_then(|_| self.last_focus.get(&self.cur_ws()).cloned()));
         w.as_ref().and_then(|w| self.win_idx(w))
@@ -1507,10 +1527,10 @@ impl Oxide {
 
     fn ws_windows(&self) -> Vec<usize> {
         let ws = self.cur_ws();
-        (0..self.wins.len()).filter(|&i| self.wins[i].ws == ws).collect()
+        (0..self.wins.len()).filter(|&i| self.wins[i].ws == ws && !self.tab_hidden(i)).collect()
     }
 
-    fn neighbor_of_focus(&self, dir: Dir) -> Option<(usize, usize)> {
+    pub(crate) fn neighbor_of_focus(&self, dir: Dir) -> Option<(usize, usize)> {
         let cur = self.focused_idx()?;
         let idxs = self.ws_windows();
         let rects: Vec<Rect> = idxs.iter().map(|&i| to_rect(self.wins[i].rect)).collect();
@@ -1744,6 +1764,11 @@ impl Oxide {
             Action::SetProfile(p) => self.set_profile(p),
             Action::Lock => self.lock_now(),
             Action::Quit => self.loop_signal.stop(),
+            Action::ToggleGroup => self.toggle_group(),
+            Action::MoveIntoGroup(d) => self.move_into_group(*d),
+            Action::GroupNext => self.group_cycle(1),
+            Action::GroupPrev => self.group_cycle(-1),
+            Action::LeaveGroup => self.leave_group(),
         }
     }
 
@@ -1838,6 +1863,7 @@ impl Oxide {
             whats_new: self.whats_new.clone(),
             super_held: self.super_held || self.overlay_until.is_some(),
             mode: self.active_mode.clone(),
+            groups: self.groups_info(),
             sticky: self.key_filter.sticky_names(),
             sticky_locked: self.key_filter.locked_names(),
             switcher: self.cycle.as_ref().filter(|_| self.config.floating.switcher).map(|(list, idx)| oxide_ipc::Switcher {

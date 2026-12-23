@@ -232,6 +232,8 @@ impl Oxide {
                 self.scrim.update(geo.size, [0.0, 0.0, 0.0, 0.38]);
                 out.push(SolidColorRenderElement::from_buffer(&self.scrim, (0, 0), scale, 1.0, Kind::Unspecified).into());
             }
+            // a tabbed group's strip of tabs sits above its shown member
+            self.tab_bar_elements(wi, dx, geo, scale, &mut out);
             self.window_elements(renderer, wi, dx, geo, scale, blur_tex.as_ref(), &mut out);
         }
         if !scrim_done {
@@ -342,7 +344,7 @@ impl Oxide {
                     continue;
                 }
                 for (i, w) in self.wins.iter().enumerate() {
-                    if w.ws == *ws && !w.visible && w.cur.w > 0.0 {
+                    if w.ws == *ws && !w.visible && w.cur.w > 0.0 && !self.tabs.hidden(w.uid) {
                         list.push((i, off));
                     }
                 }

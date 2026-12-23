@@ -55,6 +55,11 @@ const KINDS: &[Kind] = &[
     Kind { label: "Overview of all workspaces", group: "Workspaces", make: || Action::ToggleOverview },
     Kind { label: "Next / previous window (Alt+Tab)", group: "Windows", make: || Action::CycleWindows(1) },
     Kind { label: "Next window of the same app", group: "Windows", make: || Action::CycleAppWindows(1) },
+    Kind { label: "Make the window a tab group (or ungroup)", group: "Windows", make: || Action::ToggleGroup },
+    Kind { label: "Put a neighbour into this tab group", group: "Windows", make: || Action::MoveIntoGroup(Dir::Right) },
+    Kind { label: "Next tab of the group", group: "Windows", make: || Action::GroupNext },
+    Kind { label: "Previous tab of the group", group: "Windows", make: || Action::GroupPrev },
+    Kind { label: "Take the window out of its tab group", group: "Windows", make: || Action::LeaveGroup },
     Kind { label: "Tiling or floating windows", group: "Windows", make: || Action::ToggleWindowMode },
     Kind { label: "Snap window left (floating)", group: "Windows", make: || Action::SnapWindow("left".into()) },
     Kind { label: "Snap window right (floating)", group: "Windows", make: || Action::SnapWindow("right".into()) },
@@ -153,6 +158,7 @@ fn action_icon(a: &Action) -> &'static str {
         Action::ShowShortcuts => "keyboard-outline",
         Action::FocusWindow(_) | Action::CycleAppWindows(_) => "application-outline",
         Action::EnterMode(_) | Action::ExitMode => "keyboard-outline",
+        Action::ToggleGroup | Action::MoveIntoGroup(_) | Action::GroupNext | Action::GroupPrev | Action::LeaveGroup => "layers-triple-outline",
         Action::Chain(v) => v.first().map_or("console-line", action_icon),
     }
 }
@@ -209,6 +215,11 @@ fn describe(a: &Action) -> String {
         Action::EnterMode(m) if m.is_empty() => "Enter a mode (not set)".into(),
         Action::EnterMode(m) => format!("Enter the {m} mode"),
         Action::ExitMode => "Leave the mode".into(),
+        Action::ToggleGroup => "Make the window a tab group (again: ungroup)".into(),
+        Action::MoveIntoGroup(d) => format!("Put the window to the {} into this tab group", dir_name(*d)),
+        Action::GroupNext => "Next tab of the group".into(),
+        Action::GroupPrev => "Previous tab of the group".into(),
+        Action::LeaveGroup => "Take the window out of its tab group".into(),
         Action::Chain(v) if v.is_empty() => "Several actions (none yet)".into(),
         Action::Chain(v) => v.iter().map(describe).collect::<Vec<_>>().join(", then "),
     }
@@ -378,7 +389,7 @@ fn action_editor(ui: &mut Ui, id: usize, a: &mut Action) {
         Action::EnterMode(n) => {
             ui.add(egui::TextEdit::singleline(n).desired_width(200.0).hint_text("mode name, e.g. resize"));
         }
-        Action::FocusDir(d) | Action::MoveDir(d) | Action::FocusMonitor(d) | Action::MoveToMonitor(d) => dir_combo(ui, ("dir", id), d),
+        Action::FocusDir(d) | Action::MoveDir(d) | Action::FocusMonitor(d) | Action::MoveToMonitor(d) | Action::MoveIntoGroup(d) => dir_combo(ui, ("dir", id), d),
         Action::Workspace(n) | Action::MoveToWorkspace(n) => {
             ui.add(egui::DragValue::new(n).range(1..=99).prefix("number "));
         }

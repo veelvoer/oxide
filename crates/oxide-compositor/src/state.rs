@@ -114,6 +114,8 @@ pub struct Win {
     pub dim: SolidColorBuffer,
     pub border_el: Option<(PixelShaderElement, ElKey)>,
     pub shadow_el: Option<(PixelShaderElement, ElKey)>,
+    /// the tab strip above a tabbed group's shown member (one element per tab)
+    pub tab_els: Vec<(PixelShaderElement, ElKey)>,
 }
 
 /// Cache key deciding when a shader element needs its uniforms refreshed.
@@ -379,6 +381,8 @@ pub struct Oxide {
     pub space: Space<Window>,
     pub popups: PopupManager,
     pub wins: Vec<Win>,
+    /// tabbed window groups (Super+G): several windows in one tile, one shown (see tabs.rs)
+    pub tabs: oxide_layout::TabGroups,
     pub pending: Vec<Window>,
     pub monitors: Vec<Monitor>,
     pub focused_mon: usize,
@@ -604,6 +608,7 @@ impl Oxide {
             space: Space::default(),
             popups: PopupManager::default(),
             wins: vec![],
+            tabs: oxide_layout::TabGroups::new(),
             pending: vec![],
             monitors: vec![],
             focused_mon: 0,
