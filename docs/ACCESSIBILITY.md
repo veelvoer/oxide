@@ -5,7 +5,7 @@
 | Setting | What it does | Stored as |
 |---|---|---|
 | High contrast | Switches to the high-contrast palette (dark or light, following *Mode*). Turning it off brings back the palette you had before. | `[theme] preset = "high-contrast"`, the previous one in `contrast_return` |
-| Text size | 80 % to 160 % for the text in the bar, launcher and panels. | `[theme] text_scale` (0.8 to 1.6), written to `theme.json` as `text_scale` |
+| Text size | 80 % to 160 % for the text in the bar, launcher and panels (text that uses the shell's type tokens; some older labels keep a fixed size for now). | `[theme] text_scale` (0.8 to 1.6), written to `theme.json` as `text_scale` |
 | Reduce motion | Windows, panels and workspaces change without moving or zooming. The same switch as *Animations → Enabled*, inverted. | `[animations] enabled = false` |
 
 ## High contrast
@@ -29,6 +29,17 @@ The status colours (good, warn, bad, blue), the accent and the container pairs a
 * A custom accent is ignored while high contrast is on: an arbitrary colour could not be guaranteed readable.
 * With the *Material Expressive* style the colours stay as they are (Expressive normally rebuilds them from the
   accent); only the big round shapes are taken over.
+
+## Keyboard
+
+* Esc closes every popup (quick settings, notification centre, calendar, launcher).
+* In quick settings and panels, Tab moves between buttons, switches and sliders, a 2 px ring in the accent colour
+  shows which one has the focus, Space or Enter presses it, and arrows (Home/End) move a slider. Disabled controls
+  are dimmed.
+* Notification centre: Up/Down choose, Enter opens the whole message, Delete dismisses. Calendar: Left/Right change
+  the month, Home goes back to today.
+* Icon-only buttons in the bar and tray items show a tooltip after half a second.
+* `Super+/` lists every shortcut, searchable. The lock screen warns when Caps Lock is on.
 
 ## Own shells
 

@@ -21,7 +21,7 @@ of this once Oxide is installed.
 | NetworkManager (`nmcli`) | Wi-Fi page, network tile, VPN and airplane tiles, network icon in the bar | `network-manager` / `NetworkManager` / `networkmanager` |
 | BlueZ (`bluetoothctl`) | Bluetooth page and tile | `bluez` (+ `bluez-utils` on Arch) |
 | a polkit agent | apps asking for admin rights | `polkit-gnome`, `lxqt-policykit`, `polkit-kde-agent`, … |
-| `xdg-desktop-portal` + a backend | screen sharing, file pickers | `xdg-desktop-portal xdg-desktop-portal-gtk` |
+| `xdg-desktop-portal` + backends | screen sharing (needs the **wlr** backend and PipeWire), file pickers (gtk) | `xdg-desktop-portal xdg-desktop-portal-wlr xdg-desktop-portal-gtk` ([SCREEN-SHARING.md](SCREEN-SHARING.md)) |
 
 Everything except Quickshell and a terminal is optional: a missing tool only switches off the feature it serves.
 

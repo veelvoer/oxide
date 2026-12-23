@@ -27,7 +27,7 @@ Start with `oxide-ctl doctor` and the logs: `~/.cache/oxide/oxide.log` (composit
 | Quick settings: "Brightness: no built-in screen found" | normal on a desktop with external monitors (no backlight). On a laptop install `brightnessctl` and allow your user (`video` group or its udev rule) |
 | Screenshots fail | install `grim` and `slurp` |
 | X11 app does not start | install `xwayland`; `xwayland = true` in `[general]` |
-| Screen sharing or file pickers missing | install `xdg-desktop-portal` and a backend (gtk, kde or wlr) |
+| Screen sharing or file pickers missing | screen sharing needs `xdg-desktop-portal`, `xdg-desktop-portal-wlr` and PipeWire running; file pickers need the gtk (or kde) backend. `oxide-ctl doctor` checks them; see [SCREEN-SHARING.md](SCREEN-SHARING.md) |
 | Wrong colors after switching shells | *Settings → Theme*, pick a palette (an own shell uses *From wallpaper* by default) |
 | The theme does not follow my wallpaper | *Theme → Palette → From wallpaper*. With your own shell the background layer must be visible (not covered by a fullscreen window) for a moment after the wallpaper changes |
 | A setting reverted | with *Apply instantly* off, press **Save**. `oxide-ctl reload` re-reads the file, discarding unsaved changes |

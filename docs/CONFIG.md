@@ -103,9 +103,10 @@ Settings kept for a screen that is unplugged apply again when it returns.
 
 ## `[theme]`
 
-`preset` (`oxide`, `nord`, `gruvbox`, `catppuccin`, `tokyo`, `everforest`, `rose-pine`, or `auto` = from wallpaper),
-`mode` (`dark`/`light`), `accent` (`#rrggbb` to override), `roundness` (0–20), `kitty` (terminal follows theme),
-`apps` (recolor GTK/Qt). See [THEMING.md](THEMING.md).
+`preset` (`oxide`, `nord`, `gruvbox`, `catppuccin`, `tokyo`, `everforest`, `rose-pine`, `high-contrast`, or `auto` =
+from wallpaper), `mode` (`dark`/`light`), `accent` (exactly `#rrggbb` to override; anything else is ignored),
+`roundness` (0–20), `kitty` (terminal follows theme), `apps` (recolor GTK/Qt), `text_scale` (1.0; 0.8–1.6, the
+shell's text size, see [ACCESSIBILITY.md](ACCESSIBILITY.md)). See [THEMING.md](THEMING.md).
 
 ## `[shell]`, `[own]`, `[terminal]`
 
@@ -154,7 +155,9 @@ Groups of apps summoned and dismissed together with one key (`toggle_scratchpad`
 ## `[remote]`
 
 `enabled` (false): run `oxide-remoted` so paired phones can see and control this PC; `anywhere` (false): also over
-the internet (UPnP port forwarding, encrypted notes on `rendezvous`, default `https://ntfy.sh`); see [PHONE.md](PHONE.md).
+the internet (UPnP port forwarding, encrypted notes on `rendezvous`, default `https://ntfy.sh`); `phone_unlock` (false):
+let a phone with the *unlock* permission unlock this PC; `clipboard_sync` (false). Per-phone permissions and
+`allow_legacy_pairing` live in `remote.json` (Settings > Phone, or `oxide-remoted perm` / `legacy`); see [PHONE.md](PHONE.md).
 
 ## `[power]`
 
@@ -177,8 +180,11 @@ Oxide holds logind's lid-switch inhibitor while a lid action is set, so the syst
 
 ## `[update]`
 
-`auto` (true): look for a new version every few hours, build and install it at the lowest priority, show what
-changed at the next login; `repo` (`https://github.com/veelvoer/oxide`), `branch` (`main`). See [UPDATES.md](UPDATES.md).
+`auto` (false): look for a new release every six hours, build and install it at the lowest priority, show what
+changed at the next login; `repo` (`https://github.com/veelvoer/oxide`; https, ssh or `git@host:path` only), `branch`
+(`main`), `tagged_only` (true: only release tags, not the head of `branch`), `signing_key` (empty; the 40-hex
+fingerprint a release tag must be signed with), `verify_signatures` (false; true without a key accepts any key in
+your keyring). A preset never changes this section. See [UPDATES.md](UPDATES.md).
 
 ## `exec_once` and `env`
 
