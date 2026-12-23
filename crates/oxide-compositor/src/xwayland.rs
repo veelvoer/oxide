@@ -50,7 +50,9 @@ impl Oxide {
             &self.display_handle,
             None,
             std::env::var("LD_LIBRARY_PATH").ok().map(|v| ("LD_LIBRARY_PATH".to_string(), v)),
-            true,
+            // No abstract socket: it belongs to the network namespace, so a Flatpak without any X11 permission could connect
+            // to it and read every X11 window and its keys. /tmp/.X11-unix is not visible in such a sandbox.
+            false,
             Stdio::null(),
             Stdio::inherit(),
             |_| (),
