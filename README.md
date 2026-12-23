@@ -66,6 +66,7 @@ Pick **Oxide** in your login manager, or run `oxide-session` from a TTY. Full in
 | [Settings](docs/SETTINGS.md) | What each settings page does |
 | [Window options & rules](docs/WINDOW-OPTIONS.md) | `Super+O` and the window rules behind it |
 | [Overview, scratchpads, HUD](docs/WORKFLOW.md) | `Super+Tab`, groups of apps, zero-bar mode, smart tiling, telemetry borders, config errors |
+| [Screen sharing](docs/SCREEN-SHARING.md) | Share a screen in browsers, Discord, OBS, Zoom: the portals it needs and how to check them |
 | [Phone app](docs/PHONE.md) | Pair your phone, see and control the PC, Wake-on-LAN |
 | [Updates](docs/UPDATES.md) | Automatic updates and what they do |
 | [Oxide Remote for Windows](docs/WINDOWS.md) | The phone app with a Windows PC (no Oxide needed) |

@@ -17,6 +17,7 @@ pub mod import_hyprlua;
 pub mod import_niri;
 pub mod import_sway;
 pub mod material;
+pub mod portals;
 pub mod theme;
 
 /// Workspace id used for the special (scratchpad) workspace.

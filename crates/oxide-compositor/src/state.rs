@@ -852,11 +852,9 @@ impl Oxide {
                     let _ = std::fs::create_dir_all(conf.join("systemd/user"));
                     fresh = std::fs::write(&unit, "[Unit]\nDescription=Oxide graphical session\nBindsTo=graphical-session.target\nWants=graphical-session-pre.target\nAfter=graphical-session-pre.target\n").is_ok();
                 }
-                let portals = conf.join("xdg-desktop-portal/oxide-portals.conf");
-                if !portals.exists() {
-                    let _ = std::fs::create_dir_all(conf.join("xdg-desktop-portal"));
-                    let _ = std::fs::write(&portals, "[preferred]\ndefault=gtk\n");
-                }
+                // screen sharing and screenshots through xdg-desktop-portal-wlr (it uses Oxide's wlr-screencopy) when it
+                // is installed, the rest through gtk/kde/gnome; and how the screen to share is chosen
+                oxide_config::portals::write_configs(&conf);
                 if fresh {
                     let _ = std::process::Command::new("systemctl").args(["--user", "daemon-reload"]).status();
                 }
@@ -864,7 +862,7 @@ impl Oxide {
             // the services must see the Wayland display: import it first, then start the target
             let _ = std::process::Command::new("sh")
                 .arg("-c")
-                .arg("timeout 10 dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XCURSOR_THEME XCURSOR_SIZE 2>/dev/null; timeout 10 systemctl --user start oxide-session.target")
+                .arg("timeout 10 dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XCURSOR_THEME XCURSOR_SIZE 2>/dev/null; timeout 10 systemctl --user start oxide-session.target; timeout 10 systemctl --user try-restart xdg-desktop-portal-wlr.service 2>/dev/null")
                 .env("WAYLAND_DISPLAY", &wayland_socket)
                 .status();
         });
