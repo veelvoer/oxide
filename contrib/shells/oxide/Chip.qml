@@ -8,6 +8,12 @@ Rectangle {
     property bool on: false
     property bool danger: false
     signal clicked()
+    // keyboard: Tab reaches it, Space / Enter press it; disabled: dimmed and inert
+    activeFocusOnTab: true
+    Keys.onPressed: e => {
+        if (e.key === Qt.Key_Space || e.key === Qt.Key_Return || e.key === Qt.Key_Enter) { root.clicked(); e.accepted = true; }
+    }
+    opacity: enabled ? 1 : 0.38
 
     implicitHeight: 30
     implicitWidth: row.implicitWidth + 20
@@ -58,4 +64,5 @@ Rectangle {
         onClicked: root.clicked()
     }
     Elastic { radius: root.radius }
+    FocusRing {}
 }

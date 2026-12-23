@@ -12,6 +12,23 @@ Item {
     signal moved(real v)
     signal iconClicked()
     implicitHeight: Theme.expressive ? 40 : 34
+    // keyboard: Tab reaches it, Left / Right (Down / Up) move it 5 %, Home / End go to the ends, Space / Enter mute
+    // (the icon's click); disabled: dimmed and inert
+    activeFocusOnTab: true
+    Keys.onPressed: e => {
+        const step = (e.modifiers & Qt.ShiftModifier) ? 0.01 : 0.05;
+        let v = -1;
+        if (e.key === Qt.Key_Left || e.key === Qt.Key_Down) v = root.value - step;
+        else if (e.key === Qt.Key_Right || e.key === Qt.Key_Up) v = root.value + step;
+        else if (e.key === Qt.Key_Home) v = 0;
+        else if (e.key === Qt.Key_End) v = 1;
+        else if (e.key === Qt.Key_Space || e.key === Qt.Key_Return || e.key === Qt.Key_Enter) { root.iconClicked(); e.accepted = true; return; }
+        else return;
+        root.moved(Math.max(0, Math.min(1, Math.round(v * 100) / 100)));
+        e.accepted = true;
+    }
+    opacity: enabled ? 1 : 0.38
+    HoverHandler { id: hover }
 
     // Expressive (Material 3): filled part, a gap, a tall handle, a gap, the rest; the handle thins while dragged
     Item {
@@ -39,7 +56,7 @@ Item {
             width: Math.max(0, parent.width - x)
             visible: width > 1
             roundLeft: false
-            color: Theme.secondaryContainer
+            color: hover.hovered ? Qt.tint(Theme.secondaryContainer, Theme.alpha(Theme.text, 0.06)) : Theme.secondaryContainer
             Behavior on x { NumberAnimation { duration: m3drag.pressed ? 0 : Theme.normal; easing.type: Easing.OutCubic } }
             // the end stop
             Rectangle { width: 4; height: 4; radius: 2; anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter } color: root.fill; opacity: 0.8 }
@@ -79,7 +96,8 @@ Item {
         anchors { left: parent.left; top: parent.top; bottom: parent.bottom; right: parent.right; rightMargin: root.showValue ? 46 : 0 }
         // a pill when the theme is round, squarer as roundness goes down
         radius: Math.min(height / 2, Theme.roundness * 2.2)
-        color: Theme.raised
+        color: hover.hovered ? Theme.surfaceHighest : Theme.raised
+        Behavior on color { ColorAnimation { duration: Theme.fast } }
         Rectangle {
             // its own rounded ends (clipping would cut square corners); never narrower than its radius * 2
             readonly property real frac: root.muted ? 0 : root.value
@@ -119,5 +137,9 @@ Item {
         text: root.muted ? "Muted" : Math.round(root.value * 100) + "%"
         color: Theme.muted
         font { pixelSize: 12; weight: Font.Medium }
+    }
+    FocusRing {
+        anchors.rightMargin: root.showValue ? 46 - 3 : -3
+        baseRadius: Theme.expressive ? height / 2 : track.radius
     }
 }

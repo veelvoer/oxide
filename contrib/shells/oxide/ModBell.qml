@@ -10,6 +10,7 @@ Item {
         anchors.fill: parent
         icon: shell && shell.dnd ? "bell-off-outline" : "bell-outline"
         tint: shell && shell.notificationCount > 0 ? Theme.text : Theme.muted
+        tip: "Notifications"
         onClicked: shell.toggleNotifications(true)
     }
     Rectangle {

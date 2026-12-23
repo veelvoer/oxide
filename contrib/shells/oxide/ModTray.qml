@@ -31,6 +31,7 @@ Row {
             // icon that could not be loaded: a quiet placeholder instead of the checkerboard
             Icon { anchors.centerIn: parent; visible: img.status !== Image.Ready; name: "apps"; size: 16; color: Theme.muted }
             HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
+            Tip { window: root.window; hovered: hover.hovered; text: slot.modelData.tooltipTitle || slot.modelData.title || "" }
             TapHandler { acceptedButtons: Qt.LeftButton; onTapped: slot.modelData.onlyMenu ? slot.modelData.display(root.window, slot.x, slot.height) : slot.modelData.activate() }
             TapHandler { acceptedButtons: Qt.RightButton; onTapped: if (slot.modelData.hasMenu) slot.modelData.display(root.window, slot.mapToItem(null, 0, 0).x, slot.height + 8) }
         }

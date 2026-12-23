@@ -6,6 +6,9 @@ Pop {
     id: root
     required property var shell
     closeOnLeave: true
+    // keyboard: Escape closes, Up / Down move through the list, Delete dismisses the chosen one
+    wantsKeyboard: true
+    onShownChanged: if (shown) { list.currentIndex = -1; list.forceActiveFocus(); }
     place: "top-right"
     contentWidth: 380
     contentHeight: 56 + Math.min(7, Math.max(list.count, 1)) * 70 + 12
@@ -35,7 +38,12 @@ Pop {
             width: parent.width - 24
             height: Math.min(7, Math.max(count, 1)) * 70
             clip: true
+            focus: true
+            keyNavigationEnabled: true
+            currentIndex: -1
+            highlightMoveDuration: Theme.fast
             model: root.shell.allNotifications
+            Keys.onDeletePressed: if (currentIndex >= 0 && currentItem) root.shell.dismissNotification(currentItem.modelData.uid)
             delegate: Item {
                 id: nrow
                 required property var modelData
@@ -43,6 +51,13 @@ Pop {
                 width: list.width
                 height: 70
                 Arrive { when: root.shown; order: nrow.index + 1 }
+                // the row chosen with the keyboard
+                Rectangle {
+                    anchors.fill: parent
+                    radius: Theme.rBox
+                    color: nrow.ListView.isCurrentItem && list.activeFocus ? Theme.raised : Theme.clear(Theme.raised)
+                    Behavior on color { ColorAnimation { duration: Theme.fast } }
+                }
                 Column {
                     x: 4; y: 8
                     width: parent.width - 8 - 34
