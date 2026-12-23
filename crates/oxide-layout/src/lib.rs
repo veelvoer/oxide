@@ -1,6 +1,9 @@
 //! Pure tiling geometry: no Wayland dependencies, fully unit-testable.
 use oxide_config::{Dir, LayoutKind};
 
+pub mod tabs;
+pub use tabs::{TabGroup, TabGroups};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Rect {
     pub x: i32,
