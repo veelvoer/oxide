@@ -20,13 +20,15 @@ use tracing::{error, warn};
 
 use crate::state::{Oxide, WinitData};
 
-use crate::render::{clear, OutputElement};
+use crate::render::{clear, MirrorElement, OutputElement};
+use oxide_config::displays::Role;
 use smithay::backend::renderer::element::utils::{Relocate, RelocateRenderElement};
 
 smithay::render_elements! {
     /// An output's elements moved to that output's place in the one big test window.
     pub ShiftedElement<=GlesRenderer>;
     Inner = RelocateRenderElement<OutputElement>,
+    Mirror = RelocateRenderElement<MirrorElement>,
 }
 
 
@@ -47,12 +49,15 @@ pub fn run(config: Config) -> Result<(), Box<dyn std::error::Error>> {
     // like real monitors: outputs without a flip, composited (and flipped) once. OXIDE_NORMAL=1 does that for one monitor too.
     let multi = n_outputs > 1 || std::env::var_os("OXIDE_NORMAL").is_some();
     let each = smithay::utils::Size::<i32, smithay::utils::Physical>::from((size.w / n_outputs, size.h));
-    let mode = Mode { size: if multi { each } else { size }, refresh: 60_000 };
+    // OXIDE_LAST_SIZE=600x400 gives the last of several monitors another size (to see mirroring fit the picture)
+    let last_size = std::env::var("OXIDE_LAST_SIZE").ok().and_then(|v| v.split_once('x').and_then(|(a, b)| Some((a.parse::<i32>().ok()?, b.parse::<i32>().ok()?))));
+    let last_size = last_size.filter(|&(w, h)| n_outputs > 1 && w > 0 && h > 0);
     let mut outputs: Vec<Output> = vec![];
     for i in 0..n_outputs {
+        let mode = Mode { size: if multi { each } else { size }, refresh: 60_000 };
+        let mode = last_size.filter(|_| i + 1 == n_outputs).map_or(mode, |s| Mode { size: s.into(), ..mode });
         let name = if i == 0 { "winit".to_string() } else { format!("winit-{}", i + 1) };
         let o = Output::new(name, PhysicalProperties { size: (0, 0).into(), subpixel: Subpixel::Unknown, make: "Oxide".into(), model: "Winit".into() });
-        let _global = o.create_global::<Oxide>(&dh);
         // a single window keeps the old (flipped) arrangement; several monitors are flipped once, when composited
         let transform = if multi { Transform::Normal } else { Transform::Flipped180 };
         o.change_current_state(Some(mode), Some(transform), None, Some((i * mode.size.w, 0).into()));
@@ -77,9 +82,12 @@ pub fn run(config: Config) -> Result<(), Box<dyn std::error::Error>> {
     }
     state.shm_state.update_formats(backend.renderer().shm_formats());
 
-    for (i, o) in outputs.iter().enumerate() {
-        state.add_monitor(o.clone(), (i as i32 * mode.size.w, 0));
+    state.winit_outputs = outputs.iter().map(|o| (o.clone(), Role::On)).collect();
+    for o in &outputs {
+        state.enable_output(o);
     }
+    state.sync_outputs();
+    state.apply_monitors();
     let damage_tracker = if multi {
         OutputDamageTracker::new(size, 1.0, Transform::Flipped180)
     } else {
@@ -97,6 +105,7 @@ pub fn run(config: Config) -> Result<(), Box<dyn std::error::Error>> {
             let each = smithay::utils::Size::<i32, smithay::utils::Physical>::from((size.w / n_outputs, size.h));
             for (i, o) in outputs.iter().enumerate() {
                 let mode = Mode { size: if multi { each } else { size }, refresh: 60_000 };
+                let mode = last_size.filter(|_| i + 1 == outputs.len()).map_or(mode, |s| Mode { size: s.into(), ..mode });
                 o.change_current_state(Some(mode), None, None, Some((i as i32 * mode.size.w, 0).into()));
                 o.set_preferred(mode);
             }
@@ -156,6 +165,14 @@ impl Oxide {
                     let scale = smithay::utils::Scale::from(o.current_scale().fractional_scale());
                     let off: smithay::utils::Point<i32, smithay::utils::Physical> = geo.loc.to_physical_precise_round(scale);
                     all.extend(self.build_elements(renderer, o).into_iter().map(|e| ShiftedElement::from(RelocateRenderElement::from_element(e, off, Relocate::Relative))));
+                }
+                // a mirror is no part of the desktop: its picture goes to the right of it
+                let mirrors: Vec<(Output, String)> = self.winit_outputs.iter().filter_map(|(o, r)| if let Role::Mirror(s) = r { Some((o.clone(), s.clone())) } else { None }).collect();
+                let mut x = outputs.iter().filter_map(|o| self.space.output_geometry(o)).map(|g| g.loc.x + g.size.w).max().unwrap_or(0);
+                for (o, source) in mirrors {
+                    let (Some(source), Some(mode)) = (self.monitor_output(&source), o.current_mode()) else { continue };
+                    all.extend(self.mirror_elements(renderer, &source, &o).into_iter().map(|e| ShiftedElement::from(RelocateRenderElement::from_element(e, (x, 0), Relocate::Relative))));
+                    x += mode.size.w;
                 }
                 damage_tracker.render_output(renderer, &mut fb, age, &all, clear()).map(|r| r.damage.cloned()).map_err(render_err)
             }

@@ -5,6 +5,7 @@ mod ownpage;
 mod syntax;
 mod termpage;
 mod pages;
+mod displayspage;
 mod accountspage;
 mod phonepage;
 mod presetpage;
@@ -23,7 +24,7 @@ use std::time::{Duration, Instant};
 
 use eframe::egui::{self, vec2, Align2, Color32, RichText, Sense, Stroke};
 use oxide_config::Config;
-use oxide_ipc::{call, OutputInfo, Request, Response};
+use oxide_ipc::{call, DisplayInfo, OutputInfo, Request, Response};
 
 use theme::*;
 use widgets::*;
@@ -113,6 +114,9 @@ pub struct App {
     pub live: bool,
     pub connected: bool,
     pub outputs: Vec<OutputInfo>,
+    /// Every connected screen with its modes, also the ones that are off.
+    pub displays: Vec<DisplayInfo>,
+    display_test: Option<displayspage::DisplayTest>,
     toast: Option<(String, Instant)>,
     last_poll: Instant,
     pub shortcuts: shortcuts::State,
@@ -169,6 +173,8 @@ impl App {
             live: true,
             connected: false,
             outputs: vec![],
+            displays: vec![],
+            display_test: None,
             toast,
             last_poll: Instant::now() - Duration::from_secs(60),
             shortcuts: Default::default(),
@@ -267,6 +273,7 @@ impl App {
             Ok(Response::State { state }) => {
                 self.connected = true;
                 self.outputs = state.outputs;
+                self.displays = displayspage::fetch(&self.outputs);
             }
             _ => self.connected = false,
         }
@@ -274,6 +281,9 @@ impl App {
 
     fn push_live(&mut self) {
         if !self.live || self.cfg == self.sent {
+            return;
+        }
+        if self.display_change_is_risky() && self.start_display_test() {
             return;
         }
         match call(&Request::SetConfig { config: Box::new(self.cfg.clone()) }) {
@@ -303,9 +313,17 @@ impl App {
     }
 
     pub fn save(&mut self) {
+        // display settings are written once they are confirmed (which calls this again)
+        if self.display_test.is_some() || (self.display_change_is_risky() && self.start_display_test()) {
+            return;
+        }
         match self.write_merged() {
             Ok(()) => {
                 self.saved = self.cfg.clone();
+                if !self.live {
+                    // the compositor takes it over from the file
+                    self.sent = self.cfg.clone();
+                }
                 self.say("Saved");
             }
             Err(e) => self.say(format!("Could not save: {e}")),
@@ -499,7 +517,7 @@ impl App {
     }
 
     fn unsaved_bar(&mut self, ctx: &egui::Context) {
-        let t = tween(ctx, "dirty_bar", self.dirty() as u8 as f32, 0.28);
+        let t = tween(ctx, "dirty_bar", (self.dirty() && self.display_test.is_none()) as u8 as f32, 0.28);
         if t < 0.01 {
             return;
         }
@@ -561,6 +579,8 @@ impl App {
 
 impl eframe::App for App {
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        // closed instead of answered
+        self.end_display_test(false);
         if self.dirty() && self.live {
             self.autosave();
         }
@@ -630,7 +650,7 @@ impl eframe::App for App {
                             Page::Layout => pages::layout(self, ui),
                             Page::Animations => pages::animations(self, ui),
                             Page::Input => pages::input(self, ui),
-                            Page::Displays => pages::displays(self, ui),
+                            Page::Displays => displayspage::page(self, ui),
                             Page::Shortcuts => shortcuts::page(self, ui),
                             Page::Apps => pages::apps(self, ui),
                             Page::Terminal => termpage::page(self, ui),
@@ -648,10 +668,11 @@ impl eframe::App for App {
         self.push_live();
         // with "Apply instantly" on, every change is also kept: nothing is lost when the window closes.
         // (not while a slider or drag is in progress, to avoid writing the file on every frame)
-        if self.live && self.dirty() && (self.cfg == self.sent || !self.connected) && !ctx.input(|i| i.pointer.any_down()) {
+        if self.live && self.dirty() && self.display_test.is_none() && (self.cfg == self.sent || !self.connected) && !ctx.input(|i| i.pointer.any_down()) {
             self.autosave();
         }
         self.unsaved_bar(&ctx);
+        self.display_test_dialog(&ctx);
         self.toast(&ctx);
     }
 }

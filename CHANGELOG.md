@@ -109,6 +109,11 @@ a real network or sound device, screen sharing in a live call, and the watch app
   *Settings → Config → Import* with a preview. See [docs/GETTING-STARTED.md](docs/GETTING-STARTED.md).
 * **Session restore** (opt-in, *Settings → Desktop → Reopen programs at login*): the programs open when you log out
   come back on their workspace. `oxide-ctl session save|show|clear`.
+* **Displays:** pick the resolution and refresh rate from what the screen offers, see its make and model, turn a screen
+  off (one always stays on, also when the enabled one is unplugged) or let it show the same as another one. A change
+  that could leave you with a black screen goes back after 15 seconds unless you keep it. `oxide-ctl displays` lists the
+  screens and modes; new keys `disabled` and `mirror` in [`[[monitor]]`](docs/CONFIG.md#monitor). A size the screen does
+  not offer now uses its recommended mode. Not tried on real screens yet.
 
 ### Under the hood
 

@@ -1718,7 +1718,8 @@ impl Oxide {
             Action::ToggleWindowMode => {
                 let mut c = self.user_config.clone();
                 c.general.floating_mode = !c.general.floating_mode;
-                let _ = c.save();
+                // display settings that are only being tried are not written
+                let _ = oxide_config::Config { monitors: self.confirmed_monitors(), ..c.clone() }.save();
                 self.config_mtime = crate::confwatch::mtime();
                 self.apply_config(c);
             }
