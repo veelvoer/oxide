@@ -3,8 +3,8 @@
 //   { "position": "top"|"bottom", "style": "flat"|"island"|"floating", "height": 36, "margin": 6, "radius": 8, "opacity": 0.96,
 //     "left": [ {"id": "launcher"}, {"id": "workspaces", "style": "numbers"} ],
 //     "center": [ {"id": "clock", "seconds": false} ], "right": [ {"id": "tray"}, {"id": "status"} ] }
-// Every module is a file named Mod<Id>.qml in this folder; add your own by dropping a new file in and
-// putting its id into the lists.
+// Every module is a file named Mod<Id>.qml in this folder; to add your own, drop a new file in, add its id to
+// `known` in Lane.qml and put the id into the lists. Module "scale" is a percentage, 70-160.
 pragma Singleton
 import Quickshell
 import Quickshell.Io
