@@ -7,20 +7,30 @@ use oxide_config::Action;
 use oxide_ipc::{call, Request, Response};
 
 fn usage() -> ! {
-    eprintln!("usage: oxide-ctl <input ...|restart-shell|subscribe|get-config|reload|unlock|lock|state|set <config.toml>|import-hyprland [file] [--write [--yes]]|dispatch <json-action>|exec <cmd>|workspace <n>|rule <app> k=v..|terminal [cmd]|files|ipc <target> <fn>|mods [list|enable|disable|remove] |preset <list|save|show|use|delete> [name] [--yes|--safe]|session <console|desktop> [--no-restart]|layout <list|save|load|delete> [name]|doctor|edit-config [line]|signal <busy|error|ok|clear> [--pid N]|default-config|quit>");
+    eprintln!("usage: oxide-ctl <input ...|restart-shell|subscribe|get-config|reload|unlock|lock|state|set <config.toml>|import <hyprland|sway|i3|niri> [file] [--write [--yes]]|dispatch <json-action>|exec <cmd>|workspace <n>|rule <app> k=v..|terminal [cmd]|files|ipc <target> <fn>|mods [list|enable|disable|remove] |preset <list|save|show|use|delete> [name] [--yes|--safe]|session <console|desktop> [--no-restart]|layout <list|save|load|delete> [name]|doctor|edit-config [line]|signal <busy|error|ok|clear> [--pid N]|default-config|quit>");
     std::process::exit(2)
 }
 
-fn import_hyprland(args: &[String]) -> ! {
+/// `oxide-ctl import <hyprland|sway|i3|niri> [file] [--write [--yes]]`: print the converted config, or write it.
+/// Writing lists every command the import would run (at login, on keys) and needs --yes or a "y" on the terminal.
+fn import_cmd(args: &[String]) -> ! {
+    use oxide_config::import_common::{self, Source};
+    let Some(source) = args.first().and_then(|s| Source::parse(s)) else {
+        let found: Vec<String> = import_common::detect().iter().map(|(s, p)| format!("  {} ({})", s.name().to_lowercase(), p.display())).collect();
+        eprintln!("usage: oxide-ctl import <hyprland|sway|i3|niri> [file] [--write [--yes]]");
+        if !found.is_empty() {
+            eprintln!("configs found on this machine:\n{}", found.join("\n"));
+        }
+        std::process::exit(2)
+    };
+    let args = &args[1..];
     let write = args.iter().any(|a| a == "--write");
-    let path = args.iter().find(|a| !a.starts_with("--")).cloned().unwrap_or_else(|| {
-        format!("{}/.config/hypr/hyprland.conf", std::env::var("HOME").unwrap_or_default())
-    });
-    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| {
-        eprintln!("cannot read {path}: {e}");
+    let path = args.iter().find(|a| !a.starts_with("--")).map(std::path::PathBuf::from);
+    let (path, imported) = import_common::import_file(source, path.as_deref()).unwrap_or_else(|e| {
+        eprintln!("{e}");
         std::process::exit(1)
     });
-    let imported = oxide_config::hyprland::import(&text);
+    eprintln!("read {}", path.display());
     for s in &imported.skipped {
         eprintln!("skipped: {s}");
     }
@@ -28,8 +38,7 @@ fn import_hyprland(args: &[String]) -> ! {
     if write {
         // what the import would run: commands at login, keys bound to commands, environment variables
         let current = oxide_config::Config::load().unwrap_or_default();
-        let mut rep = oxide_config::risk::RiskReport::default();
-        oxide_config::risk::config_risks(&current, &imported.config, &mut rep);
+        let rep = import_common::risks(&current, &imported.config);
         if !rep.is_empty() {
             eprintln!("The imported configuration would run these:\n{}", rep.to_text());
             if !(args.iter().any(|a| a == "--yes") || confirm("Write it anyway?")) {
@@ -237,8 +246,11 @@ fn main() {
             }
         }
     }
-    if a.first().map(String::as_str) == Some("import-hyprland") {
-        import_hyprland(&a[1..]);
+    match a.first().map(String::as_str) {
+        Some("import") => import_cmd(&a[1..]),
+        // the older name, kept working
+        Some("import-hyprland") => import_cmd(&[&["hyprland".to_string()], &a[1..]].concat()),
+        _ => {}
     }
     match a.first().map(String::as_str) {
         Some("launcher") => launcher(),

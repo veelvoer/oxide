@@ -874,22 +874,7 @@ pub fn config(app: &mut App, ui: &mut Ui) {
             }
         });
     });
-    card(ui, "Import", |ui| {
-        row(ui, "From Hyprland", "Reads ~/.config/hypr/hyprland.conf and converts what it can. Nothing is saved until you press Save.", true, |ui| {
-            if ghost_button(ui, "Import").clicked() {
-                let path = format!("{}/.config/hypr/hyprland.conf", std::env::var("HOME").unwrap_or_default());
-                match std::fs::read_to_string(&path) {
-                    Ok(text) => {
-                        let imp = oxide_config::hyprland::import(&text);
-                        let skipped = imp.skipped.len();
-                        app.cfg = imp.config;
-                        app.say(format!("Imported. {skipped} lines could not be converted."));
-                    }
-                    Err(_) => app.say("No hyprland.conf found (newer Lua configs cannot be imported)"),
-                }
-            }
-        });
-    });
+    import_card(app, ui);
     card(ui, "Reset", |ui| {
         row(ui, "Back to defaults", "Restores every setting. You can still discard this before saving.", true, |ui| {
             if app.confirm_reset {
@@ -906,6 +891,95 @@ pub fn config(app: &mut App, ui: &mut Ui) {
             }
         });
     });
+}
+
+/// A converted config waiting for the user to look at it before it replaces the settings.
+#[derive(Clone)]
+struct PendingImport {
+    from: String,
+    config: oxide_config::Config,
+    skipped: Vec<String>,
+    /// what it would run (at login, on keys, environment), as text; empty when nothing
+    runs: String,
+}
+
+/// Import from Hyprland (hyprland.lua or .conf), sway, i3 or niri: only the configs found on this machine are offered.
+/// Preview first: what could not be converted and every command it would run; nothing changes until "Use it".
+fn import_card(app: &mut App, ui: &mut Ui) {
+    use oxide_config::import_common::{self, Source};
+    let id = egui::Id::new("config-import");
+    // look for config files now and then, not every frame
+    let found: Vec<(Source, std::path::PathBuf)> = match ui.data(|d| d.get_temp::<(std::time::Instant, Vec<(Source, std::path::PathBuf)>)>(id)) {
+        Some((at, f)) if at.elapsed().as_secs() < 5 => f,
+        _ => import_common::detect(),
+    };
+    ui.data_mut(|d| d.insert_temp(id, (std::time::Instant::now(), found.clone())));
+    let pending_id = id.with("pending");
+    let mut pending: Option<PendingImport> = ui.data(|d| d.get_temp(pending_id)).flatten();
+    card(ui, "Import", |ui| {
+        if found.is_empty() {
+            row(ui, "From another window manager", "No Hyprland, sway, i3 or niri config was found in ~/.config.", true, |_| {});
+        }
+        let n = found.len();
+        for (i, (source, path)) in found.iter().enumerate() {
+            let help = format!("Reads {} and converts what it can. You see what it would run before anything changes.", path.display());
+            row(ui, &format!("From {}", source.name()), &help, i + 1 == n && pending.is_none(), |ui| {
+                if ghost_button(ui, "Preview").clicked() {
+                    match import_common::import_file(*source, Some(path)) {
+                        Ok((_, imp)) => {
+                            let rep = import_common::risks(&app.cfg, &imp.config);
+                            pending = Some(PendingImport {
+                                from: source.name().to_string(),
+                                config: imp.config,
+                                skipped: imp.skipped,
+                                runs: if rep.is_empty() { String::new() } else { rep.to_text() },
+                            });
+                        }
+                        Err(e) => app.say(e),
+                    }
+                }
+            });
+        }
+        let mut close = false;
+        if let Some(p) = &pending {
+            let summary = format!(
+                "{} key bindings, {} window rules, {} startup commands. {} line{} could not be converted.",
+                p.config.binds.len(),
+                p.config.rules.len(),
+                p.config.exec_once.len(),
+                p.skipped.len(),
+                if p.skipped.len() == 1 { "" } else { "s" }
+            );
+            row(ui, &format!("Import from {}?", p.from), &summary, false, |ui| {
+                if ghost_button(ui, "Cancel").clicked() {
+                    close = true;
+                }
+                ui.add_space(6.0);
+                if primary_button(ui, "Use it").clicked() {
+                    app.cfg = p.config.clone();
+                    app.say(format!("Imported from {}. Not saved yet: press Save to keep it.", p.from));
+                    close = true;
+                }
+            });
+            egui::ScrollArea::vertical().id_salt("config-import-preview").max_height(220.0).show(ui, |ui| {
+                if p.runs.is_empty() {
+                    note(ui, "It runs no commands.");
+                } else {
+                    note(ui, "It would run these:");
+                    ui.label(RichText::new(&p.runs).monospace().small());
+                }
+                if !p.skipped.is_empty() {
+                    note(ui, "Not converted (Oxide has no equivalent, or the line was not understood):");
+                    ui.label(RichText::new(p.skipped.join("\n")).monospace().small().color(MUTED()));
+                }
+            });
+            ui.add_space(8.0);
+        }
+        if close {
+            pending = None;
+        }
+    });
+    ui.data_mut(|d| d.insert_temp(pending_id, pending));
 }
 
 /// The two tiling styles as picture cards: a small drawing of the layout, its name and one line about it.
