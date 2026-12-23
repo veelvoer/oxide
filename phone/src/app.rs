@@ -453,6 +453,7 @@ impl App {
         ui::begin_frame(&ctx, self.epoch);
         self.refresh_platform();
         self.poll(&ctx);
+        self.opened_with_link();
         let p = pal();
         let full_rect = ui.max_rect();
         ui.painter().rect_filled(full_rect, 0.0, p.bg);
@@ -501,6 +502,28 @@ impl App {
         self.overlays(&ctx);
     }
 
+    /// The camera app scanned the PC's QR code: the link is filled in on the pairing page. It is not used by itself, a web
+    /// page can open such a link too: the user presses Pair.
+    fn opened_with_link(&mut self) {
+        let link = platform::take_pair_link();
+        if link.is_empty() {
+            return;
+        }
+        match oxide_remote_proto::handshake::parse_pair_link(&link) {
+            Some(_) => {
+                self.close_pc();
+                self.pairing = None;
+                self.pair_error = None;
+                self.manual_host = link;
+                self.page = Page::Add;
+            }
+            None => {
+                self.page = Page::Add;
+                self.pair_error = Some("This pairing link is incomplete or from a newer Oxide. Scan the QR code again.".into());
+            }
+        }
+    }
+
     fn back(&mut self) {
         if self.confirm.take().is_some() || self.sheet.take().is_some() {
             return;
@@ -516,7 +539,8 @@ impl App {
                 self.page = Page::Home;
             }
             Page::Settings => self.page = Page::Home,
-            _ => {}
+            // nothing further back: to the phone's home screen
+            _ => platform::to_background(),
         }
     }
 
@@ -1232,13 +1256,13 @@ impl App {
                 }
                 if state == 1 {
                     ui.add_space(8.0);
-                    if let Some((code, left)) = crate::bridge::pairing_code() {
+                    if let Some((code, left)) = crate::bridge::pairing_code(&self.store.dir) {
                         ui.label(RichText::new("Type this code on the watch").size(13.5).color(p.muted));
                         ui.label(RichText::new(format!("{} {}", &code[..3], &code[3..])).font(semibold(32.0)).color(p.accent));
                         ui.label(RichText::new(format!("valid for {left} s")).size(12.5).color(p.muted));
                         ui.ctx().request_repaint_after(Duration::from_millis(500));
                     } else if tap(&ui::button(ui, Kind::Tonal, Some(ic::WATCH), "Pair a watch", 0.0)) {
-                        crate::bridge::start_pairing();
+                        crate::bridge::start_pairing(&self.store.dir);
                     }
                     for w in crate::bridge::watches(&self.store.dir) {
                         ui.add_space(4.0);

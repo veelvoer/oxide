@@ -5,7 +5,7 @@ fn main() {
     let dir = std::path::PathBuf::from(a.next().expect("data dir"));
     let port: u16 = a.next().and_then(|p| p.parse().ok()).unwrap_or(47900);
     let l = std::net::TcpListener::bind(("127.0.0.1", port)).expect("port");
-    println!("bridge on 127.0.0.1:{port}; pairing code: {}", oxide_remote::bridge::start_pairing());
+    println!("bridge on 127.0.0.1:{port}; pairing code: {}", oxide_remote::bridge::start_pairing(&dir));
     for s in l.incoming().flatten() {
         let (d, w) = (dir.clone(), s.try_clone().expect("clone"));
         std::thread::spawn(move || oxide_remote::bridge::serve(&d, "Test phone", s, w));

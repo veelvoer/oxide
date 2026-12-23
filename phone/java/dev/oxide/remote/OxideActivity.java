@@ -83,6 +83,8 @@ public class OxideActivity extends NativeActivity {
         });
         lightBars(!isDark());
         handleInstallIntent(getIntent());
+        // a restored activity gets its old intent again: that link was handled already
+        if (state == null) handlePairLink(getIntent());
         if (getSharedPreferences("bridge", MODE_PRIVATE).getBoolean("on", false)) applyBridge();
     }
 
@@ -90,6 +92,42 @@ public class OxideActivity extends NativeActivity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         handleInstallIntent(intent);
+        handlePairLink(intent);
+    }
+
+    /**
+     * The app is closed (swiped away, or finished). NativeActivity.onDestroy waits on the UI thread until the Rust thread
+     * has ended, but its event loop (winit) does not end on this event: Android then reported "Oxide Remote isn't
+     * responding" and killed the app, each time it was closed. An event loop can also be started only once per process. So
+     * this process ends here, and the next start gets a new one. The watch connection has its own process (BridgeService,
+     * see the manifest) and goes on.
+     */
+    @Override
+    protected void onDestroy() {
+        android.os.Process.killProcess(android.os.Process.myPid());
+        super.onDestroy();
+    }
+
+    // ------------------------------------------------------------------ pairing links (the QR code on the PC)
+
+    private String pairLink = "";
+
+    private synchronized void handlePairLink(Intent intent) {
+        if (intent == null || !Intent.ACTION_VIEW.equals(intent.getAction())) return;
+        String d = intent.getDataString();
+        if (d != null && d.startsWith("oxide-pair:") && d.length() < 512) pairLink = d;
+    }
+
+    /** The pairing link the app was opened with, once ("" = none). */
+    public synchronized String takePairLink() {
+        String l = pairLink;
+        pairLink = "";
+        return l;
+    }
+
+    /** Back on the first screen: to the home screen, the app stays ready in the background. */
+    public void toBackground() {
+        runOnUiThread(() -> moveTaskToBack(true));
     }
 
     // ------------------------------------------------------------------ for Rust

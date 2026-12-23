@@ -161,6 +161,19 @@ mod imp {
         .unwrap_or_default()
     }
 
+    /// The pairing link (QR code) the app was opened with, once.
+    pub fn take_pair_link() -> String {
+        call(|env, a| {
+            let o = env.call_method(a, "takePairLink", "()Ljava/lang/String;", &[])?.l()?;
+            string(env, o)
+        })
+        .unwrap_or_default()
+    }
+
+    pub fn to_background() {
+        call(|env, a| env.call_method(a, "toBackground", "()V", &[]).map(|_| ()));
+    }
+
     pub fn set_clipboard(text: &str) {
         void_str("setClipboardText", text)
     }
@@ -253,6 +266,10 @@ mod imp {
             .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
             .unwrap_or_default()
     }
+    pub fn take_pair_link() -> String {
+        String::new()
+    }
+    pub fn to_background() {}
     pub fn set_clipboard(text: &str) {
         use std::io::Write;
         for (cmd, args) in [("wl-copy", vec![]), ("xclip", vec!["-selection", "clipboard"])] {
