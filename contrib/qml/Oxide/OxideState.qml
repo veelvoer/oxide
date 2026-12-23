@@ -30,6 +30,8 @@ Singleton {
     // of those are locked
     property var sticky: []
     property var stickyLocked: []
+    // tabbed window groups: [{id, members: [uid], active, workspace, tabs: [[x, y, w, h]]}]
+    property var groups: []
     // the shell asks for the HUD without Super being held (the welcome card's "Show me the shortcuts"); Hud.qml clears it
     property bool hudShown: false
     // performance profile in force ("eco" | "normal" | "performance"), what was chosen, and mains power
@@ -101,6 +103,7 @@ Singleton {
                     root.mode = s.mode || "";
                     root.sticky = s.sticky || [];
                     root.stickyLocked = s.sticky_locked || [];
+                    root.groups = s.groups || [];
                     root.profile = s.profile || "normal";
                     root.profileChoice = s.profile_choice || "normal";
                     root.onAc = s.on_ac !== false;

@@ -82,6 +82,8 @@ ShellRoot {
     PopLoader { want: root.notifShown; component: Component { NotificationCenter { shell: root; mouseOpened: root.openedByMouse; shown: root.notifShown; onDismissed: root.notifShown = false } } }
     PopLoader { want: root.consoleShown; component: Component { Console { shell: root; shown: root.consoleShown; onDismissed: root.consoleDismissed() } } }
     Loader { active: !root.consoleSession; sourceComponent: Hud {} }
+    // window titles on the tabs of window groups (the compositor draws the strip, it cannot draw text)
+    TabTitles {}
     ConfigError {}
     WhatsNew {}
     // first login: a one-time welcome card (never in the console session, never over the lock screen)
