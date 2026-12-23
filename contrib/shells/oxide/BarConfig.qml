@@ -36,12 +36,25 @@ Singleton {
     readonly property real inset: look === "flat" ? 0 : (Theme.expressive ? Math.max(margin, 8) : margin)
     readonly property real barSpace: hidden ? 0 : height + inset * 2
 
+    // what every key is when bar.json does not have it (keep in step with the properties above)
+    readonly property var defaults: ({
+        "position": "top", "style": "flat", "height": 36, "margin": 6, "radius": -1, "spacing": 6, "lanes": "plain",
+        "opacity": 0.96, "hidden": false, "hud": true,
+        "left": [{ "id": "launcher" }, { "id": "workspaces" }, { "id": "window" }],
+        "center": [{ "id": "clock" }],
+        "right": [{ "id": "tray" }, { "id": "status" }, { "id": "bell" }, { "id": "assistant" }]
+    })
+
     function apply(c) {
-        // keys that are absent go back to their defaults, so removing one in the editor takes effect
-        root.radius = -1;
-        const set = (k, v) => { if (v !== undefined && v !== null) root[k] = v; };
-        set("position", c.position); set("style", c.style); set("height", c.height); set("margin", c.margin);
-        set("radius", c.radius); set("spacing", c.spacing); set("lanes", c.lanes); set("opacity", c.opacity); root.hidden = !!c.hidden; root.hud = c.hud !== false; set("left", c.left); set("center", c.center); set("right", c.right);
+        // every key that is absent (or of the wrong type) goes back to its default, so removing one in the editor
+        // takes effect live
+        if (!c || typeof c !== "object" || Array.isArray(c)) c = {};
+        for (const k of Object.keys(root.defaults)) {
+            const d = root.defaults[k];
+            const v = c[k];
+            const ok = v !== undefined && v !== null && (Array.isArray(d) ? Array.isArray(v) : typeof v === typeof d);
+            root[k] = ok ? v : (Array.isArray(d) ? d.slice() : d);
+        }
     }
 
     FileView {
