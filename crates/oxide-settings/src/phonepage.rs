@@ -8,12 +8,13 @@ use crate::{theme::*, widgets::*, App};
 
 #[derive(Default)]
 pub struct PhoneState {
-    status: Option<serde_json::Value>,
+    /// `oxide-remoted status`, fetched off the UI thread every few seconds
+    status: crate::system::Bg<Option<serde_json::Value>>,
     last: Option<Instant>,
-    code: Option<(String, Instant)>,
-    phones_before: usize,
+    /// pair / cancel / rename / forget / permissions: run off the UI thread, their answers come back here
+    jobs: crate::system::Jobs,
     name: String,
-    message: Option<String>,
+    message: Option<(String, bool)>,
     /// pairing the phone's wireless debugging: the QR code's text, and the `oxide-ctl phone pair` run with its result
     wifi_pair: Option<WifiPair>,
     close_pair: bool,
@@ -71,22 +72,75 @@ fn qr(ui: &mut Ui, text: &str, size: f32) {
     }
 }
 
+/// Ask the daemon (blocks: only call it on a worker thread, through `Bg` or `Jobs`).
 fn remoted(args: &[&str]) -> Option<serde_json::Value> {
     let out = std::process::Command::new("oxide-remoted").args(args).output().ok()?;
     serde_json::from_slice(&out.stdout).ok()
 }
 
+/// Run an `oxide-remoted` command on a worker thread; the status is fetched again when it is done.
+fn act(st: &mut PhoneState, ctx: &egui::Context, label: &str, args: Vec<String>) {
+    st.jobs.spawn(ctx, label, move || {
+        let a: Vec<&str> = args.iter().map(String::as_str).collect();
+        match remoted(&a) {
+            Some(v) if v.get("error").is_none() => Ok(v.to_string()),
+            Some(v) => Err(v["error"].as_str().unwrap_or("failed").to_string()),
+            None => Err("oxide-remoted did not answer".into()),
+        }
+    });
+}
+
+/// The one-line state at the top of the pairing card: (text, color).
+fn state_line(status: &serde_json::Value) -> (String, egui::Color32) {
+    let pair = &status["pair"];
+    let phones = status["phones"].as_array().cloned().unwrap_or_default();
+    let connected: Vec<String> = phones.iter().filter(|p| p["connected"].as_bool() == Some(true)).filter_map(|p| p["name"].as_str().map(String::from)).collect();
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let note = &pair["note"];
+    let recent = note["at"].as_u64().is_some_and(|at| now.saturating_sub(at) < 600);
+    if pair["waiting"].as_bool() == Some(true) {
+        let extra = if recent && note["kind"] == "wrong_code" { format!(" {}", note["text"].as_str().unwrap_or("")) } else { String::new() };
+        return (format!("Waiting for the phone.{extra}"), if extra.is_empty() { TEXT() } else { WARN() });
+    }
+    if recent {
+        if let Some(k) = note["kind"].as_str() {
+            if matches!(k, "wrong_code" | "locked_out" | "expired" | "legacy_refused") {
+                return (format!("Pairing failed: {}", note["text"].as_str().unwrap_or("")), BAD());
+            }
+        }
+    }
+    if !connected.is_empty() {
+        return (format!("Connected: {}", connected.join(", ")), GOOD());
+    }
+    if phones.is_empty() {
+        return ("Not paired.".into(), MUTED());
+    }
+    ("Paired, no phone connected now (a phone reconnects by itself when it is near).".into(), MUTED())
+}
+
 pub fn page(app: &mut App, ui: &mut Ui) {
     page_header(ui, "cellphone", "Phone", "See and control this PC from your phone, at home or away.");
     let st = &mut app.phone;
-    // refresh the status every few seconds while the page is open
-    if app.cfg.remote.enabled && st.last.is_none_or(|l| l.elapsed() > Duration::from_secs(3)) {
+    let ctx = ui.ctx().clone();
+    // finished commands: show what they said, and look again
+    for (label, r) in st.jobs.finished() {
+        match (label.as_str(), r) {
+            ("pair", Ok(_)) => st.message = None,
+            (_, Ok(_)) => {}
+            (l, Err(e)) => st.message = Some((format!("{l}: {e}"), false)),
+        }
+        st.last = None;
+    }
+    // refresh the status every few seconds while the page is open (on a worker thread: the daemon can be slow)
+    st.status.poll();
+    if app.cfg.remote.enabled && !st.status.busy() && st.last.is_none_or(|l| l.elapsed() > Duration::from_secs(3)) {
         st.last = Some(Instant::now());
-        st.status = remoted(&["status"]);
-        if let Some(n) = st.status.as_ref().and_then(|s| s["name"].as_str()) {
-            if st.name.is_empty() {
-                st.name = n.to_string();
-            }
+        st.status.fetch(&ctx, || remoted(&["status"]));
+    }
+    let status: Option<serde_json::Value> = st.status.value.clone().flatten();
+    if let Some(n) = status.as_ref().and_then(|s| s["name"].as_str()) {
+        if st.name.is_empty() {
+            st.name = n.to_string();
         }
     }
     ui.ctx().request_repaint_after(Duration::from_secs(1));
@@ -114,17 +168,16 @@ pub fn page(app: &mut App, ui: &mut Ui) {
         crate::pages::note(ui, "Get the Oxide Remote app on your phone (phone/ in the Oxide source, see docs/PHONE.md), then switch this on.");
         return;
     }
-    let running = st.status.is_some();
 
     card(ui, "This PC", |ui| {
         row_full(ui, None, "Name", "What your phone shows for this PC.", "", false, |ui| {
             let r = ui.add(egui::TextEdit::singleline(&mut st.name).desired_width(220.0));
             if r.lost_focus() && !st.name.trim().is_empty() {
-                remoted(&["rename", st.name.trim()]);
-                st.last = None;
+                let name = st.name.trim().to_string();
+                act(st, &ctx, "rename", vec!["rename".into(), name]);
             }
         });
-        let macs: Vec<String> = st.status.as_ref().and_then(|s| s["macs"].as_array().cloned()).unwrap_or_default().iter().filter_map(|m| m.as_str().map(String::from)).collect();
+        let macs: Vec<String> = status.as_ref().and_then(|s| s["macs"].as_array().cloned()).unwrap_or_default().iter().filter_map(|m| m.as_str().map(String::from)).collect();
         let sub = if macs.is_empty() { "No wired or Wi-Fi card found.".to_string() } else { format!("{}  ·  must also be on in the BIOS", macs.join("  ")) };
         row_full(ui, None, "Wake-on-LAN", &sub, "", true, |_| {});
     });
@@ -222,7 +275,7 @@ pub fn page(app: &mut App, ui: &mut Ui) {
             st.last = None;
         }
         if on {
-            let reach = st.status.as_ref().map(|s| s["reach"].clone()).unwrap_or_default();
+            let reach = status.as_ref().map(|s| s["reach"].clone()).unwrap_or_default();
             let (icon, text, color) = if let (Some(ip), Some(port)) = (reach["public_ip"].as_str(), reach["upnp_port"].as_u64()) {
                 ("check", format!("Reachable at {ip}:{port}. Open the PC once on the same network, so the phone learns the way."), GOOD())
             } else if let Some(p) = reach["problem"].as_str() {
@@ -241,56 +294,67 @@ pub fn page(app: &mut App, ui: &mut Ui) {
     });
 
     card(ui, "Pairing", |ui| {
-        if !running {
+        let Some(status) = status.as_ref() else {
             ui.add_space(10.0);
             ui.label(RichText::new("Starting oxide-remoted…").color(MUTED()));
             ui.add_space(10.0);
             return;
-        }
-        let waiting = st.code.as_ref().filter(|(_, until)| Instant::now() < *until).cloned();
-        match waiting {
-            Some((code, until)) => {
-                ui.add_space(12.0);
-                ui.vertical_centered(|ui| {
-                    ui.label(RichText::new("On your phone: Add PC, pick this PC, then type").color(MUTED()));
-                    ui.add_space(4.0);
-                    let spaced = format!("{}  {}", &code[..3], &code[3..]);
-                    ui.label(RichText::new(spaced).monospace().size(44.0).color(ACCENT()));
-                    let left = until.saturating_duration_since(Instant::now()).as_secs();
-                    ui.label(RichText::new(format!("valid for {left} s")).color(MUTED()).small());
-                    ui.add_space(6.0);
-                    if ghost_button(ui, "Cancel").clicked() {
-                        remoted(&["cancel"]);
-                        st.code = None;
+        };
+        let (line, color) = state_line(status);
+        ui.add_space(8.0);
+        ui.add(egui::Label::new(RichText::new(line).color(color)).wrap());
+        ui.add_space(8.0);
+        let pair = &status["pair"];
+        match (pair["waiting"].as_bool() == Some(true), pair["code"].as_str()) {
+            (true, Some(code)) if code.len() == 6 => {
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    // scanning is quicker and needs no typing; the 6 digits work too
+                    if let Some(link) = pair["qr"].as_str() {
+                        qr(ui, link, 170.0);
+                        ui.add_space(16.0);
                     }
+                    ui.vertical(|ui| {
+                        ui.label(RichText::new("On your phone: Add PC, then scan this code, or pick this PC and type").color(MUTED()));
+                        ui.add_space(4.0);
+                        ui.label(RichText::new(format!("{}  {}", &code[..3], &code[3..])).monospace().size(44.0).color(ACCENT()));
+                        let left = pair["left"].as_u64().unwrap_or(0);
+                        ui.label(RichText::new(format!("valid for {left} s, for one phone; three wrong codes void it")).color(MUTED()).small());
+                        ui.add_space(6.0);
+                        if ghost_button(ui, "Cancel").clicked() {
+                            act(st, &ctx, "cancel", vec!["cancel".into()]);
+                        }
+                    });
                 });
                 ui.add_space(12.0);
-                // paired: the status shows one more phone
-                let now = st.status.as_ref().and_then(|s| s["phones"].as_array().map(|a| a.len())).unwrap_or(0);
-                if now > st.phones_before {
-                    st.code = None;
-                    st.message = Some("Paired.".into());
+                ui.ctx().request_repaint_after(Duration::from_secs(1));
+            }
+            _ => {
+                row_full(ui, None, "Pair a phone", "Shows a QR code and a 6-digit code for two minutes. Phone and PC must be on the same network.", "", false, |ui| {
+                    if !st.jobs.busy() && primary_button(ui, "Pair a phone").clicked() {
+                        act(st, &ctx, "pair", vec!["pair".into()]);
+                    }
+                });
+                let mut legacy = status["allow_legacy_pairing"].as_bool() == Some(true);
+                let was = legacy;
+                toggle_row(
+                    ui,
+                    "Allow pairing from old phone apps",
+                    "Only for an Oxide Remote app older than pairing v2. Its pairing can be cracked by someone on your network who intercepts it. Off by default.",
+                    true,
+                    &mut legacy,
+                );
+                if legacy != was {
+                    act(st, &ctx, "legacy", vec!["legacy".into(), if legacy { "on" } else { "off" }.into()]);
                 }
             }
-            None => {
-                row_full(ui, None, "Pair a phone", "Shows a code for two minutes. Phone and PC must be on the same network.", "", true, |ui| {
-                    if primary_button(ui, "Pair a phone").clicked() {
-                        if let Some(code) = remoted(&["pair"]).and_then(|v| v["code"].as_str().map(String::from)) {
-                            st.code = Some((code, Instant::now() + Duration::from_secs(120)));
-                            st.message = None;
-                            st.phones_before = st.status.as_ref().and_then(|s| s["phones"].as_array().map(|a| a.len())).unwrap_or(0);
-                            st.last = None;
-                        }
-                    }
-                });
-            }
         }
-        if let Some(m) = &st.message {
-            ui.label(RichText::new(m).color(GOOD()));
+        if let Some((m, ok)) = &st.message {
+            ui.label(RichText::new(m).color(if *ok { GOOD() } else { BAD() }));
         }
     });
 
-    let phones: Vec<serde_json::Value> = st.status.as_ref().and_then(|s| s["phones"].as_array().cloned()).unwrap_or_default();
+    let phones: Vec<serde_json::Value> = status.as_ref().and_then(|s| s["phones"].as_array().cloned()).unwrap_or_default();
     card(ui, "Paired phones", |ui| {
         if phones.is_empty() {
             ui.add_space(10.0);
@@ -298,18 +362,53 @@ pub fn page(app: &mut App, ui: &mut Ui) {
             ui.add_space(10.0);
         }
         let n = phones.len();
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
         for (i, p) in phones.iter().enumerate() {
             let name = p["name"].as_str().unwrap_or("Phone").to_string();
             let id = p["id"].as_str().unwrap_or("").to_string();
-            let seen = p["last_seen"].as_u64().unwrap_or(0);
-            let ago = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0).saturating_sub(seen);
-            let sub = if ago < 120 { "connected recently".to_string() } else if ago < 3600 { format!("last seen {} min ago", ago / 60) } else if ago < 86400 { format!("last seen {} h ago", ago / 3600) } else { format!("last seen {} days ago", ago / 86400) };
-            row_full(ui, Some("cellphone"), &name, &sub, "", i + 1 == n, |ui| {
+            let ago = now.saturating_sub(p["last_seen"].as_u64().unwrap_or(0));
+            // from the daemon's live sessions, not from when it was last seen
+            let sub = if p["connected"].as_bool() == Some(true) {
+                "connected now".to_string()
+            } else if ago < 3600 {
+                format!("last seen {} min ago", ago / 60)
+            } else if ago < 86400 {
+                format!("last seen {} h ago", ago / 3600)
+            } else {
+                format!("last seen {} days ago", ago / 86400)
+            };
+            row_full(ui, Some("cellphone"), &name, &sub, "", false, |ui| {
                 if ghost_button(ui, "Forget").clicked() {
-                    remoted(&["forget", &id]);
-                    st.last = None;
+                    // its key is deleted and its open sessions end at once
+                    act(st, &ctx, "forget", vec!["forget".into(), id.clone()]);
                 }
             });
+            // what this phone may do
+            let perms = &p["perms"];
+            ui.horizontal_wrapped(|ui| {
+                ui.add_space(40.0);
+                for (key, label) in [("input", "Control"), ("media", "Media"), ("power", "Power"), ("clipboard", "Clipboard"), ("unlock", "Unlock"), ("run", "Run commands")] {
+                    let mut on = perms[key].as_bool().unwrap_or(false);
+                    if ui.checkbox(&mut on, label).changed() {
+                        act(st, &ctx, "permission", vec!["perm".into(), id.clone(), key.into(), if on { "on" } else { "off" }.into()]);
+                    }
+                }
+            });
+            if perms["run"].as_bool() == Some(true) {
+                ui.horizontal_wrapped(|ui| {
+                    ui.add_space(40.0);
+                    ui.add(egui::Label::new(RichText::new("Run commands: this phone can start any program on this PC, as you. Only for a phone you fully trust.").color(WARN()).small()).wrap());
+                });
+            }
+            if perms["unlock"].as_bool() == Some(true) && !app.cfg.remote.phone_unlock {
+                ui.horizontal_wrapped(|ui| {
+                    ui.add_space(40.0);
+                    ui.label(RichText::new("Unlock also needs \"Let my phone unlock this PC\" above.").color(MUTED()).small());
+                });
+            }
+            if i + 1 < n {
+                ui.add_space(6.0);
+            }
         }
     });
     crate::pages::note(
