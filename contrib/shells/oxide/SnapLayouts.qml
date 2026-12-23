@@ -38,7 +38,7 @@ Scope {
             Rectangle {
                 anchors.centerIn: parent
                 width: row.width + 40; height: row.height + 56
-                radius: 22
+                radius: Theme.rPop
                 color: Theme.alpha(Theme.surface, 0.96)
                 border.color: Theme.line
                 opacity: win.t
@@ -54,7 +54,7 @@ Scope {
                             required property var modelData
                             spacing: 8
                             Rectangle {
-                                width: 150; height: 94; radius: 10
+                                width: 150; height: 94; radius: Theme.rBox
                                 color: Theme.alpha(Theme.text, 0.06)
                                 border.color: Theme.line
                                 Repeater {
@@ -63,7 +63,7 @@ Scope {
                                         required property var modelData
                                         x: 4 + modelData[1] * (parent.width - 8) + 1.5; y: 4 + modelData[2] * (parent.height - 8) + 1.5
                                         width: modelData[3] * (parent.width - 8) - 3; height: modelData[4] * (parent.height - 8) - 3
-                                        radius: 6
+                                        radius: Theme.rControl
                                         color: zone.containsMouse ? Theme.accent : Theme.alpha(Theme.text, 0.14)
                                         Behavior on color { ColorAnimation { duration: 120 * Theme.motionScale } }
                                         MouseArea {
