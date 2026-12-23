@@ -55,6 +55,15 @@ pub fn wifi(app: &mut App, ui: &mut Ui) {
     if st.device.is_empty() {
         return unavailable(ui, "This computer has no Wi-Fi adapter (or its driver is missing). A wired connection needs nothing here.");
     }
+    // `oxide-settings wifi --ssid NAME` (quick settings, for a secured network): ask for its password at once
+    static PRESELECTED: std::sync::Once = std::sync::Once::new();
+    PRESELECTED.call_once(|| {
+        let args: Vec<String> = std::env::args().collect();
+        if let Some(ssid) = args.iter().position(|a| a == "--ssid").and_then(|i| args.get(i + 1)) {
+            app.wifi_target = Some(ssid.clone());
+            app.wifi_password.clear();
+        }
+    });
     // the network refused the password: ask for it again
     if let Some(ssid) = sys::wifi_take_auth_failure() {
         app.wifi_target = Some(ssid);
