@@ -142,7 +142,9 @@ impl Oxide {
         let pal = oxide_config::theme::palette(&self.config.theme);
         let accent = parse_color(&pal.accent).unwrap_or([0.5, 0.6, 1.0, 1.0]);
         let bad = parse_color(&pal.bad).unwrap_or([0.9, 0.3, 0.3, 1.0]);
-        let idle = parse_color(&self.config.general.inactive_border).unwrap_or([0.3, 0.3, 0.4, 0.7]);
+        // hidden tabs: an opaque raised surface, so they read as tabs over any wallpaper (the inactive border colour is
+        // translucent and all but vanished in the nested test)
+        let idle = parse_color(&pal.surface_high).or_else(|| parse_color(&pal.raised)).unwrap_or([0.3, 0.3, 0.4, 1.0]);
         let focused = self.focus.as_ref() == Some(&self.wins[wi].window);
         // the strip follows the window while it moves (drawn where the window is drawn, not where it is going)
         let cur = self.wins[wi].cur.rounded();
