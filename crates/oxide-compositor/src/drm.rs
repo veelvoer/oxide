@@ -301,10 +301,6 @@ impl Oxide {
                 model: "Unknown".into(),
             },
         );
-        let _global = output.create_global::<Oxide>(&self.display_handle);
-        // keep the global alive for the lifetime of the output
-        output.user_data().insert_if_missing(|| _global);
-
         let scale = mcfg.as_ref().map_or(1.0, |c| c.scale);
         output.set_preferred(WlMode::from(modes[preferred]));
         output.change_current_state(Some(wl_mode), Some(Transform::Normal), Some(OutScale::Fractional(scale)), None);
@@ -325,6 +321,11 @@ impl Oxide {
                 return;
             }
         };
+
+        // the wl_output global only once the output works: a failed one must not leave a dead global behind
+        let global = output.create_global::<Oxide>(&self.display_handle);
+        // keep the global alive for the lifetime of the output (remove_monitor removes it)
+        output.user_data().insert_if_missing(|| global);
 
         info!(%name, mode = ?(drm_mode.size(), drm_mode.vrefresh()), scale, "output initialized");
         self.add_monitor(output.clone(), (0, 0));
@@ -366,6 +367,7 @@ impl Oxide {
             o.redraw = false;
             let output = o.output.clone();
             let elements = self.build_elements(&mut d.renderer, &output);
+            let mut defer_frames = false;
             match o.drm_output.render_frame(&mut d.renderer, &elements, clear(), FrameFlags::DEFAULT) {
                 Ok(res) => {
                     if !res.is_empty {
@@ -373,6 +375,8 @@ impl Oxide {
                             Ok(()) => o.in_flight = true,
                             Err(e) => warn!("queue_frame failed: {e:?}"),
                         }
+                    } else {
+                        defer_frames = true;
                     }
                 }
                 Err(e) => {
@@ -385,7 +389,19 @@ impl Oxide {
                     });
                 }
             }
-            self.send_frames(&output);
+            if defer_frames {
+                // nothing changed on screen, so no vblank event comes: answer the frame callbacks about one refresh later
+                // instead of at once (a client that commits on every callback would otherwise spin the event loop)
+                let mhz = output.current_mode().map_or(60_000, |m| m.refresh).max(1_000) as u64;
+                let period = Duration::from_micros(1_000_000_000 / mhz);
+                let out = output.clone();
+                let _ = self.loop_handle.insert_source(Timer::from_duration(period), move |_, _, s| {
+                    s.send_frames(&out);
+                    TimeoutAction::Drop
+                });
+            } else {
+                self.send_frames(&output);
+            }
         }
         self.drm = Some(d);
     }
