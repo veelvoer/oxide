@@ -98,10 +98,15 @@ ShellRoot {
     // key binds arrive straight from the compositor: no process has to start first
     Connections {
         target: OxideState
-        function onCall(name) { if (typeof root[name] === "function") root[name](); }
+        // most names are functions of the root; lock and editLock exist only in the IPC handler below
+        function onCall(name) {
+            if (typeof root[name] === "function") root[name]();
+            else if (name === "lock" || name === "editLock") shellIpc[name]();
+        }
     }
 
     IpcHandler {
+        id: shellIpc
         target: "shell"
         function toggleControl(): void { root.toggleControl(); }
         function toggleCalendar(): void { root.toggleCalendar(); }
