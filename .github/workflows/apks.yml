@@ -1,0 +1,36 @@
+name: apks
+# Builds the phone and watch apps for release (arm64 / arm), unsigned: they are signed on a PC that has the signing key.
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  apks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+          targets: aarch64-linux-android,armv7-linux-androideabi
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: |
+            phone
+            wear
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y libwayland-dev libxkbcommon-dev libegl-dev libgles-dev libx11-dev
+          cargo install cargo-ndk --locked --version "^3"
+      - run: OXIDE_TEST_BUILD=1 bash scripts/build-apk.sh
+        working-directory: phone
+      - run: OXIDE_TEST_BUILD=1 bash scripts/build-apk.sh
+        working-directory: wear
+      - run: |
+          mkdir out
+          cp phone/build/aligned.apk out/OxideRemote-unsigned.apk
+          cp wear/build/aligned.apk out/OxideWatch-unsigned.apk
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: apks
+          path: out
