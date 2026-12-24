@@ -147,6 +147,11 @@ impl Oxide {
     /// A game (or anything that wants every input for itself) has the focus: a fullscreen window, a Steam / Proton game or
     /// gamescope, or a program that has captured the pointer. The pointer jump of "cursor follows focus" and the controller keep
     /// out of its way.
+    /// The focused window was started from the console: the Guide button comes back to the console at once.
+    pub fn focused_from_console(&self) -> bool {
+        self.focus.as_ref().and_then(|w| self.win_idx(w)).is_some_and(|i| self.wins[i].from_console)
+    }
+
     pub fn gaming(&self) -> bool {
         if self.constraint_surface.is_some() {
             return true;
@@ -233,7 +238,7 @@ impl Oxide {
                     if self.console_open {
                         // inside the console the Guide button is its quick menu (B on the home page leaves)
                         let _ = self.tap_key("F12", &[]);
-                    } else if self.gaming() && !self.console_session {
+                    } else if self.gaming() && !self.console_session && !self.focused_from_console() {
                         self.pad.guide_down = Some(Instant::now());
                     } else {
                         self.set_console(true);

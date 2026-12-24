@@ -554,6 +554,8 @@ pub enum Action {
     Console,
     /// the shell tells the compositor the console was closed or opened (so the controller follows)
     ConsoleOpen(bool),
+    /// the console is about to start a program: its window opens fullscreen and the console is its home (Guide button)
+    ConsoleLaunch,
     /// hide every window to look at the desktop; again to bring them back
     ShowDesktop,
     FocusDir(Dir),
@@ -650,6 +652,7 @@ impl Action {
             ShowOverlay => "Show the overlay".into(),
             Console => "Open the console".into(),
             ConsoleOpen(_) => "Console opened or closed".into(),
+            ConsoleLaunch => "The console starts a program".into(),
             ShowDesktop => "Show the desktop".into(),
             FocusDir(d) => format!("Focus the window {}", dir(d)),
             MoveDir(d) => format!("Move the window {}", dir(d)),

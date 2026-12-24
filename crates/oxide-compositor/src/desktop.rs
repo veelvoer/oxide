@@ -96,13 +96,15 @@ impl Oxide {
 
     fn hot_corner_tick(&mut self) {
         // the console session: when nothing is open and the console is closed, the console comes back
-        if self.console_session && !self.console_open {
+        if (self.console_session || self.console_mode) && !self.console_open {
             let empty = self.wins.iter().all(|w| w.ws >= oxide_config::SPECIAL_WS);
             if !empty {
                 self.empty_since = None;
             } else if let Some(t) = self.empty_since {
                 if t.elapsed() > Duration::from_millis(1200) {
                     self.empty_since = None;
+                    // back at the console: the next program from the console starts the mode again
+                    self.console_mode = false;
                     self.set_console(true);
                 }
             } else {
