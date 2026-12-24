@@ -1,0 +1,74 @@
+// YouTube Music for the console: the page (ConsoleMusic.qml) and the quick menu's card use it. ytmusic.py talks to YouTube Music
+// with the login of ytmusic-tui and plays through mpv. It starts when it is first asked for something and stays, so the music
+// goes on while the console is closed and a game runs.
+pragma Singleton
+import Quickshell
+import Quickshell.Io
+import Quickshell.Services.Mpris
+import QtQuick
+
+Singleton {
+    id: root
+    property bool wanted: false
+    property var lists: ({})         // key -> { title, items }; keys: home, library, liked, search, open
+    property var errors: ({})        // key -> what went wrong
+    property var pending: ({})       // key -> true while it is being fetched
+    property var player: ({ active: false, song: null, pos: 0, dur: 0, paused: false, loading: false, index: -1, count: 0 })
+    readonly property var song: player.song
+    readonly property bool playing: player.active && !player.paused
+    property var queue: []           // sent before the helper runs
+
+    // ytmusic-tui itself, or whatever else plays: the card shows it while our own player is silent
+    readonly property var other: Mpris.players.values.find(p => ((p.dbusName || "") + (p.identity || "")).toLowerCase().indexOf("ytmusic") >= 0) || null
+
+    function send(m) {
+        if (proc.running) proc.write(JSON.stringify(m) + "\n");
+        else { queue.push(m); wanted = true; }
+    }
+    function put(prop, key, v) { const o = Object.assign({}, root[prop]); if (v === undefined) delete o[key]; else o[key] = v; root[prop] = o; }
+    function load(key, m) { put("errors", key, undefined); put("pending", key, true); send(Object.assign({ cmd: key }, m || {})); }
+    // a list that is there already is shown at once
+    function need(key) { if (!lists[key] && !pending[key]) load(key); }
+    function open(item) { put("lists", "open", undefined); load("open", { id: item.id, title: item.title }); }
+    function search(q) { put("lists", "search", undefined); load("search", { q: q }); }
+    function play(items, index) {
+        for (const p of Mpris.players.values) if (p.isPlaying && p.canPause && (p.identity || "").toLowerCase() !== "mpv") p.pause();
+        put("errors", "player", undefined);
+        send({ cmd: "play", items: items, index: index });
+    }
+    function toggle() { if (player.active) send({ cmd: "toggle" }); else if (other) other.togglePlaying(); }
+    function next() { if (player.active) send({ cmd: "next" }); else if (other && other.canGoNext) other.next(); }
+    function prev() { if (player.active) send({ cmd: "prev" }); else if (other && other.canGoPrevious) other.previous(); }
+
+    // one look at both players for the quick menu's card
+    readonly property bool cardActive: player.active || !!other
+    readonly property bool cardPlaying: player.active ? !player.paused : !!other && other.isPlaying
+    readonly property string cardTitle: song ? song.title : other ? (other.trackTitle || "Nothing playing") : "Music"
+    readonly property string cardSub: song ? song.sub : other ? (other.trackArtist || "") : "Press A to choose something"
+    readonly property string cardArt: song ? song.art : other ? (other.trackArtUrl || "") : ""
+    readonly property real cardAt: player.active ? (player.dur > 0 ? player.pos / player.dur : 0) : other && other.length > 0 ? other.position / other.length : 0
+    Timer { running: !root.player.active && !!root.other && root.other.isPlaying; interval: 1000; repeat: true; onTriggered: root.other.positionChanged() }
+
+    Process {
+        id: proc
+        running: root.wanted
+        command: ["python3", "-I", Quickshell.shellPath("ytmusic.py")]
+        stdinEnabled: true
+        onStarted: { const q = root.queue; root.queue = []; for (const m of q) proc.write(JSON.stringify(m) + "\n"); }
+        stdout: SplitParser {
+            onRead: line => {
+                let m; try { m = JSON.parse(line); } catch (e) { return; }
+                if (m.ev === "state") root.player = m;
+                else if (m.ev === "list") { root.put("pending", m.key, undefined); root.put("lists", m.key, { title: m.title, items: m.items }); }
+                else if (m.ev === "error") { root.put("pending", m.key, undefined); root.put("errors", m.key, m.text); }
+            }
+        }
+        onExited: {
+            root.wanted = false;
+            const lost = Object.keys(root.pending);
+            root.pending = ({});
+            for (const k of lost) root.put("errors", k, "The music helper stopped. Is python3 installed?");
+            root.player = { active: false, song: null, pos: 0, dur: 0, paused: false, loading: false, index: -1, count: 0 };
+        }
+    }
+}

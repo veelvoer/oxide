@@ -7,7 +7,6 @@
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
-import Quickshell.Services.Mpris
 import QtQuick
 import QtQuick.Effects
 import Oxide
@@ -108,6 +107,7 @@ PanelWindow {
     readonly property var homeItems: games.slice(0, 14).concat([
         { kind: "page", title: "Library", sub: libraryGames.length + " games", icon: "library", page: 1 },
         { kind: "page", title: "Apps", sub: apps.length + " apps", icon: "apps", page: 2 },
+        { kind: "page", title: "Music", sub: "YouTube Music", icon: "music", page: 6 },
         { kind: "page", title: "Settings", sub: "Sound, screen, network", icon: "cog-outline", page: 4 }
     ])
 
@@ -116,7 +116,7 @@ PanelWindow {
     property var running: []
     function refreshRunning() {
         const r = OxideState.windows.filter(w => w.workspace < 100 && w.app_id !== "" && w.app_id !== "oxide-console")
-            .map(w => ({ kind: "window", title: w.title || w.app_id, sub: w.app_id, ws: w.workspace, focused: w.focused, app: w.app_id }));
+            .map(w => ({ kind: "window", title: w.title || w.app_id, sub: w.app_id, ws: w.workspace, uid: w.uid, focused: w.focused, app: w.app_id }));
         if (JSON.stringify(r) !== JSON.stringify(running)) { const i = runView.currentIndex; running = r; runView.currentIndex = Math.min(i, Math.max(0, r.length - 1)); }
     }
     Connections { target: OxideState; function onWindowsChanged() { win.refreshRunning(); } }
@@ -133,13 +133,17 @@ PanelWindow {
     property int page: 0
     readonly property var pages: [
         { name: "Home", icon: "home" }, { name: "Library", icon: "library" }, { name: "Apps", icon: "apps" },
-        { name: "Running", icon: "view-grid-outline" }, { name: "Settings", icon: "cog-outline" }, { name: "Power", icon: "power" }
+        { name: "Running", icon: "view-grid-outline" }, { name: "Settings", icon: "cog-outline" }, { name: "Power", icon: "power" },
+        { name: "Music", icon: "music" }
     ]
+    // left to right in the top bar
+    readonly property var pageOrder: [0, 1, 2, 6, 3, 4, 5]
+    function stepPage(d) { goPage(pageOrder[(pageOrder.indexOf(page) + d + pageOrder.length) % pageOrder.length]); }
     readonly property var views: [homeList, libGrid, appGrid, runView, setList, powerList]
-    readonly property var view: views[page]
+    readonly property var view: views[page] || homeList
     // the thing the selection is on (drives the background and the details)
     readonly property var current: {
-        const m = [homeItems, libraryGames, apps, running, null, null][page];
+        const m = [homeItems, libraryGames, apps, running, null, null, null][page];
         if (!m) return null;
         return m[Math.max(0, Math.min(view.currentIndex, m.length - 1))] || null;
     }
@@ -151,11 +155,22 @@ PanelWindow {
     property real launchedAt: 0
 
     function goPage(n) { const k = (n + pages.length) % pages.length; if (k === page) return; page = k; pageSwap.restart(); play("message-new-instant"); }
+    // the compositor opens the next program fullscreen and comes back here when it closes; in an "app" the controller is the
+    // keyboard and the pointer
+    function tell(action) { Quickshell.execDetached(["oxide-ctl", "dispatch", JSON.stringify(action)]); }
+    function starts(kind) { tell({ "type": "console_launch", "arg": kind }); }
+    function openSettings(args) { starts("app"); Quickshell.execDetached(["oxide-settings"].concat(args)); win.dismissed(); }
+    // X on the Running page
+    function closeRunning() {
+        if (page !== 3 || !current) return;
+        Quickshell.execDetached(["sh", "-c", "oxide-ctl dispatch \"$1\" && oxide-ctl dispatch '{\"type\":\"close\"}'", "sh", JSON.stringify({ type: "focus_window", arg: current.uid })]);
+        play("complete");
+    }
     function launchGame(g) {
         const w = playing(g.id);
-        if (w) { OxideState.workspace(w.workspace); play("complete"); win.dismissed(); return; }
+        if (w) { tell({ "type": "focus_window", "arg": w.uid }); play("complete"); win.dismissed(); return; }
         launching = g; launchedAt = Date.now();
-        Quickshell.execDetached(["oxide-ctl", "dispatch", '{"type":"console_launch"}']);
+        starts("game");
         Quickshell.execDetached(["steam", "steam://rungameid/" + g.id]);
         play("complete");
     }
@@ -163,23 +178,26 @@ PanelWindow {
         if (quick) { quickAct(); return; }
         if (launching) return;
         const c = current;
+        if (page === 6) { musicPage.activate(); return; }
         if (page === 4) { setAct(setList.currentIndex); return; }
         if (page === 5) { powerAct(powerList.currentIndex); return; }
         if (!c) return;
         if (c.kind === "game") launchGame(c);
         else if (c.kind === "page") goPage(c.page);
-        else if (c.kind === "app") { Quickshell.execDetached(["oxide-ctl", "dispatch", '{"type":"console_launch"}']); c.entry.execute(); play("complete"); win.dismissed(); }
-        else if (c.kind === "window") { OxideState.workspace(c.ws); win.dismissed(); }
+        else if (c.kind === "app") { starts((c.entry.categories || []).indexOf("Game") >= 0 ? "game" : "app"); c.entry.execute(); play("complete"); win.dismissed(); }
+        else if (c.kind === "window") { tell({ "type": "focus_window", "arg": c.uid }); win.dismissed(); }
     }
     function back() {
         if (launching) { launching = null; return; }
         if (quick) { quick = false; return; }
+        if (page === 6 && musicPage.back()) return;
         if (page !== 0) { goPage(0); return; }
         win.dismissed();
     }
     function move(dx, dy) {
         if (quick) { quickMove(dx, dy); return; }
         if (launching) return;
+        if (page === 6) { musicPage.move(dx, dy); return; }
         const v = view;
         if (page === 4) { if (dy !== 0) { dy > 0 ? v.incrementCurrentIndex() : v.decrementCurrentIndex(); } else adjust(setList.currentIndex, dx); return; }
         if (v.moveCurrentIndexLeft) {            // a grid
@@ -213,21 +231,9 @@ PanelWindow {
         { key: "all", title: "All settings", icon: "cog-outline" },
         { key: "session", title: "Console session", icon: "controller" }
     ]
-    readonly property var quickRows: [{ key: "music", title: "Music", icon: "music" }, { key: "musiclib", title: "Browse YouTube Music", icon: "playlist-music" }]
+    readonly property var quickRows: [{ key: "music", title: "Music", icon: "music" }, { key: "musiclib", title: "Choose music", icon: "playlist-music" }]
         .concat(settingRows.slice(0, 5)).concat([{ key: "close", title: "Close the console", icon: "close" }])
 
-    // ---- music: YouTube Music in the terminal (ytmusic-tui) plays through mpv and shows up as an MPRIS player
-    readonly property var mp: Mpris.players.values.find(p => ((p.dbusName || "") + (p.identity || "")).toLowerCase().indexOf("ytmusic") >= 0) || null
-    function musicWindow() { return OxideState.windows.find(w => w.app_id === "ytmusic-tui") || null; }
-    function openMusic() {
-        const w = musicWindow();
-        if (w) { OxideState.workspace(w.workspace); play("complete"); win.dismissed(); return; }
-        Quickshell.execDetached(["oxide-ctl", "dispatch", '{"type":"console_launch"}']);
-        Quickshell.execDetached(["kitty", "--class", "ytmusic-tui", "--title", "YouTube Music", "-o", "font_size=17", "ytmusic-tui"]);
-        play("complete"); win.dismissed();
-    }
-    function fmtTime(sec) { sec = Math.max(0, Math.floor(sec || 0)); return Math.floor(sec / 60) + ":" + ("0" + (sec % 60)).slice(-2); }
-    Timer { running: win.quick && !!win.mp && win.mp.isPlaying; interval: 1000; repeat: true; onTriggered: win.mp.positionChanged() }
     property int brightness: -1
     Process {
         command: ["brightnessctl", "-m"]
@@ -249,14 +255,14 @@ PanelWindow {
     function rowSlider(key) { return key === "volume" ? Sys.volume : key === "bright" && brightness >= 0 ? brightness / 100 : -1; }
     function rowAct(key) {
         switch (key) {
-        case "music": if (mp) mp.togglePlaying(); else openMusic(); break;
-        case "musiclib": openMusic(); break;
+        case "music": if (Music.cardActive) Music.toggle(); else { quick = false; goPage(6); } break;
+        case "musiclib": quick = false; goPage(6); break;
         case "mute": Sys.toggleMute(); break;
         case "dnd": if (win.shell) win.shell.dnd = !win.shell.dnd; break;
         case "sounds": soundsOn = !soundsOn; savePrefs(); break;
-        case "wifi": Quickshell.execDetached(["oxide-settings", "wifi"]); win.dismissed(); break;
-        case "bt": Quickshell.execDetached(["oxide-settings", "bluetooth"]); win.dismissed(); break;
-        case "all": Quickshell.execDetached(["oxide-settings"]); win.dismissed(); break;
+        case "wifi": openSettings(["wifi"]); break;
+        case "bt": openSettings(["bluetooth"]); break;
+        case "all": openSettings([]); break;
         case "close": win.dismissed(); break;
         case "session":
             if (armed !== "session") { armed = "session"; disarm.restart(); play("dialog-warning"); return; }
@@ -266,7 +272,7 @@ PanelWindow {
         }
     }
     function rowAdjust(key, dx) {
-        if (key === "music") { if (mp && dx > 0 && mp.canGoNext) mp.next(); else if (mp && dx < 0 && mp.canGoPrevious) mp.previous(); }
+        if (key === "music") { if (dx > 0) Music.next(); else if (dx < 0) Music.prev(); }
         else if (key === "volume") Sys.setVolume(Sys.volume + dx * 0.05);
         else if (key === "bright" && brightness >= 0) { brightness = Math.max(1, Math.min(100, brightness + dx * 5)); Quickshell.execDetached(["brightnessctl", "set", brightness + "%"]); }
         else if (dx !== 0 && (key === "mute" || key === "dnd" || key === "sounds")) rowAct(key);
@@ -397,14 +403,19 @@ PanelWindow {
             case Qt.Key_Right: win.move(1, 0); break;
             case Qt.Key_Up: win.move(0, -1); break;
             case Qt.Key_Down: win.move(0, 1); break;
-            case Qt.Key_PageUp: win.quick = false; win.goPage(win.page - 1); break;
-            case Qt.Key_PageDown: win.quick = false; win.goPage(win.page + 1); break;
+            case Qt.Key_PageUp: win.quick = false; win.stepPage(-1); break;
+            case Qt.Key_PageDown: win.quick = false; win.stepPage(1); break;
             case Qt.Key_Return: case Qt.Key_Enter: win.activate(); break;
+            case Qt.Key_F1: if (win.page === 3 && !win.quick) win.closeRunning(); else Music.toggle(); break;
+            case Qt.Key_F2: Music.next(); break;
+            case Qt.Key_Backspace: if (win.page === 6 && musicPage.typing) musicPage.press("Delete"); break;
             case Qt.Key_F9: win.quick = false; win.goPage(0); break;
             case Qt.Key_F10: win.quick = false; win.goPage(4); break;
             case Qt.Key_F12: win.quick = !win.quick; if (win.quick) { quickList.currentIndex = 0; win.play("device-added"); } break;
             case Qt.Key_Escape: win.back(); break;
-            default: event.accepted = false;
+            default:
+                if (win.page === 6 && !win.quick && musicPage.typing && event.text.length === 1 && event.text >= " ") musicPage.press(event.text === " " ? "Space" : event.text);
+                else event.accepted = false;
             }
         }
 
@@ -425,11 +436,11 @@ PanelWindow {
             y: 40 * win.u
             spacing: 14 * win.u
             Repeater {
-                model: win.pages
+                model: win.pageOrder
                 delegate: Item {
-                    required property var modelData
-                    required property int index
-                    readonly property bool on: index === win.page
+                    required property int modelData
+                    readonly property var info: win.pages[modelData]
+                    readonly property bool on: modelData === win.page
                     width: on ? 64 * win.u + lbl.implicitWidth + 24 * win.u : 64 * win.u
                     height: 64 * win.u
                     Behavior on width { NumberAnimation { duration: 260 * Theme.motionScale; easing.type: Easing.OutCubic } }
@@ -439,11 +450,11 @@ PanelWindow {
                         color: on ? win.accent : win.layer(0.08)
                         Behavior on color { ColorAnimation { duration: 200 * Theme.motionScale } }
                     }
-                    Icon { x: 16 * win.u; anchors.verticalCenter: parent.verticalCenter; name: modelData.icon; size: 32 * win.u; color: on ? win.ink : win.fg }
+                    Icon { x: 16 * win.u; anchors.verticalCenter: parent.verticalCenter; name: info.icon; size: 32 * win.u; color: on ? win.ink : win.fg }
                     Label {
                         id: lbl
                         x: 64 * win.u; anchors.verticalCenter: parent.verticalCenter
-                        text: modelData.name
+                        text: info.name
                         opacity: on ? 1 : 0
                         Behavior on opacity { NumberAnimation { duration: 200 * Theme.motionScale } }
                         color: win.ink; font.pixelSize: 24 * win.ts; font.weight: Font.DemiBold
@@ -639,6 +650,15 @@ PanelWindow {
                 }
             }
 
+            // ===== Music
+            ConsoleMusic {
+                id: musicPage
+                anchors.fill: parent
+                visible: win.page === 6
+                active: visible && win.shown
+                con: win
+            }
+
             // ===== Power
             Item {
                 anchors.fill: parent
@@ -693,6 +713,9 @@ PanelWindow {
             }
             Hint { pad: "A"; what: win.page === 4 || win.page === 5 ? "Choose" : "Select" }
             Hint { pad: "B"; what: win.page === 0 && !win.quick ? "Back to the desktop" : "Back" }
+            Hint { visible: win.page === 3 && win.running.length > 0; pad: "X"; what: "Close" }
+            Hint { visible: win.page === 6 && Music.cardActive; pad: "X"; what: Music.cardPlaying ? "Pause" : "Play" }
+            Hint { visible: win.page === 6 && Music.cardActive; pad: "Y"; what: "Next song" }
             Hint { pad: "LB RB"; what: "Pages" }
             Hint { pad: "Xbox"; what: win.quick ? "Close quick menu" : "Quick menu" }
         }
@@ -888,26 +911,26 @@ PanelWindow {
                 width: parent.height; height: parent.height; radius: 22 * win.u
                 color: row.sel ? Theme.alpha(win.ink, 0.18) : win.layer(0.1)
                 clip: true
-                Image { anchors.fill: parent; fillMode: Image.PreserveAspectCrop; asynchronous: true; source: win.mp && win.mp.trackArtUrl ? win.mp.trackArtUrl : ""; visible: status === Image.Ready }
-                Icon { anchors.centerIn: parent; name: "music"; size: 44 * win.u; color: row.sel ? win.ink : win.fgSoft; visible: !(win.mp && win.mp.trackArtUrl) }
+                Image { anchors.fill: parent; fillMode: Image.PreserveAspectCrop; asynchronous: true; source: Music.cardArt; visible: status === Image.Ready }
+                Icon { anchors.centerIn: parent; name: "music"; size: 44 * win.u; color: row.sel ? win.ink : win.fgSoft; visible: Music.cardArt === "" }
             }
             Column {
                 anchors { left: cover.right; leftMargin: 22 * win.u; right: parent.right; verticalCenter: parent.verticalCenter }
                 spacing: 4 * win.u
-                Label { width: parent.width; elide: Text.ElideRight; text: win.mp ? (win.mp.trackTitle || "Nothing playing") : "YouTube Music"; font.pixelSize: 26 * win.ts; font.weight: Font.Bold; color: row.sel ? win.ink : win.fg }
-                Label { width: parent.width; elide: Text.ElideRight; text: win.mp ? (win.mp.trackArtist || "") : "Press A to start it"; font.pixelSize: 20 * win.ts; color: row.sel ? win.ink : win.fgSoft; opacity: 0.85 }
+                Label { width: parent.width; elide: Text.ElideRight; text: Music.cardTitle; font.pixelSize: 26 * win.ts; font.weight: Font.Bold; color: row.sel ? win.ink : win.fg }
+                Label { width: parent.width; elide: Text.ElideRight; text: Music.cardSub; font.pixelSize: 20 * win.ts; color: row.sel ? win.ink : win.fgSoft; opacity: 0.85 }
                 Item { width: 1; height: 6 * win.u }
                 Row {
                     spacing: 26 * win.u
-                    Icon { name: "skip-previous"; size: 36 * win.u; color: row.sel ? win.ink : win.fgSoft; opacity: win.mp && win.mp.canGoPrevious ? 1 : 0.35 }
-                    Icon { name: win.mp && win.mp.isPlaying ? "pause" : "play"; size: 40 * win.u; color: row.sel ? win.ink : win.fg }
-                    Icon { name: "skip-next"; size: 36 * win.u; color: row.sel ? win.ink : win.fgSoft; opacity: win.mp && win.mp.canGoNext ? 1 : 0.35 }
+                    Icon { name: "skip-previous"; size: 36 * win.u; color: row.sel ? win.ink : win.fgSoft; opacity: Music.cardActive ? 1 : 0.35 }
+                    Icon { name: Music.cardPlaying ? "pause" : "play"; size: 40 * win.u; color: row.sel ? win.ink : win.fg }
+                    Icon { name: "skip-next"; size: 36 * win.u; color: row.sel ? win.ink : win.fgSoft; opacity: Music.cardActive ? 1 : 0.35 }
                 }
                 Rectangle {
-                    visible: !!win.mp && win.mp.length > 0
+                    visible: Music.cardActive
                     width: parent.width; height: 6 * win.u; radius: height / 2
                     color: row.sel ? Theme.alpha(win.ink, 0.28) : win.layer(0.16)
-                    Rectangle { width: parent.width * Math.max(0, Math.min(1, win.mp && win.mp.length > 0 ? win.mp.position / win.mp.length : 0)); height: parent.height; radius: height / 2; color: row.sel ? win.ink : win.accent }
+                    Rectangle { width: parent.width * Math.max(0, Math.min(1, Music.cardAt)); height: parent.height; radius: height / 2; color: row.sel ? win.ink : win.accent }
                 }
             }
         }

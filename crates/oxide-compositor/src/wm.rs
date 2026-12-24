@@ -227,17 +227,24 @@ impl Oxide {
         let floating = floating || self.config.general.floating_mode;
         info!(app_id, title, ws, floating, "mapping window");
         self.next_uid += 1;
-        let from_console = self.console_session || self.console_open || self.console_launch_until.is_some_and(|t| std::time::Instant::now() < t);
-        if from_console {
+        let now = std::time::Instant::now();
+        // the program the console just started: its first window, and what follows shortly after (a launcher, then the game).
+        // Steam's own windows are not the game.
+        let launch = self.console_launch.filter(|(until, game)| now < *until && !(*game && app_id.eq_ignore_ascii_case("steam")));
+        let from_console = !floating && (self.console_session || launch.is_some());
+        let pad_drives = from_console && launch.is_some_and(|(_, game)| !game);
+        if let Some((until, game)) = launch.filter(|_| from_console) {
             self.console_mode = true;
+            self.console_launch = Some((until.min(now + std::time::Duration::from_secs(if game { 60 } else { 8 })), game));
         }
         self.wins.push(Win {
-            from_console: from_console && !floating,
+            from_console,
+            pad_drives,
             uid: self.next_uid,
             window: window.clone(),
             ws,
             floating,
-            fullscreen: (from_console && !floating) || recalled_full,
+            fullscreen: from_console || recalled_full,
             float_geo: popup_geo.or(recalled_geo.map(|g| Rectangle::new((g[0], g[1]).into(), (g[2], g[3]).into()))),
             free: false,
             snap: None,
@@ -1595,14 +1602,13 @@ impl Oxide {
                 }
             }
             Action::Console => self.set_console(!self.console_open),
-            Action::ConsoleLaunch => {
-                self.console_mode = true;
-                self.console_launch_until = Some(std::time::Instant::now() + std::time::Duration::from_secs(120));
+            Action::ConsoleLaunch(kind) => {
+                // a big game can take minutes before its first window (shaders, updates)
+                let game = kind == "game";
+                let wait = std::time::Duration::from_secs(if game { 300 } else { 60 });
+                self.console_launch = Some((std::time::Instant::now() + wait, game));
             }
             Action::ConsoleOpen(on) => {
-                if !*on && !self.console_session && !self.wins.iter().any(|w| w.from_console) && !self.console_launch_until.is_some_and(|t| std::time::Instant::now() < t) {
-                    self.console_mode = false;
-                }
                 // the shell closed (or opened) it by itself: only the state follows, the shell is not told again
                 self.console_open = *on;
                 self.pad.release();
