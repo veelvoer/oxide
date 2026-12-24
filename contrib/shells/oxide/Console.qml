@@ -7,6 +7,7 @@
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
+import Quickshell.Services.Mpris
 import QtQuick
 import QtQuick.Effects
 import Oxide
@@ -154,6 +155,7 @@ PanelWindow {
         const w = playing(g.id);
         if (w) { OxideState.workspace(w.workspace); play("complete"); win.dismissed(); return; }
         launching = g; launchedAt = Date.now();
+        Quickshell.execDetached(["oxide-ctl", "dispatch", '{"type":"console_launch"}']);
         Quickshell.execDetached(["steam", "steam://rungameid/" + g.id]);
         play("complete");
     }
@@ -166,7 +168,7 @@ PanelWindow {
         if (!c) return;
         if (c.kind === "game") launchGame(c);
         else if (c.kind === "page") goPage(c.page);
-        else if (c.kind === "app") { c.entry.execute(); play("complete"); win.dismissed(); }
+        else if (c.kind === "app") { Quickshell.execDetached(["oxide-ctl", "dispatch", '{"type":"console_launch"}']); c.entry.execute(); play("complete"); win.dismissed(); }
         else if (c.kind === "window") { OxideState.workspace(c.ws); win.dismissed(); }
     }
     function back() {
@@ -211,7 +213,21 @@ PanelWindow {
         { key: "all", title: "All settings", icon: "cog-outline" },
         { key: "session", title: "Console session", icon: "controller" }
     ]
-    readonly property var quickRows: settingRows.slice(0, 5).concat([{ key: "close", title: "Close the console", icon: "close" }])
+    readonly property var quickRows: [{ key: "music", title: "Music", icon: "music" }, { key: "musiclib", title: "Browse YouTube Music", icon: "playlist-music" }]
+        .concat(settingRows.slice(0, 5)).concat([{ key: "close", title: "Close the console", icon: "close" }])
+
+    // ---- music: YouTube Music in the terminal (ytmusic-tui) plays through mpv and shows up as an MPRIS player
+    readonly property var mp: Mpris.players.values.find(p => ((p.dbusName || "") + (p.identity || "")).toLowerCase().indexOf("ytmusic") >= 0) || null
+    function musicWindow() { return OxideState.windows.find(w => w.app_id === "ytmusic-tui") || null; }
+    function openMusic() {
+        const w = musicWindow();
+        if (w) { OxideState.workspace(w.workspace); play("complete"); win.dismissed(); return; }
+        Quickshell.execDetached(["oxide-ctl", "dispatch", '{"type":"console_launch"}']);
+        Quickshell.execDetached(["kitty", "--class", "ytmusic-tui", "--title", "YouTube Music", "-o", "font_size=17", "ytmusic-tui"]);
+        play("complete"); win.dismissed();
+    }
+    function fmtTime(sec) { sec = Math.max(0, Math.floor(sec || 0)); return Math.floor(sec / 60) + ":" + ("0" + (sec % 60)).slice(-2); }
+    Timer { running: win.quick && !!win.mp && win.mp.isPlaying; interval: 1000; repeat: true; onTriggered: win.mp.positionChanged() }
     property int brightness: -1
     Process {
         command: ["brightnessctl", "-m"]
@@ -233,6 +249,8 @@ PanelWindow {
     function rowSlider(key) { return key === "volume" ? Sys.volume : key === "bright" && brightness >= 0 ? brightness / 100 : -1; }
     function rowAct(key) {
         switch (key) {
+        case "music": if (mp) mp.togglePlaying(); else openMusic(); break;
+        case "musiclib": openMusic(); break;
         case "mute": Sys.toggleMute(); break;
         case "dnd": if (win.shell) win.shell.dnd = !win.shell.dnd; break;
         case "sounds": soundsOn = !soundsOn; savePrefs(); break;
@@ -248,7 +266,8 @@ PanelWindow {
         }
     }
     function rowAdjust(key, dx) {
-        if (key === "volume") Sys.setVolume(Sys.volume + dx * 0.05);
+        if (key === "music") { if (mp && dx > 0 && mp.canGoNext) mp.next(); else if (mp && dx < 0 && mp.canGoPrevious) mp.previous(); }
+        else if (key === "volume") Sys.setVolume(Sys.volume + dx * 0.05);
         else if (key === "bright" && brightness >= 0) { brightness = Math.max(1, Math.min(100, brightness + dx * 5)); Quickshell.execDetached(["brightnessctl", "set", brightness + "%"]); }
         else if (dx !== 0 && (key === "mute" || key === "dnd" || key === "sounds")) rowAct(key);
     }
@@ -851,20 +870,53 @@ PanelWindow {
         required property var modelData
         required property int index
         width: ListView.view ? ListView.view.width : 400
-        height: (compact ? 78 : 92) * win.u
+        readonly property bool music: modelData.key === "music"
+        height: (music ? 188 : compact ? 78 : 92) * win.u
         readonly property real slider: win.rowSlider(modelData.key)
         Rectangle {
             anchors.fill: parent
-            radius: height / 2
+            radius: row.music ? 40 * win.u : height / 2
             color: row.sel ? win.accent : win.layer(0.07)
             Behavior on color { ColorAnimation { duration: 160 * Theme.motionScale } }
         }
-        Icon { x: 30 * win.u; anchors.verticalCenter: parent.verticalCenter; name: row.modelData.icon; size: 34 * win.u; color: row.sel ? win.ink : win.fg }
-        Label { x: 88 * win.u; anchors.verticalCenter: parent.verticalCenter; width: parent.width - x - 52 * win.u - (row.slider < 0 ? val.implicitWidth : sld.width); elide: Text.ElideRight; text: row.modelData.title; font.pixelSize: (compact ? 24 : 28) * win.ts; font.weight: Font.Medium; color: row.sel ? win.ink : win.fg }
+        // the music card: cover, title, artist, progress; left and right skip, A plays or pauses
+        Item {
+            visible: row.music
+            anchors { fill: parent; margins: 18 * win.u }
+            Rectangle {
+                id: cover
+                width: parent.height; height: parent.height; radius: 22 * win.u
+                color: row.sel ? Theme.alpha(win.ink, 0.18) : win.layer(0.1)
+                clip: true
+                Image { anchors.fill: parent; fillMode: Image.PreserveAspectCrop; asynchronous: true; source: win.mp && win.mp.trackArtUrl ? win.mp.trackArtUrl : ""; visible: status === Image.Ready }
+                Icon { anchors.centerIn: parent; name: "music"; size: 44 * win.u; color: row.sel ? win.ink : win.fgSoft; visible: !(win.mp && win.mp.trackArtUrl) }
+            }
+            Column {
+                anchors { left: cover.right; leftMargin: 22 * win.u; right: parent.right; verticalCenter: parent.verticalCenter }
+                spacing: 4 * win.u
+                Label { width: parent.width; elide: Text.ElideRight; text: win.mp ? (win.mp.trackTitle || "Nothing playing") : "YouTube Music"; font.pixelSize: 26 * win.ts; font.weight: Font.Bold; color: row.sel ? win.ink : win.fg }
+                Label { width: parent.width; elide: Text.ElideRight; text: win.mp ? (win.mp.trackArtist || "") : "Press A to start it"; font.pixelSize: 20 * win.ts; color: row.sel ? win.ink : win.fgSoft; opacity: 0.85 }
+                Item { width: 1; height: 6 * win.u }
+                Row {
+                    spacing: 26 * win.u
+                    Icon { name: "skip-previous"; size: 36 * win.u; color: row.sel ? win.ink : win.fgSoft; opacity: win.mp && win.mp.canGoPrevious ? 1 : 0.35 }
+                    Icon { name: win.mp && win.mp.isPlaying ? "pause" : "play"; size: 40 * win.u; color: row.sel ? win.ink : win.fg }
+                    Icon { name: "skip-next"; size: 36 * win.u; color: row.sel ? win.ink : win.fgSoft; opacity: win.mp && win.mp.canGoNext ? 1 : 0.35 }
+                }
+                Rectangle {
+                    visible: !!win.mp && win.mp.length > 0
+                    width: parent.width; height: 6 * win.u; radius: height / 2
+                    color: row.sel ? Theme.alpha(win.ink, 0.28) : win.layer(0.16)
+                    Rectangle { width: parent.width * Math.max(0, Math.min(1, win.mp && win.mp.length > 0 ? win.mp.position / win.mp.length : 0)); height: parent.height; radius: height / 2; color: row.sel ? win.ink : win.accent }
+                }
+            }
+        }
+        Icon { visible: !row.music; x: 30 * win.u; anchors.verticalCenter: parent.verticalCenter; name: row.modelData.icon; size: 34 * win.u; color: row.sel ? win.ink : win.fg }
+        Label { visible: !row.music; x: 88 * win.u; anchors.verticalCenter: parent.verticalCenter; width: parent.width - x - 52 * win.u - (row.slider < 0 ? val.implicitWidth : sld.width); elide: Text.ElideRight; text: row.modelData.title; font.pixelSize: (compact ? 24 : 28) * win.ts; font.weight: Font.Medium; color: row.sel ? win.ink : win.fg }
         // value, or a slider
         Label {
             id: val
-            visible: row.slider < 0
+            visible: row.slider < 0 && !row.music
             anchors { right: parent.right; rightMargin: 36 * win.u; verticalCenter: parent.verticalCenter }
             text: win.rowValue(row.modelData.key); font.pixelSize: (compact ? 22 : 26) * win.ts; color: row.sel ? win.ink : win.fgSoft
         }

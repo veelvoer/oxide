@@ -227,12 +227,17 @@ impl Oxide {
         let floating = floating || self.config.general.floating_mode;
         info!(app_id, title, ws, floating, "mapping window");
         self.next_uid += 1;
+        let from_console = self.console_session || self.console_open || self.console_launch_until.is_some_and(|t| std::time::Instant::now() < t);
+        if from_console {
+            self.console_mode = true;
+        }
         self.wins.push(Win {
+            from_console: from_console && !floating,
             uid: self.next_uid,
             window: window.clone(),
             ws,
             floating,
-            fullscreen: (self.console_session && !floating) || recalled_full,
+            fullscreen: (from_console && !floating) || recalled_full,
             float_geo: popup_geo.or(recalled_geo.map(|g| Rectangle::new((g[0], g[1]).into(), (g[2], g[3]).into()))),
             free: false,
             snap: None,
@@ -1590,7 +1595,14 @@ impl Oxide {
                 }
             }
             Action::Console => self.set_console(!self.console_open),
+            Action::ConsoleLaunch => {
+                self.console_mode = true;
+                self.console_launch_until = Some(std::time::Instant::now() + std::time::Duration::from_secs(120));
+            }
             Action::ConsoleOpen(on) => {
+                if !*on && !self.console_session && !self.wins.iter().any(|w| w.from_console) && !self.console_launch_until.is_some_and(|t| std::time::Instant::now() < t) {
+                    self.console_mode = false;
+                }
                 // the shell closed (or opened) it by itself: only the state follows, the shell is not told again
                 self.console_open = *on;
                 self.pad.release();

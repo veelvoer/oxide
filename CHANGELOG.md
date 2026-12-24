@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.41.1
+
+* **Console mode keeps everything inside the console:** a game or app started from the console opens fullscreen, the
+  Guide button brings the console back (a short press, also in a game started from it), and when the program is
+  closed the console returns. Before, it opened as a normal desktop window and the controller mode ended.
+* **Music in the quick menu:** a card with the cover, title, artist and progress of what YouTube Music
+  (`ytmusic-tui`) plays; left / right skip, A plays or pauses. *Browse YouTube Music* opens `ytmusic-tui` fullscreen.
+  Needs `ytmusic-tui` and `kitty`.
+
 ## 0.41.0
 
 A security and polish release after an audit of the whole project (findings and status in

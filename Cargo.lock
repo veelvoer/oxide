@@ -2257,7 +2257,7 @@ dependencies = [
 
 [[package]]
 name = "oxide-ai"
-version = "0.41.0"
+version = "0.41.1"
 dependencies = [
  "base64",
  "oxide-config",
@@ -2269,7 +2269,7 @@ dependencies = [
 
 [[package]]
 name = "oxide-compositor"
-version = "0.41.0"
+version = "0.41.1"
 dependencies = [
  "image",
  "oxide-config",
@@ -2287,7 +2287,7 @@ dependencies = [
 
 [[package]]
 name = "oxide-config"
-version = "0.41.0"
+version = "0.41.1"
 dependencies = [
  "image",
  "serde",
@@ -2297,7 +2297,7 @@ dependencies = [
 
 [[package]]
 name = "oxide-ctl"
-version = "0.41.0"
+version = "0.41.1"
 dependencies = [
  "oxide-config",
  "oxide-ipc",
@@ -2307,7 +2307,7 @@ dependencies = [
 
 [[package]]
 name = "oxide-ipc"
-version = "0.41.0"
+version = "0.41.1"
 dependencies = [
  "oxide-config",
  "serde",
@@ -2316,14 +2316,14 @@ dependencies = [
 
 [[package]]
 name = "oxide-layout"
-version = "0.41.0"
+version = "0.41.1"
 dependencies = [
  "oxide-config",
 ]
 
 [[package]]
 name = "oxide-remote"
-version = "0.41.0"
+version = "0.41.1"
 dependencies = [
  "jpeg-encoder",
  "oxide-config",
@@ -2339,7 +2339,7 @@ dependencies = [
 
 [[package]]
 name = "oxide-remote-host"
-version = "0.41.0"
+version = "0.41.1"
 dependencies = [
  "arboard",
  "eframe",
@@ -2356,7 +2356,7 @@ dependencies = [
 
 [[package]]
 name = "oxide-remote-proto"
-version = "0.41.0"
+version = "0.41.1"
 dependencies = [
  "chacha20poly1305",
  "curve25519-dalek",
@@ -2371,7 +2371,7 @@ dependencies = [
 
 [[package]]
 name = "oxide-settings"
-version = "0.41.0"
+version = "0.41.1"
 dependencies = [
  "eframe",
  "egui_extras",
