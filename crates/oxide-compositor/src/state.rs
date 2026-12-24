@@ -50,6 +50,8 @@ use crate::{
 pub struct Win {
     /// started from the console (or in the console session): fullscreen, and the Guide button opens the console
     pub from_console: bool,
+    /// started from the console as an app, not a game: the controller drives it as keyboard and pointer
+    pub pad_drives: bool,
     /// Lasts as long as the window does (see `WindowInfo::uid`).
     pub uid: u64,
     /// when it was mapped (an app that has just opened may take the focus; an old one may not)
@@ -260,9 +262,10 @@ pub struct Oxide {
     pub console_session: bool,
     /// since when no program is open while the console is closed (the console session then brings the console back)
     pub empty_since: Option<std::time::Instant>,
-    /// programs started from the console open fullscreen and the console is their home: set when the console starts one
+    /// a program started from the console is open (outside the console session): the console comes back when it closes
     pub console_mode: bool,
-    pub console_launch_until: Option<std::time::Instant>,
+    /// a program the console is starting: until when its windows are recognised, and whether it is a game
+    pub console_launch: Option<(std::time::Instant, bool)>,
     /// the Super overlay (bar, workspaces, hints) was asked for with a button and shows until then
     pub overlay_until: Option<std::time::Instant>,
     pub desk_hidden: Vec<(smithay::desktop::Window, u32)>,
@@ -524,7 +527,7 @@ impl Oxide {
             console_session: std::env::var_os("OXIDE_CONSOLE").is_some(),
             empty_since: None,
             console_mode: false,
-            console_launch_until: None,
+            console_launch: None,
             overlay_until: None,
             desk_hidden: vec![],
             cycle: None,

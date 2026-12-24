@@ -2,12 +2,17 @@
 
 ## 0.41.1
 
-* **Console mode keeps everything inside the console:** a game or app started from the console opens fullscreen, the
-  Guide button brings the console back (a short press, also in a game started from it), and when the program is
-  closed the console returns. Before, it opened as a normal desktop window and the controller mode ended.
-* **Music in the quick menu:** a card with the cover, title, artist and progress of what YouTube Music
-  (`ytmusic-tui`) plays; left / right skip, A plays or pauses. *Browse YouTube Music* opens `ytmusic-tui` fullscreen.
-  Needs `ytmusic-tui` and `kitty`.
+* **Console mode keeps everything inside the console.** A game or app started from the console opens fullscreen. A short
+  press of the Guide button brings the console back, and it returns by itself when that program closes, also when other
+  windows are open on the desktop. Before, it opened as a normal desktop window and the controller stopped working.
+* **The controller works in apps** started from the console (settings, a browser): left stick moves the pointer, A clicks,
+  X right-clicks, right stick scrolls, the D-pad is the arrow keys (A is then Enter), B Escape, Y Tab, LB / RB Page Up /
+  Down. Games get the controller to themselves.
+* **Music page** in the console: your YouTube Music with covers, made for a controller: *For you*, your playlists, liked
+  songs and search with an on-screen keyboard. It uses the login of `ytmusic-tui` and plays through `mpv` and `yt-dlp`, also
+  while you play a game. The quick menu has a card with the cover, progress and controls. Needs `python3`, `mpv`, `yt-dlp`.
+* The *Running* page: X closes a program.
+* Not tried yet: a real controller in apps, and the music with a real login and real sound.
 
 ## 0.41.0
 

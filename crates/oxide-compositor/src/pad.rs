@@ -3,6 +3,10 @@
 //! controller is turned into arrow keys, Enter and Escape for that one interface (and grabbed, so a game behind it does not
 //! also receive the presses). Controllers are read from /dev/input/event* (logind gives game controllers to the active seat).
 //!
+//! In an app that was started from the console (settings, a browser, not a game) the controller is keyboard and pointer: left
+//! stick moves the pointer, right stick scrolls, D-pad arrows, A clicks (Return after the D-pad), X right click, B Escape,
+//! Y Tab, LB / RB Page Up / Page Down. The Guide button goes back to the console.
+//!
 //! In a game (fullscreen, Steam / Proton, gamescope, captured pointer) the controller belongs to the game: a short press of the
 //! Guide button stays with Steam, a long press (0.6 s) opens the console over the game.
 use std::{fs::File, io::Read, os::fd::AsRawFd, os::unix::fs::OpenOptionsExt, time::Instant};
@@ -15,6 +19,8 @@ const EV_KEY: u16 = 1;
 const EV_ABS: u16 = 3;
 const ABS_X: u16 = 0;
 const ABS_Y: u16 = 1;
+const ABS_RX: u16 = 3;
+const ABS_RY: u16 = 4;
 const ABS_HAT0X: u16 = 16;
 const ABS_HAT0Y: u16 = 17;
 const BTN_SOUTH: u16 = 0x130;
@@ -47,6 +53,24 @@ pub fn button_key(code: u16) -> Option<&'static str> {
     })
 }
 
+/// The key an app gets for a controller button; A and X are the mouse there (see `pad_tick`).
+pub fn app_key(code: u16) -> Option<&'static str> {
+    Some(match code {
+        BTN_EAST => "Escape",
+        BTN_NORTH => "Tab",
+        BTN_TL => "Prior",
+        BTN_TR => "Next",
+        _ => return None,
+    })
+}
+
+/// Pointer speed (or scrolling) for a stick axis: still inside the dead zone, slow near it, fast at the edge.
+pub fn stick_speed(v: f32, max: f64) -> f64 {
+    const DEAD: f32 = 0.18;
+    let m = ((v.abs() - DEAD) / (1.0 - DEAD)).clamp(0.0, 1.0) as f64;
+    m * m * max * v.signum() as f64
+}
+
 /// The direction a stick (-1..1 on both axes) or the D-pad points in; the stronger axis wins, a dead zone keeps it still.
 pub fn direction(x: f32, y: f32) -> Option<&'static str> {
     const T: f32 = 0.55;
@@ -65,8 +89,8 @@ pub fn direction(x: f32, y: f32) -> Option<&'static str> {
 struct Dev {
     file: File,
     path: String,
-    /// (min, max) of the left stick: X, Y
-    range: [(i32, i32); 2],
+    /// (min, max) of the left stick X, Y and the right stick X, Y
+    range: [(i32, i32); 4],
     grabbed: bool,
 }
 
@@ -75,6 +99,8 @@ pub struct PadState {
     devs: Vec<Dev>,
     /// left stick, -1..1
     stick: [f32; 2],
+    /// right stick
+    right: [f32; 2],
     /// D-pad
     hat: [i32; 2],
     last_scan: Option<Instant>,
@@ -83,6 +109,10 @@ pub struct PadState {
     /// the Guide button went down while a game had the focus: only a long press is ours (a short one belongs to Steam / the game)
     guide_down: Option<Instant>,
     grabbing: bool,
+    /// an app: the D-pad was used last, so A is Return (else it is a click where the pointer is)
+    keys_last: bool,
+    /// the mouse button a controller button holds down now
+    mouse_down: Option<(u16, u32)>,
 }
 
 fn is_gamepad(event: &str) -> bool {
@@ -125,7 +155,7 @@ impl PadState {
                 continue;
             }
             if let Ok(file) = std::fs::OpenOptions::new().read(true).custom_flags(0o4000).open(&path) {
-                let range = [abs_range(&file, ABS_X), abs_range(&file, ABS_Y)];
+                let range = [abs_range(&file, ABS_X), abs_range(&file, ABS_Y), abs_range(&file, ABS_RX), abs_range(&file, ABS_RY)];
                 tracing::info!("console mode: controller {path}");
                 self.devs.push(Dev { file, path, range, grabbed: false });
             }
@@ -164,6 +194,22 @@ impl Oxide {
         let (app, _) = crate::wm::window_info(&w.window);
         let app = app.to_lowercase();
         app.starts_with("steam_app_") || app.starts_with("gamescope") || app.ends_with(".exe")
+    }
+
+    /// The controller is keyboard and pointer for the focused app (it was started from the console and is not a game).
+    fn pad_drives_app(&self) -> bool {
+        !self.console_open && !self.locked() && self.focus.as_ref().and_then(|w| self.win_idx(w)).is_some_and(|i| self.wins[i].pad_drives)
+    }
+
+    fn pad_click(&mut self, button: u32, down: bool) {
+        let button = if button == 0x111 { "right" } else { "left" }.to_string();
+        let _ = self.inject(oxide_ipc::InputCmd::Button { button, pressed: down });
+    }
+
+    fn pad_release_mouse(&mut self) {
+        if let Some((_, b)) = self.pad.mouse_down.take() {
+            self.pad_click(b, false);
+        }
     }
 
     /// Open or close the console interface (the shell shows it; the controller then drives it).
@@ -230,6 +276,11 @@ impl Oxide {
                         let (lo, hi) = self.pad.devs[n].range[i];
                         self.pad.stick[i] = ((val - lo) as f32 / (hi - lo).max(1) as f32) * 2.0 - 1.0;
                     }
+                    ABS_RX | ABS_RY => {
+                        let i = (code == ABS_RY) as usize;
+                        let (lo, hi) = self.pad.devs[n].range[2 + i];
+                        self.pad.right[i] = ((val - lo) as f32 / (hi - lo).max(1) as f32) * 2.0 - 1.0;
+                    }
                     ABS_HAT0X => self.pad.hat[0] = val,
                     ABS_HAT0Y => self.pad.hat[1] = val,
                     _ => {}
@@ -251,12 +302,34 @@ impl Oxide {
                         let _ = self.tap_key(k, &[]);
                     }
                 }
+                EV_KEY if val == 1 && self.pad_drives_app() => {
+                    self.idle_notifier_state.notify_activity(&self.seat);
+                    match code {
+                        BTN_SOUTH if self.pad.keys_last => {
+                            let _ = self.tap_key("Return", &[]);
+                        }
+                        BTN_SOUTH | BTN_WEST if self.pad.mouse_down.is_none() => {
+                            let b = if code == BTN_SOUTH { 0x110 } else { 0x111 };
+                            self.pad.mouse_down = Some((code, b));
+                            self.pad_click(b, true);
+                        }
+                        _ => {
+                            if let Some(k) = app_key(code) {
+                                let _ = self.tap_key(k, &[]);
+                            }
+                        }
+                    }
+                }
+                // let go wherever the focus is by now: a mouse button must not stay down
+                EV_KEY if val == 0 && self.pad.mouse_down.is_some_and(|(c, _)| c == code) => self.pad_release_mouse(),
                 _ => {}
             }
         }
         for n in gone.into_iter().rev() {
             self.pad.devs.remove(n);
             self.pad.stick = [0.0; 2];
+            self.pad.right = [0.0; 2];
+            self.pad_release_mouse();
             self.pad.hat = [0; 2];
         }
         // a long press of the Guide button in a game
@@ -266,9 +339,28 @@ impl Oxide {
         }
         // the console is open: the controller is the console's alone, and the arrows repeat while held
         let open = self.console_open;
-        self.pad.set_grab(open);
-        if open {
-            let dir = direction(self.pad.hat[0] as f32, self.pad.hat[1] as f32).or_else(|| direction(self.pad.stick[0], self.pad.stick[1]));
+        let app = !open && self.pad_drives_app();
+        if !app {
+            self.pad_release_mouse();
+        }
+        // in an app too: Steam's desktop layout would move the pointer a second time
+        self.pad.set_grab(open || app);
+        if open || app {
+            let hat = direction(self.pad.hat[0] as f32, self.pad.hat[1] as f32);
+            let dir = if app { hat } else { hat.or_else(|| direction(self.pad.stick[0], self.pad.stick[1])) };
+            if app {
+                self.pad.keys_last |= hat.is_some();
+                let (dx, dy) = (stick_speed(self.pad.stick[0], 24.0), stick_speed(self.pad.stick[1], 24.0));
+                if dx != 0.0 || dy != 0.0 {
+                    self.pad.keys_last = false;
+                    self.idle_notifier_state.notify_activity(&self.seat);
+                    let _ = self.inject(oxide_ipc::InputCmd::MoveBy { dx, dy });
+                }
+                let (sx, sy) = (stick_speed(self.pad.right[0], 14.0), stick_speed(self.pad.right[1], 14.0));
+                if sx != 0.0 || sy != 0.0 {
+                    let _ = self.inject(oxide_ipc::InputCmd::Scroll { dx: sx, dy: sy });
+                }
+            }
             match (dir, self.pad.held_dir) {
                 (Some(d), Some((h, next))) if d == h => {
                     if now >= next {
@@ -300,6 +392,16 @@ mod tests {
         assert_eq!(button_key(BTN_TL), Some("Prior"));
         assert_eq!(button_key(BTN_MODE), None);
         assert_eq!(button_key(0x999), None);
+    }
+
+    #[test]
+    fn sticks_move_the_pointer() {
+        assert_eq!(stick_speed(0.1, 24.0), 0.0);
+        assert_eq!(stick_speed(1.0, 24.0), 24.0);
+        assert_eq!(stick_speed(-1.0, 24.0), -24.0);
+        assert!(stick_speed(0.5, 24.0) < 6.0);
+        assert_eq!(app_key(BTN_EAST), Some("Escape"));
+        assert_eq!(app_key(BTN_SOUTH), None);
     }
 
     #[test]
