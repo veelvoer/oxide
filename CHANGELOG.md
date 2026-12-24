@@ -11,6 +11,10 @@ a real network or sound device, screen sharing in a live call, and the watch app
 
 ### Phone and watch apps (Oxide Remote 0.10.0, watch 0.9.0)
 
+* **Install these once by hand:** the old signing key was lost, so Android refuses them as an update. Uninstall Oxide
+  Remote (phone) and Oxide Remote (watch), install the new apps from this release, and pair again. After that, the
+  Update button works as before.
+
 * **Closing the app no longer crashes it** ("Oxide Remote isn't responding"). Android waited for a part of the app that
   never ended. The app's process now ends cleanly, and reopening it works too.
 * The **watch connection** runs in its own process: it goes on when you close the app.
