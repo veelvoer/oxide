@@ -159,7 +159,20 @@ impl Oxide {
                 if locked {
                     pointer.frame(self);
                 } else {
-                    let pos = self.clamp_to_outputs(cur + event.delta());
+                    let mut pos = self.clamp_to_outputs(cur + event.delta());
+                    // confined (a strategy game in a window): not past the edge of the surface
+                    let confined = focus.as_ref().filter(|(s, _)| {
+                        with_pointer_constraint(s, &pointer, |c| c.is_some_and(|c| c.is_active() && matches!(&*c, PointerConstraint::Confined(_))))
+                    });
+                    if let Some((s, loc)) = confined {
+                        let size = smithay::wayland::compositor::with_states(s, |d| {
+                            d.data_map.get::<smithay::backend::renderer::utils::RendererSurfaceStateUserData>().and_then(|d| d.lock().unwrap().surface_size())
+                        });
+                        if let Some(size) = size {
+                            pos.x = pos.x.clamp(loc.x, loc.x + (size.w - 1).max(0) as f64);
+                            pos.y = pos.y.clamp(loc.y, loc.y + (size.h - 1).max(0) as f64);
+                        }
+                    }
                     self.pointer_motion(pos, Event::time_msec(&event));
                 }
             }
@@ -437,9 +450,51 @@ impl Oxide {
         (m.logo as u8 * MOD_LOGO) | (m.ctrl as u8 * MOD_CTRL) | (m.alt as u8 * MOD_ALT) | (m.shift as u8 * MOD_SHIFT)
     }
 
+    /// A window asks to be moved (its title bar was dragged) or resized (`edges`: 1 left, 2 right, 4 top, 8 bottom). Only while
+    /// the button that was pressed on it is still down.
+    pub fn client_drag(&mut self, window: smithay::desktop::Window, serial: Option<smithay::utils::Serial>, edges: Option<u8>) {
+        let pointer = self.pointer.clone();
+        let held = match serial {
+            Some(s) => pointer.has_grab(s),
+            // X11 tells no serial
+            None => pointer.is_grabbed(),
+        };
+        let own = pointer.grab_start_data().and_then(|d| d.focus).is_some_and(|(s, _)| {
+            let mut root = s;
+            while let Some(p) = smithay::wayland::compositor::get_parent(&root) {
+                root = p;
+            }
+            self.window_for_surface(&root).as_ref() == Some(&window)
+        });
+        tracing::debug!(held, own, ?serial, ?edges, grab = ?pointer.grab_start_data().map(|d| (d.focus.is_some(), d.button)), "a window asks to be moved or resized");
+        if !held || !own || self.drag.is_some() || self.locked() {
+            return;
+        }
+        let button = pointer.grab_start_data().map_or(0x110, |d| d.button);
+        let time = self.clock.now().as_millis();
+        // the press belongs to the compositor from here on: the window sees the pointer leave
+        pointer.unset_grab(self, SERIAL_COUNTER.next_serial(), time);
+        if self.start_drag_of(window, button, edges.is_some()) {
+            if let (Some(d), Some(e)) = (self.drag.as_mut(), edges) {
+                (d.left, d.top) = (e & 1 != 0, e & 4 != 0);
+                if !d.tiled {
+                    d.edges = e;
+                }
+            }
+            let pos = pointer.current_location();
+            pointer.motion(self, None, &MotionEvent { location: pos, serial: SERIAL_COUNTER.next_serial(), time });
+            pointer.frame(self);
+        }
+    }
+
     fn start_drag(&mut self, button: u32, resize: bool) -> bool {
         let pos = self.pointer.current_location();
         let Some(window) = self.space.element_under(pos).map(|(w, _)| w.clone()) else { return false };
+        self.start_drag_of(window, button, resize)
+    }
+
+    fn start_drag_of(&mut self, window: smithay::desktop::Window, button: u32, resize: bool) -> bool {
+        let pos = self.pointer.current_location();
         let Some(i) = self.win_idx(&window) else { return false };
         if self.wins[i].fullscreen {
             return false;
@@ -457,6 +512,9 @@ impl Oxide {
             tiled = true;
         }
         let geo = if tiled { self.wins[i].rect } else { self.wins[i].float_geo.unwrap_or(self.wins[i].rect) };
+        if self.wins[i].max_from.take().is_some() {
+            self.dirty = true;
+        }
         self.focus_window(Some(window.clone()));
         self.drag = Some(crate::state::Drag {
             window,
@@ -751,13 +809,14 @@ impl Oxide {
                 return;
             }
         }
+        let factor = Some(self.config.input.scroll_factor).filter(|f| f.is_finite() && *f > 0.0).unwrap_or(1.0);
         let mut frame = AxisFrame::new(Event::time_msec(&event)).source(event.source());
         for axis in [Axis::Horizontal, Axis::Vertical] {
             let v = amount(axis);
             if v != 0.0 {
-                frame = frame.relative_direction(axis, event.relative_direction(axis)).value(axis, v);
+                frame = frame.relative_direction(axis, event.relative_direction(axis)).value(axis, v * factor);
                 if let Some(d) = event.amount_v120(axis) {
-                    frame = frame.v120(axis, d as i32);
+                    frame = frame.v120(axis, (d * factor).round() as i32);
                 }
             }
             if event.source() == AxisSource::Finger && event.amount(axis) == Some(0.0) {
