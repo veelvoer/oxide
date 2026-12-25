@@ -44,6 +44,8 @@ pub struct Store {
     pub show_on_pc: bool,
     /// keep the clipboard the same on this phone and the connected PCs
     pub clipboard_sync: bool,
+    /// the PC used last (the clipboard tile sends to it)
+    pub last_pc: String,
     #[serde(skip)]
     pub dir: PathBuf,
 }

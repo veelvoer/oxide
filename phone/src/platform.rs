@@ -21,7 +21,8 @@ mod imp {
         let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr() as *mut _) }.ok()?;
         let mut env = vm.attach_current_thread_permanently().ok()?;
         let activity = unsafe { JObject::from_raw(app.activity_as_ptr() as jni::sys::jobject) };
-        let r = f(&mut env, &activity);
+        // this thread never returns to Java, so its local references have to be freed here
+        let r = env.with_local_frame(16, |env| f(env, &activity));
         if env.exception_check().unwrap_or(false) {
             let _ = env.exception_describe();
             let _ = env.exception_clear();
@@ -174,6 +175,90 @@ mod imp {
         call(|env, a| env.call_method(a, "toBackground", "()V", &[]).map(|_| ()));
     }
 
+    /// What another app shared with this one, once: JSON (`share::Shared`), "" for nothing, "wait" while it is looked at.
+    pub fn take_share() -> String {
+        call(|env, a| {
+            let o = env.call_method(a, "takeShare", "()Ljava/lang/String;", &[])?.l()?;
+            string(env, o)
+        })
+        .unwrap_or_default()
+    }
+
+    /// A method that takes text and a number and answers "fd\nrest", or "!why not".
+    fn open_fd(method: &str, text: &str, n: i64) -> Result<(std::fs::File, String), String> {
+        let r = call(|env, a| {
+            let js = env.new_string(text)?;
+            let o = env.call_method(a, method, "(Ljava/lang/String;J)Ljava/lang/String;", &[JValue::Object(&js), JValue::Long(n)])?.l()?;
+            string(env, o)
+        })
+        .unwrap_or_default();
+        if let Some(why) = r.strip_prefix('!') {
+            return Err(why.to_string());
+        }
+        let (fd, rest) = r.split_once('\n').ok_or("Android did not answer")?;
+        let fd: i32 = fd.parse().ok().filter(|f| *f >= 0).ok_or("no file")?;
+        // the Java side gave it away (detachFd)
+        let file = unsafe { <std::fs::File as std::os::fd::FromRawFd>::from_raw_fd(fd) };
+        Ok((file, rest.to_string()))
+    }
+
+    /// A file another app shared, to read. `about`: its size as that app said.
+    pub fn open_shared(uri: &str, about: u64) -> Result<crate::share::Source, String> {
+        let (file, size) = open_fd("openShared", uri, 0)?;
+        Ok(crate::share::Source { exact: size.parse().ok(), about, read: Box::new(file) })
+    }
+
+    /// The phone's Downloads (MediaStore, Android 10+).
+    struct Downloads;
+
+    struct Download {
+        file: Option<std::fs::File>,
+        uri: String,
+        done: bool,
+    }
+
+    impl Download {
+        /// Keep it (its name), or throw it away.
+        fn end(&mut self, keep: bool) -> String {
+            self.done = true;
+            drop(self.file.take());
+            call(|env, a| {
+                let js = env.new_string(&self.uri)?;
+                let o = env.call_method(a, "saveEnd", "(Ljava/lang/String;Z)Ljava/lang/String;", &[JValue::Object(&js), JValue::Bool(keep as u8)])?.l()?;
+                string(env, o)
+            })
+            .unwrap_or_default()
+        }
+    }
+
+    impl oxide_remote_proto::files::Place for Downloads {
+        fn create(&self, name: &str, size: Option<u64>) -> Result<Box<dyn oxide_remote_proto::files::Part>, String> {
+            let (file, uri) = open_fd("saveBegin", name, size.map_or(-1, |s| s as i64))?;
+            Ok(Box::new(Download { file: Some(file), uri, done: false }))
+        }
+    }
+
+    impl oxide_remote_proto::files::Part for Download {
+        fn write(&mut self, data: &[u8]) -> Result<(), String> {
+            std::io::Write::write_all(self.file.as_mut().ok_or("closed")?, data).map_err(|e| e.to_string())
+        }
+        fn finish(mut self: Box<Self>) -> Result<String, String> {
+            Some(self.end(true)).filter(|n| !n.is_empty()).ok_or_else(|| "Android did not save it.".into())
+        }
+    }
+
+    impl Drop for Download {
+        fn drop(&mut self) {
+            if !self.done {
+                self.end(false);
+            }
+        }
+    }
+
+    pub fn downloads() -> std::sync::Arc<dyn oxide_remote_proto::files::Place> {
+        std::sync::Arc::new(Downloads)
+    }
+
     pub fn set_clipboard(text: &str) {
         void_str("setClipboardText", text)
     }
@@ -270,6 +355,21 @@ mod imp {
         String::new()
     }
     pub fn to_background() {}
+    /// For trying the share sheet in the desktop window: OXIDE_REMOTE_SHARE is the JSON that Android would give.
+    pub fn take_share() -> String {
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        let mut s = String::new();
+        ONCE.call_once(|| s = std::env::var("OXIDE_REMOTE_SHARE").unwrap_or_default());
+        s
+    }
+    pub fn open_shared(path: &str, about: u64) -> Result<crate::share::Source, String> {
+        let f = std::fs::File::open(path).map_err(|e| e.to_string())?;
+        Ok(crate::share::Source { exact: f.metadata().ok().map(|m| m.len()), about, read: Box::new(f) })
+    }
+    pub fn downloads() -> std::sync::Arc<dyn oxide_remote_proto::files::Place> {
+        let dir = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default()).join("Downloads");
+        std::sync::Arc::new(oxide_remote_proto::files::Folder { dir, free: |_| None })
+    }
     pub fn set_clipboard(text: &str) {
         use std::io::Write;
         for (cmd, args) in [("wl-copy", vec![]), ("xclip", vec!["-selection", "clipboard"])] {

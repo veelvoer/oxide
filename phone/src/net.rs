@@ -6,7 +6,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use oxide_remote_proto::*;
+use oxide_remote_proto::{
+    files::{self, FileMsg},
+    *,
+};
 
 use crate::store::Pc;
 
@@ -304,6 +307,8 @@ pub enum Event {
     /// the PC's addresses changed (learned from its note): remember them
     Moved(Whereabouts),
     Msg(ToPhone),
+    /// a file from the PC was saved (its name), or not (why)
+    File(Result<String, String>),
     /// a decoded screen frame (RGBA) with the PC screen's full size
     Frame { seq: u64, rgba: Vec<u8>, w: usize, h: usize, full: (u32, u32), bytes: usize },
     /// the connection is gone and the phone tries again by itself (`waiting`: the PC cannot be found at all)
@@ -339,7 +344,8 @@ pub struct Session {
 /// Open an encrypted session with `pc`. `wake` is called whenever an event arrives (to repaint the UI). The session
 /// pings the PC, notices a dead connection within [`READ_TIMEOUT`] and reconnects by itself (with [`BACKOFF`]) until
 /// the app drops it; only a refusal by the PC itself ends it for good.
-pub fn open(pc: &Pc, phone_id: &str, wake: impl Fn() + Send + Sync + 'static) -> Session {
+/// `place`: where files from the PC go (none: this phone does not take any; the watch bridge).
+pub fn open(pc: &Pc, phone_id: &str, place: Option<std::sync::Arc<dyn files::Place>>, wake: impl Fn() + Send + Sync + 'static) -> Session {
     let (to_pc, out_rx) = channel::<ToPc>();
     let (ev_tx, events) = channel();
     let pc = pc.clone();
@@ -349,7 +355,7 @@ pub fn open(pc: &Pc, phone_id: &str, wake: impl Fn() + Send + Sync + 'static) ->
     std::thread::spawn(move || {
         let mut attempt = 0usize;
         loop {
-            match connect_once(&pc, &phone_id, &ev_tx, &out_rx, &wake, &mut attempt) {
+            match connect_once(&pc, &phone_id, &place, &ev_tx, &out_rx, &wake, &mut attempt) {
                 End::App => return,
                 End::Stop(reason) => {
                     let _ = ev_tx.send(Event::Closed(reason));
@@ -383,10 +389,42 @@ pub fn open(pc: &Pc, phone_id: &str, wake: impl Fn() + Send + Sync + 'static) ->
     Session { to_pc, events }
 }
 
+/// The sending side of a connection; several threads use it (sealing and writing under one lock keeps the frames in order).
+pub struct Writer(std::sync::Mutex<(TcpStream, Cipher)>);
+
+impl Writer {
+    pub fn new(stream: TcpStream, seal: Cipher) -> Self {
+        // a PC that takes nothing any more is gone
+        let _ = stream.set_write_timeout(Some(Duration::from_secs(30)));
+        Self(std::sync::Mutex::new((stream, seal)))
+    }
+    pub fn send(&self, body: &[u8]) -> std::io::Result<()> {
+        let mut g = self.0.lock().unwrap();
+        let (stream, seal) = &mut *g;
+        write_frame(stream, &seal.seal(body))
+    }
+    pub fn json(&self, m: &ToPc) -> std::io::Result<()> {
+        self.send(&json_body(m))
+    }
+    pub fn close(&self) {
+        let _ = self.0.lock().unwrap().0.shutdown(std::net::Shutdown::Both);
+    }
+}
+
+impl files::Link for Writer {
+    fn msg(&self, m: FileMsg) -> std::io::Result<()> {
+        self.json(&ToPc::File(m))
+    }
+    fn body(&self, b: &[u8]) -> std::io::Result<()> {
+        self.send(b)
+    }
+}
+
 /// One connection, from finding the PC until it ends.
 fn connect_once(
     pc: &Pc,
     phone_id: &str,
+    place: &Option<std::sync::Arc<dyn files::Place>>,
     ev_tx: &Sender<Event>,
     out_rx: &std::sync::Arc<std::sync::Mutex<Receiver<ToPc>>>,
     wake: &std::sync::Arc<impl Fn() + Send + Sync + 'static>,
@@ -403,16 +441,21 @@ fn connect_once(
     }
     let (route, host) = (found.route, found.host);
     let _ = c.set_read_timeout(Some(READ_TIMEOUT));
-    let (mut seal, mut open, pc_name) = (client.seal, client.open, client.pc_name);
+    let (seal, mut open, pc_name) = (client.seal, client.open, client.pc_name);
     *attempt = 0;
     let _ = ev_tx.send(Event::Connected { pc_name, route, host });
     wake();
     // writer: everything the UI sends, and a ping when it has been quiet
     let app_gone = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let ended = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let Ok(mut w) = c.try_clone() else { return End::Retry { reason: "Connection lost".into(), found: true } };
+    let Ok(w) = c.try_clone() else { return End::Retry { reason: "Connection lost".into(), found: true } };
+    let out = std::sync::Arc::new(Writer::new(w, seal));
+    let mut incoming = place.clone().map(|p| files::Receiver::new(p, files::MAX_SIZE));
+    if incoming.is_some() {
+        let _ = out.json(&ToPc::Features { list: vec![files::FEATURE.into()] });
+    }
     {
-        let (out_rx, app_gone, ended) = (out_rx.clone(), app_gone.clone(), ended.clone());
+        let (out, out_rx, app_gone, ended) = (out.clone(), out_rx.clone(), app_gone.clone(), ended.clone());
         std::thread::spawn(move || {
             let mut last = Instant::now();
             while !ended.load(std::sync::atomic::Ordering::SeqCst) {
@@ -427,26 +470,49 @@ fn connect_once(
                     }
                 };
                 last = Instant::now();
-                if write_frame(&mut w, &seal.seal(&json_body(&m))).is_err() {
+                if out.json(&m).is_err() {
                     break;
                 }
             }
             // the reader ends too
-            let _ = w.shutdown(std::net::Shutdown::Both);
+            out.close();
         });
     }
     let r = (|| -> Result<(), String> {
         // reader: answers and frames
         let mut video: Option<(oxide_remote_proto::video::Decoder, (u32, u32))> = None;
         let mut video_seq = 0u64;
+        let answer = |a: FileMsg| {
+            if let FileMsg::Done { ok, message, .. } = &a {
+                let _ = ev_tx.send(Event::File(if *ok { Ok(message.clone()) } else { Err(message.clone()) }));
+                wake();
+            }
+            out.json(&ToPc::File(a)).map_err(|e| format!("Connection lost: {e}"))
+        };
         loop {
             let sealed = read_frame(&mut c).map_err(|e| format!("Connection lost: {e}"))?;
             let body = open.open(&sealed).ok_or("A damaged or forged message arrived; the connection was closed.")?;
             match body.first() {
                 Some(&KIND_JSON) => {
-                    if let Ok(m) = serde_json::from_slice::<ToPhone>(&body[1..]) {
-                        let _ = ev_tx.send(Event::Msg(m));
+                    match serde_json::from_slice::<ToPhone>(&body[1..]) {
+                        // stored here and not by the UI, which does not run while the app is in the background
+                        Ok(ToPhone::File(m)) => {
+                            if let Some(a) = incoming.as_mut().and_then(|r| r.msg(&m)) {
+                                answer(a)?;
+                            }
+                        }
+                        Ok(m) => {
+                            let _ = ev_tx.send(Event::Msg(m));
+                        }
+                        Err(_) => {}
                     }
+                }
+                Some(&files::KIND_FILE) => {
+                    if let Some(a) = incoming.as_mut().and_then(|r| r.chunk(&body)) {
+                        answer(a)?;
+                    }
+                    // nothing to draw
+                    continue;
                 }
                 Some(&oxide_remote_proto::video::KIND_VIDEO) => {
                     // H.264 from another PC: every piece goes to the decoder as it arrives, the pictures come out on their own thread

@@ -5,6 +5,7 @@ pub mod icon_metrics;
 pub mod jstream;
 pub mod net;
 pub mod platform;
+pub mod share;
 pub mod store;
 pub mod theme;
 pub mod ui;

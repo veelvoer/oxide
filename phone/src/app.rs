@@ -12,6 +12,7 @@ use oxide_remote_proto::{Announce, PcInfo, Stats, ToPc, ToPhone};
 use crate::{
     net::{self, Event, PairEvent, Route, Session},
     platform,
+    share::{Outcome, Sheet},
     store::Store,
     theme::*,
     ui::{self, ic, tap, Kind},
@@ -151,6 +152,8 @@ pub struct App {
     full: Option<Full>,
     confirm: Option<Confirm>,
     sheet: Option<usize>,
+    /// "Send to": what another app shared with this one
+    share: Option<Sheet>,
     update: Update,
     last_view: Option<(Page, Tab)>,
     epoch: u64,
@@ -241,6 +244,7 @@ impl App {
             full: None,
             confirm: None,
             sheet: None,
+            share: None,
             update: Update::default(),
             last_view: None,
             epoch: 0,
@@ -363,7 +367,7 @@ impl App {
             return;
         }
         let ctx = self.ctx.clone();
-        let session = net::open(&self.store.pcs[i], &self.store.phone_id, move || ctx.request_repaint());
+        let session = net::open(&self.store.pcs[i], &self.store.phone_id, Some(platform::downloads()), move || ctx.request_repaint());
         self.live = Some(Live {
             session,
             connected: None,
@@ -393,6 +397,10 @@ impl App {
             ask_tool: String::new(),
         });
         self.page = Page::Pc(i);
+        if self.store.last_pc != self.store.pcs[i].id {
+            self.store.last_pc = self.store.pcs[i].id.clone();
+            self.store.save();
+        }
         platform::keep_screen_on(true);
     }
 
@@ -454,6 +462,7 @@ impl App {
         self.refresh_platform();
         self.poll(&ctx);
         self.opened_with_link();
+        self.shared_with();
         let p = pal();
         let full_rect = ui.max_rect();
         ui.painter().rect_filled(full_rect, 0.0, p.bg);
@@ -524,7 +533,39 @@ impl App {
         }
     }
 
+    /// Another app shared something with this one: ask which PC it is for.
+    fn shared_with(&mut self) {
+        let s = platform::take_share();
+        if s.is_empty() {
+            return;
+        }
+        if s == "wait" {
+            // Android is still looking up the names
+            self.ctx.request_repaint_after(Duration::from_millis(100));
+            return;
+        }
+        if self.share.as_ref().is_some_and(|s| s.working()) {
+            self.say("Still sending. Share it again when that is done.");
+            return;
+        }
+        match serde_json::from_str::<crate::share::Shared>(&s) {
+            Ok(what) if !what.files.is_empty() || !what.text.trim().is_empty() => {
+                self.exit_full();
+                self.sheet = None;
+                self.confirm = None;
+                self.share = Some(Sheet::new(what));
+            }
+            _ => self.say("There is nothing in there that can be sent."),
+        }
+    }
+
     fn back(&mut self) {
+        if let Some(s) = &mut self.share {
+            if s.back() {
+                self.share = None;
+            }
+            return;
+        }
         if self.confirm.take().is_some() || self.sheet.take().is_some() {
             return;
         }
@@ -573,6 +614,22 @@ impl App {
         }
         if let Some(i) = self.sheet {
             self.pc_sheet(ctx, i);
+        }
+        if let Some(s) = &mut self.share {
+            // the screen stays on while it sends (Android stops an app that is not shown)
+            let was = s.working();
+            let outcome = s.show(ctx, &self.store, self.insets[1]);
+            let now = s.working();
+            if was != now {
+                platform::keep_screen_on(now || self.live.is_some());
+            }
+            if let Outcome::Close { sent } = outcome {
+                self.share = None;
+                if sent {
+                    // back to the app that shared it
+                    platform::to_background();
+                }
+            }
         }
         if let Some((t, at)) = &self.toast {
             if at.elapsed() < Duration::from_millis(2800) {
@@ -706,6 +763,10 @@ impl App {
                     self.toast = Some(("Got the PC's clipboard".into(), Instant::now()));
                 }
                 Event::Msg(ToPhone::Assistant { json }) => assistant_event(l, &json),
+                Event::File(r) => {
+                    self.toast = Some((r.map_or_else(|e| format!("A file from the PC was not saved: {e}"), |n| format!("{n} is in Downloads")), Instant::now()));
+                    platform::haptic(2);
+                }
                 Event::Msg(_) => {}
                 Event::Frame { seq, rgba, w, h, full, bytes } => {
                     net::PENDING_FRAMES.fetch_update(std::sync::atomic::Ordering::Relaxed, std::sync::atomic::Ordering::Relaxed, |v| Some(v.saturating_sub(1))).ok();
