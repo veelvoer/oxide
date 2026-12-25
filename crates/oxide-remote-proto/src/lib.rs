@@ -14,9 +14,11 @@
 //! * **Session**: a fresh exchange of random nonces derives one ChaCha20-Poly1305 key per direction from the
 //!   long-term key. Every later frame is encrypted and authenticated; a wrong key fails at the first frame.
 //! * **Framing**: `u32 length (big endian)`, then the (encrypted) body. A body starts with a kind byte:
-//!   [`KIND_JSON`] (a [`ToPc`] / [`ToPhone`] message) or [`KIND_FRAME`] (a JPEG screen frame with a small header).
+//!   [`KIND_JSON`] (a [`ToPc`] / [`ToPhone`] message), [`KIND_FRAME`] (a JPEG screen frame with a small header),
+//!   `video::KIND_VIDEO` or [`files::KIND_FILE`] (a piece of a file). Unknown kinds and messages are skipped.
 //!   Plain hello messages before the session are at most [`MAX_HELLO`] bytes.
 pub mod cpace;
+pub mod files;
 pub mod handshake;
 pub mod held;
 pub mod perms;
@@ -136,6 +138,10 @@ pub enum ToPc {
     /// Answer to an assistant `confirm` event.
     AskConfirm { id: u64, allow: bool },
     AskCancel,
+    /// What this app can do besides the basics (`files::FEATURE`), right after connecting. Older PCs skip it.
+    Features { list: Vec<String> },
+    /// A file for the PC, or the answers to one from the PC (see `files`). Only for a PC whose `PcInfo::features` has it.
+    File(files::FileMsg),
     /// Forget the conversation.
     AskReset,
 }
@@ -158,6 +164,8 @@ pub enum ToPhone {
     Whereabouts(Whereabouts),
     /// One event of the assistant (`oxide-ai`'s JSON line as is: text_delta, tool_start, confirm, done, error, ...).
     Assistant { json: String },
+    /// A file for the phone, or the answers to one from the phone (see `files`). Only for a phone that said it can.
+    File(files::FileMsg),
 }
 
 /// The PC's addresses on the internet and the ntfy server where it leaves an encrypted note when they change.
@@ -185,6 +193,9 @@ pub struct PcInfo {
     /// the PC's Oxide colors (hex): background, card, text, muted, accent, text on accent
     #[serde(default)]
     pub palette: Vec<String>,
+    /// what this PC can do besides the basics (`files::FEATURE`; an older PC says nothing)
+    #[serde(default)]
+    pub features: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]

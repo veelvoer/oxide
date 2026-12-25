@@ -5,12 +5,13 @@
 //!   oxide-remoted status       paired phones, as JSON
 //!   oxide-remoted forget ID    unpair a phone
 //!   oxide-remoted rename NAME  the name phones see
-//!   oxide-remoted perm ID NAME on|off  a permission of one phone (input, media, power, run, unlock, clipboard)
+//!   oxide-remoted perm ID NAME on|off  a permission of one phone (input, media, power, run, unlock, clipboard, files)
 //!   oxide-remoted legacy on|off  accept v1 pairing from old phone apps (off: it can be cracked by an attacker in the middle)
 mod actions;
 mod assistant;
 mod capture;
 mod clipsync;
+mod files;
 mod reach;
 mod server;
 mod stats;
@@ -43,6 +44,12 @@ fn control(shared: server::Shared) {
                 continue;
             }
             let mut w = c;
+            // files for a phone ("send {json}", see files.rs): takes a while, so on its own thread; one JSON line for each step
+            if let Some(request) = line.trim().strip_prefix("send ") {
+                let (peers, request) = (shared.peers.clone(), request.to_string());
+                std::thread::spawn(move || peers.send(&request, &mut |v| writeln!(w, "{v}").is_ok()));
+                continue;
+            }
             let mut parts = line.trim().splitn(2, ' ');
             let answer = match (parts.next().unwrap_or(""), parts.next()) {
                 ("pair", _) => {
@@ -84,7 +91,7 @@ fn control(shared: server::Shared) {
                         s.save();
                         "{\"ok\":true}".into()
                     } else {
-                        "{\"error\":\"usage: perm ID NAME on|off (input, media, power, run, unlock, clipboard)\"}".into()
+                        "{\"error\":\"usage: perm ID NAME on|off (input, media, power, run, unlock, clipboard, files)\"}".into()
                     }
                 }
                 ("rename", Some(name)) => {
@@ -166,6 +173,7 @@ fn main() {
         reach: Default::default(),
         local_handshakes: Default::default(),
         live: Default::default(),
+        peers: Default::default(),
         remote_handshakes: Default::default(),
     };
     reach::start(shared.reach.clone(), shared.store.clone());
