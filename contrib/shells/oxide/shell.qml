@@ -36,6 +36,7 @@ ShellRoot {
     property bool openedByMouse: false
 
     property alias dnd: notifs.dnd
+    readonly property alias notifications: notifs
     readonly property int notificationCount: notifs.count
     readonly property var recentNotifications: notifs.history.slice(0, 3)
     readonly property var allNotifications: notifs.history
@@ -63,7 +64,7 @@ ShellRoot {
     LockScreen { id: lockScreen }
     LockEditor { id: lockEditor }
     Switcher {}
-    Notifications { id: notifs }
+    Notifications { id: notifs; centerOpen: root.notifShown; onOpenCenter: root.toggleNotifications(true) }
     // remembers what you copy, for the clipboard panel (stops with the shell)
     Process { running: true; command: ["oxide-ctl", "clip", "watch"] }
 
