@@ -68,3 +68,5 @@ Cheatsheet Cheatsheet.qml
 TabTitles TabTitles.qml
 NotificationPicture NotificationPicture.qml
 NotificationProgress NotificationProgress.qml
+ScreenCapture ScreenCapture.qml
+Screenshot Screenshot.qml
