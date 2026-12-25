@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.42.0 (unreleased)
+
+* **Notifications do what apps ask.** A click runs the notification's own action (open the mail, the chat) and brings the
+  app's window to the front; the small close button, a right click or a swipe puts it away. The time an app asks for is
+  respected (also "until dismissed"), a notification stays while the pointer is on it, and critical ones stay until you close them.
+* One that the app updates (a download, a volume level) changes in place, with a progress bar. Pictures that come with a
+  notification are shown. Three at most are on the screen, "+9 more" opens the list.
+* The list (new shortcut: `Super+Shift+N`) shows the pictures, progress and buttons too, and works with the keyboard.
+* **Screenshot panel** (`Shift+Print`, or its tile in quick settings): an area, a window or the whole screen; copy, save to
+  `~/Pictures/Screenshots`, both, or annotate in `satty` / `swappy`; at once or after 3 or 10 seconds. It also records the
+  screen with `wf-recorder`: a pill under the bar shows the time and stops it. Programs that are missing are named.
+* `Print`: cancelling the selection no longer empties the clipboard. Configs with the old command are updated.
+* Clipboard history: the files can only be read by you (existing ones are repaired), and a copy that a password manager
+  marks as secret, or that is gone before it can be checked, is never stored.
+* Not tried yet: the real `slurp`, `wl-clipboard`, `wf-recorder`, `satty` and `swappy` with these changes (stand-ins were used),
+  and more than one screen.
+
 ## 0.41.1
 
 * **Console mode keeps everything inside the console.** A game or app started from the console opens fullscreen. A short

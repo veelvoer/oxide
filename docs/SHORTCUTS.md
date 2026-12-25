@@ -24,7 +24,9 @@ follow the key's **position** on the keyboard.
 | hold `Super` | HUD with time, workspaces and shortcuts (when the bar is hidden) |
 | `Super+Shift+V` | Clipboard history |
 | `Super+N`, `Super+Shift+X` | Lock the screen |
-| `Print` | Screenshot of an area (to the clipboard; needs `grim` and `slurp`) |
+| `Super+Shift+N` | Notifications (arrows choose, `Enter` opens one, `Tab` reaches its buttons, `Delete` removes it) |
+| `Print` | Screenshot of an area (to the clipboard; needs `grim`, `slurp` and `wl-clipboard`; `Escape` cancels) |
+| `Shift+Print` | Screenshot panel: area, window or whole screen; copy, save to `~/Pictures/Screenshots` or annotate; after 3 or 10 seconds; or record a video (`Shift+Print` again stops it, or cancels the countdown) |
 
 ## Windows
 
