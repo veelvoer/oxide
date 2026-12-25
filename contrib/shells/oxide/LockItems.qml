@@ -539,18 +539,20 @@ Item {
                 focus: true
                 onTextChanged: if (text !== fld.lk.typed) { fld.lk.typed = text; fld.lk.failure = ""; }
                 Keys.onPressed: e => {
+                    if (fld.lk.padKey && fld.lk.padKey(e.key)) { e.accepted = true; return; }
+                    if (fld.lk.padShown && e.text.length === 1) fld.lk.padShown = false;
                     if (e.key === Qt.Key_CapsLock) fld.caps = !fld.caps;
                     else if (e.text.length === 1 && e.text.toLowerCase() !== e.text.toUpperCase())
                         fld.caps = (e.text === e.text.toUpperCase()) !== ((e.modifiers & Qt.ShiftModifier) !== 0);
                     e.accepted = false;
                 }
-                Keys.onReturnPressed: fld.lk.submit()
-                Keys.onEnterPressed: fld.lk.submit()
+                Keys.onReturnPressed: if (fld.lk.padShown) fld.lk.padKey(Qt.Key_Return); else fld.lk.submit()
+                Keys.onEnterPressed: if (fld.lk.padShown) fld.lk.padKey(Qt.Key_Return); else fld.lk.submit()
             }
             Component.onCompleted: if (!root.editing) input.forceActiveFocus()
             Connections {
                 target: fld.lk
-                function onTypedChanged() { if (fld.lk.typed === "" && input.text !== "") input.text = ""; }
+                function onTypedChanged() { if (fld.lk.typed !== input.text) input.text = fld.lk.typed; }
                 function onLockedChanged() { if (fld.lk.locked && !root.editing) input.forceActiveFocus(); }
             }
             Connections { target: root; function onEnterChanged() { if (root.enter >= 1 && !root.editing) input.forceActiveFocus(); } }

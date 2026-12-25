@@ -24,7 +24,7 @@ Scope {
     // one marker per compositor (a nested test window must not lock the real session)
     readonly property string marker: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/oxide-locked-" + (Quickshell.env("WAYLAND_DISPLAY") || "x")
 
-    function lock() { if (!locked) { markerSet.running = true; leaving = false; locked = true; typed = ""; failure = ""; } }
+    function lock() { if (!locked) { markerSet.running = true; leaving = false; locked = true; typed = ""; failure = ""; padShown = false; } }
     function unlocked() { locked = false; leaving = false; typed = ""; failure = ""; busy = false; markerClear.running = true; }
 
     Process { id: markerSet; command: ["touch", root.marker] }
@@ -46,6 +46,35 @@ Scope {
             else { root.typed = ""; root.failure = "Wrong password"; root.busy = false; }
         }
         onError: { root.failure = "Could not check the password"; root.busy = false; }
+    }
+
+    // the on-screen keyboard (a controller has no keys): any arrow opens it, B or a letter on a real keyboard closes it
+    property bool padShown: false
+    readonly property alias padKeys: padState
+    PadKeyState {
+        id: padState
+        enter: "Unlock"
+        onTyped: t => { if (!root.busy) { root.typed += t; root.failure = ""; } }
+        onErased: if (!root.busy) root.typed = root.typed.slice(0, -1)
+        onEntered: root.submit()
+    }
+    // true: the key was for the on-screen keyboard
+    function padKey(key) {
+        const dir = key === Qt.Key_Left ? [-1, 0] : key === Qt.Key_Right ? [1, 0] : key === Qt.Key_Up ? [0, -1] : key === Qt.Key_Down ? [0, 1] : null;
+        if (!padShown) {
+            if (!dir) return false;
+            padState.reset(); padShown = true;
+            return true;
+        }
+        if (dir) { padState.move(dir[0], dir[1]); return true; }
+        switch (key) {
+        case Qt.Key_Return: case Qt.Key_Enter: padState.press(); return true;
+        case Qt.Key_Escape: padShown = false; return true;
+        case Qt.Key_F1: padState.erased(); return true;                                       // X
+        case Qt.Key_F2: padState.layer = padState.layer === 1 ? 0 : 1; return true;           // Y
+        case Qt.Key_F10: submit(); return true;                                               // Start
+        }
+        return false;
     }
 
     function submit() {
@@ -81,6 +110,24 @@ Scope {
                 flight: surf.flightT
                 flightTo: surf.barSpot
                 flightScale: surf.barScale
+            }
+
+            Rectangle {
+                visible: opacity > 0.01
+                opacity: root.padShown && !root.leaving ? 1 : 0
+                Behavior on opacity { NumberAnimation { duration: 160 * Theme.motionScale } }
+                readonly property real u: Math.min(1, surf.width / 1920, surf.height / 1080) * 0.8
+                anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 40 * u }
+                width: pad.width + 48 * u; height: pad.height + 48 * u + hint.height + 12 * u + dots.height + 14 * u
+                radius: 40 * u
+                color: Theme.alpha(Theme.bg, 0.86)
+                // the panel can cover the password field: what was typed shows here too
+                Txt { id: dots; anchors { horizontalCenter: parent.horizontalCenter; top: parent.top; topMargin: 20 * parent.u }
+                    text: root.failure !== "" ? root.failure : root.busy ? "Checking…" : root.typed === "" ? "Password" : "•".repeat(Math.min(32, root.typed.length))
+                    color: root.failure !== "" ? Theme.bad : root.typed === "" ? Theme.muted : Theme.text; font.pixelSize: Theme.textTitle }
+                PadKeys { id: pad; keys: root.padKeys; u: parent.u; anchors { horizontalCenter: parent.horizontalCenter; top: dots.bottom; topMargin: 14 * parent.u } }
+                Txt { id: hint; anchors { horizontalCenter: parent.horizontalCenter; top: pad.bottom; topMargin: 12 * parent.u }
+                    text: "A  type      X  delete      Y  capital      Start  unlock      B  close"; color: Theme.muted; font.pixelSize: Theme.textSmall }
             }
 
             // where the bar's clock is on this screen (the bar writes it down, see Bar.qml and Lane.qml)

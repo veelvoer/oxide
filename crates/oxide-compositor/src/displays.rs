@@ -63,6 +63,11 @@ impl Oxide {
         if before.iter().ne(after) {
             self.apply_monitors();
             self.arrange();
+            // the window with the keyboard was on a screen that is gone: typing must not go on in it unseen
+            let unseen = self.focus.as_ref().and_then(|w| self.win_idx(w)).is_some_and(|i| self.shown_on(self.wins[i].ws).is_none());
+            if unseen {
+                self.refocus();
+            }
             // the pointer was on a screen that is gone
             let p = self.pointer.current_location();
             if self.space.output_under(p).next().is_none() {

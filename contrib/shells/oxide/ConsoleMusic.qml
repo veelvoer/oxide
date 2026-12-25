@@ -41,11 +41,7 @@ Item {
             return;
         }
         if (zone === "keys") {
-            const row = keyRows[keyY];
-            if (dx !== 0) keyX = Math.max(0, Math.min(row.length - 1, Math.min(keyX, row.length - 1) + dx));
-            else if (dy < 0) { if (keyY > 0) keyY--; else zone = "tabs"; }
-            else if (keyY < keyRows.length - 1) keyY++;
-            else if (items.length > 0) zone = "grid";
+            if (!keys.move(dx, dy)) { if (dy < 0) zone = "tabs"; else if (items.length > 0) zone = "grid"; }
             return;
         }
         if (dx < 0) grid.moveCurrentIndexLeft();
@@ -56,7 +52,7 @@ Item {
     }
     function activate() {
         if (zone === "tabs") { move(0, 1); return; }
-        if (zone === "keys") { press(keyRows[keyY][Math.min(keyX, keyRows[keyY].length - 1)]); return; }
+        if (zone === "keys") { keys.press(); return; }
         if (!current) { if (Music.errors[key] && key !== "open" && key !== "search") Music.load(key); return; }
         con.play("complete");
         if (current.kind === "song") { Music.play(items, grid.currentIndex); return; }
@@ -74,15 +70,16 @@ Item {
     }
 
     // ---- the on-screen keyboard (a real one types too)
-    readonly property var keyRows: [["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"], ["q", "w", "e", "r", "t", "y", "u", "i", "o", "p"],
-        ["a", "s", "d", "f", "g", "h", "j", "k", "l", "'"], ["z", "x", "c", "v", "b", "n", "m", "-", "&", "."], ["Space", "Delete", "Search"]]
-    property int keyX: 0
-    property int keyY: 1
-    function press(k) {
-        if (k === "Search") { if (query.trim() !== "") { Music.search(query.trim()); con.play("complete"); } }
-        else if (k === "Delete") query = query.slice(0, -1);
-        else if (query.length < 80) query += k === "Space" ? " " : k;
+    readonly property alias boardKeys: keys
+    PadKeyState {
+        id: keys
+        enter: "Search"; layers: false
+        onTyped: t => { if (page.query.length < 80) page.query += t; }
+        onErased: page.query = page.query.slice(0, -1)
+        onEntered: if (page.query.trim() !== "") { Music.search(page.query.trim()); page.con.play("complete"); }
     }
+    function type(t) { keys.typed(t); }
+    function erase() { keys.erased(); }
 
     // ---- title and tabs
     Label { id: title; x: 120 * page.u; text: page.opened && page.list ? page.list.title : "Music"; width: parent.width * 0.42; elide: Text.ElideRight; font.pixelSize: 56 * page.ts; font.weight: Font.Bold }
@@ -115,32 +112,7 @@ Item {
             Label { anchors { verticalCenter: parent.verticalCenter; left: parent.left; leftMargin: 34 * page.u; right: parent.right; rightMargin: 34 * page.u }
                 text: page.query || "Song, artist or album"; color: page.query ? page.con.fg : page.con.fgSoft; elide: Text.ElideLeft; font.pixelSize: 28 * page.ts }
         }
-        Column {
-            id: keysCol
-            spacing: 10 * page.u
-            Repeater {
-                model: page.keyRows
-                Row {
-                    id: keyRow
-                    required property var modelData
-                    required property int index
-                    spacing: 10 * page.u
-                    Repeater {
-                        model: keyRow.modelData
-                        Rectangle {
-                            required property string modelData
-                            required property int index
-                            readonly property bool sel: page.zone === "keys" && page.keyY === keyRow.index && Math.min(page.keyX, keyRow.modelData.length - 1) === index
-                            readonly property real one: 96 * page.u
-                            width: modelData.length > 1 ? (one * 10 + 90 * page.u - 20 * page.u) / 3 : one
-                            height: 74 * page.u; radius: 20 * page.u
-                            color: sel ? page.con.accent : page.con.layer(0.08)
-                            Label { anchors.centerIn: parent; text: modelData; color: parent.sel ? page.con.ink : page.con.fg; font.pixelSize: 28 * page.ts; font.weight: Font.Medium }
-                        }
-                    }
-                }
-            }
-        }
+        PadKeys { id: keysCol; keys: page.boardKeys; u: page.u; ts: page.ts; active: page.zone === "keys"; fg: page.con.fg; key: page.con.layer(0.08); accent: page.con.accent; ink: page.con.ink }
     }
 
     // ---- the covers

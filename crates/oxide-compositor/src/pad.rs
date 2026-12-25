@@ -86,8 +86,42 @@ pub fn direction(x: f32, y: f32) -> Option<&'static str> {
     })
 }
 
+/// Where a controller reports its X and Y buttons. The kernel names them twice: BTN_X is BTN_NORTH and BTN_Y is BTN_WEST.
+/// Sony and Nintendo drivers go by place (left button = WEST), all others by letter (X = BTN_X), also when X is on the left.
+/// Everything here goes by place, so for the others the two are swapped.
+fn by_place(code: u16, driver: &str) -> u16 {
+    let place = ["playstation", "sony", "nintendo"].iter().any(|d| driver.contains(d));
+    match code {
+        BTN_NORTH if !place => BTN_WEST,
+        BTN_WEST if !place => BTN_NORTH,
+        c => c,
+    }
+}
+
+/// The name of the kernel driver behind /sys/class/input/<event>: the first one going up from the input device.
+fn driver_of(event: &str) -> String {
+    let Ok(mut dir) = std::fs::canonicalize(format!("/sys/class/input/{event}/device")) else { return String::new() };
+    while dir.starts_with("/sys/devices") {
+        if let Ok(d) = std::fs::read_link(dir.join("driver")) {
+            return d.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+        }
+        if !dir.pop() {
+            break;
+        }
+    }
+    String::new()
+}
+
+/// The controller Steam makes for games out of the real one: the same presses a second time.
+fn is_steam_copy(event: &str) -> bool {
+    let id = |f: &str| std::fs::read_to_string(format!("/sys/class/input/{event}/device/id/{f}")).unwrap_or_default().trim().to_lowercase();
+    id("vendor") == "28de" && id("product") == "11ff"
+}
+
 struct Dev {
     file: File,
+    driver: String,
+    steam_copy: bool,
     path: String,
     /// (min, max) of the left stick X, Y and the right stick X, Y
     range: [(i32, i32); 4],
@@ -104,11 +138,12 @@ pub struct PadState {
     /// D-pad
     hat: [i32; 2],
     last_scan: Option<Instant>,
+    /// /dev/input when it was last looked through: it changes when a device comes or goes
+    dev_input: Option<std::time::SystemTime>,
     /// the direction being held and when it repeats next
     held_dir: Option<(&'static str, Instant)>,
     /// the Guide button went down while a game had the focus: only a long press is ours (a short one belongs to Steam / the game)
     guide_down: Option<Instant>,
-    grabbing: bool,
     /// an app: the D-pad was used last, so A is Return (else it is a click where the pointer is)
     keys_last: bool,
     /// the mouse button a controller button holds down now
@@ -146,7 +181,12 @@ impl PadState {
         if std::env::var_os("OXIDE_NO_PAD").is_some() {
             return;
         }
+        let changed = std::fs::metadata("/dev/input").and_then(|m| m.modified()).ok();
+        if changed.is_some() && changed == self.dev_input {
+            return;
+        }
         self.devs.retain(|d| std::path::Path::new(&d.path).exists());
+        let mut denied = false;
         let Ok(rd) = std::fs::read_dir("/sys/class/input") else { return };
         for e in rd.flatten() {
             let name = e.file_name().to_string_lossy().to_string();
@@ -154,21 +194,24 @@ impl PadState {
             if !name.starts_with("event") || self.devs.iter().any(|d| d.path == path) || !is_gamepad(&name) {
                 continue;
             }
-            if let Ok(file) = std::fs::OpenOptions::new().read(true).custom_flags(0o4000).open(&path) {
+            let file = std::fs::OpenOptions::new().read(true).custom_flags(0o4000).open(&path);
+            denied |= file.is_err();
+            if let Ok(file) = file {
                 let range = [abs_range(&file, ABS_X), abs_range(&file, ABS_Y), abs_range(&file, ABS_RX), abs_range(&file, ABS_RY)];
                 tracing::info!("console mode: controller {path}");
-                self.devs.push(Dev { file, path, range, grabbed: false });
+                self.devs.push(Dev { file, driver: driver_of(&name), steam_copy: is_steam_copy(&name), path, range, grabbed: false });
             }
         }
+        // (right after plugging in, logind has not given access yet: look again)
+        self.dev_input = if denied { None } else { changed };
     }
 
     fn set_grab(&mut self, on: bool) {
-        if self.grabbing == on {
-            return;
-        }
-        self.grabbing = on;
         for d in &mut self.devs {
-            d.grabbed = grab(&d.file, on) && on;
+            // per controller: one that came back while the console is open is not grabbed yet
+            if d.grabbed != on {
+                d.grabbed = grab(&d.file, on) && on;
+            }
         }
     }
 }
@@ -194,6 +237,12 @@ impl Oxide {
         let (app, _) = crate::wm::window_info(&w.window);
         let app = app.to_lowercase();
         app.starts_with("steam_app_") || app.starts_with("gamescope") || app.ends_with(".exe")
+    }
+
+    /// The controller is used: no idle lock, no sleep.
+    fn pad_activity(&mut self) {
+        self.last_input = Instant::now();
+        self.idle_notifier_state.notify_activity(&self.seat);
     }
 
     /// The controller is keyboard and pointer for the focused app (it was started from the console and is not a game).
@@ -237,7 +286,7 @@ impl Oxide {
             return Duration::from_secs(3);
         }
         let now = Instant::now();
-        if self.pad.devs.is_empty() && self.pad.last_scan.is_none_or(|t| now.duration_since(t) > Duration::from_secs(3)) {
+        if self.pad.last_scan.is_none_or(|t| now.duration_since(t) > Duration::from_secs(3)) {
             self.pad.last_scan = Some(now);
             self.pad.scan();
         }
@@ -268,7 +317,13 @@ impl Oxide {
                 }
             }
         }
+        // Steam's copy counts only when it is the only one that can be read
+        let real = self.pad.devs.iter().any(|d| !d.steam_copy);
         for (n, ty, code, val) in events {
+            if real && self.pad.devs[n].steam_copy {
+                continue;
+            }
+            let code = if ty == EV_KEY { by_place(code, &self.pad.devs[n].driver) } else { code };
             match ty {
                 EV_ABS => match code {
                     ABS_X | ABS_Y => {
@@ -285,7 +340,9 @@ impl Oxide {
                     ABS_HAT0Y => self.pad.hat[1] = val,
                     _ => {}
                 },
+                EV_KEY if code == BTN_MODE && val == 1 && self.locked() => self.pad_activity(),
                 EV_KEY if code == BTN_MODE && val == 1 => {
+                    self.pad_activity();
                     if self.console_open {
                         // inside the console the Guide button is its quick menu (B on the home page leaves)
                         let _ = self.tap_key("F12", &[]);
@@ -296,14 +353,15 @@ impl Oxide {
                     }
                 }
                 EV_KEY if code == BTN_MODE && val == 0 => self.pad.guide_down = None,
-                EV_KEY if val == 1 && self.console_open => {
+                // (on the lock screen the same keys move over its on-screen keyboard)
+                EV_KEY if val == 1 && (self.console_open || self.locked()) => {
+                    self.pad_activity();
                     if let Some(k) = button_key(code) {
-                        self.idle_notifier_state.notify_activity(&self.seat);
                         let _ = self.tap_key(k, &[]);
                     }
                 }
                 EV_KEY if val == 1 && self.pad_drives_app() => {
-                    self.idle_notifier_state.notify_activity(&self.seat);
+                    self.pad_activity();
                     match code {
                         BTN_SOUTH if self.pad.keys_last => {
                             let _ = self.tap_key("Return", &[]);
@@ -338,7 +396,7 @@ impl Oxide {
             self.set_console(true);
         }
         // the console is open: the controller is the console's alone, and the arrows repeat while held
-        let open = self.console_open;
+        let open = self.console_open || self.locked();
         let app = !open && self.pad_drives_app();
         if !app {
             self.pad_release_mouse();
@@ -353,11 +411,12 @@ impl Oxide {
                 let (dx, dy) = (stick_speed(self.pad.stick[0], 24.0), stick_speed(self.pad.stick[1], 24.0));
                 if dx != 0.0 || dy != 0.0 {
                     self.pad.keys_last = false;
-                    self.idle_notifier_state.notify_activity(&self.seat);
+                    self.pad_activity();
                     let _ = self.inject(oxide_ipc::InputCmd::MoveBy { dx, dy });
                 }
                 let (sx, sy) = (stick_speed(self.pad.right[0], 14.0), stick_speed(self.pad.right[1], 14.0));
                 if sx != 0.0 || sy != 0.0 {
+                    self.pad_activity();
                     let _ = self.inject(oxide_ipc::InputCmd::Scroll { dx: sx, dy: sy });
                 }
             }
@@ -370,7 +429,7 @@ impl Oxide {
                 }
                 (Some(d), _) => {
                     self.pad.held_dir = Some((d, now + Duration::from_millis(380)));
-                    self.idle_notifier_state.notify_activity(&self.seat);
+                    self.pad_activity();
                     let _ = self.tap_key(d, &[]);
                 }
                 (None, _) => self.pad.held_dir = None,
@@ -392,6 +451,16 @@ mod tests {
         assert_eq!(button_key(BTN_TL), Some("Prior"));
         assert_eq!(button_key(BTN_MODE), None);
         assert_eq!(button_key(0x999), None);
+    }
+
+    #[test]
+    fn x_and_y_go_by_place() {
+        // xpad: the button marked X (left) is BTN_X = BTN_NORTH
+        assert_eq!(by_place(BTN_NORTH, "xpad"), BTN_WEST);
+        assert_eq!(by_place(BTN_WEST, "xpadneo"), BTN_NORTH);
+        // a DualSense: square (left) is BTN_WEST
+        assert_eq!(by_place(BTN_WEST, "playstation"), BTN_WEST);
+        assert_eq!(by_place(BTN_SOUTH, "xpad"), BTN_SOUTH);
     }
 
     #[test]

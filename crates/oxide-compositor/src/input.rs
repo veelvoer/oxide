@@ -475,7 +475,7 @@ impl Oxide {
     /// Floating mode: the window whose frame (grown by a few pixels, minus the window's own surface) holds `pos`, and which
     /// edges that is (1 left, 2 right, 4 top, 8 bottom). Dragging there resizes, like on any desktop.
     pub fn edge_hit(&self, pos: Point<f64, Logical>) -> Option<(usize, u8)> {
-        if !self.config.general.floating_mode || self.locked() || self.layer_focus.is_some() {
+        if !self.config.general.floating_mode || self.locked() || self.layer_focus.is_some() || self.panel_under(pos) {
             return None;
         }
         let m = self.config.floating.resize_zone.clamp(2, 40) as f64;

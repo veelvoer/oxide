@@ -39,7 +39,21 @@ pub fn effective(user: &Config, profile: &str) -> Config {
 }
 
 /// Whether the computer runs on mains power (true when there is no battery at all).
+/// (Asked for every state update; reading it can go down to the firmware, so the answer is kept for five seconds.)
 pub fn on_ac() -> bool {
+    static LAST: std::sync::Mutex<Option<(Instant, bool)>> = std::sync::Mutex::new(None);
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    match *last {
+        Some((at, v)) if at.elapsed() < Duration::from_secs(5) => v,
+        _ => {
+            let v = read_on_ac();
+            *last = Some((Instant::now(), v));
+            v
+        }
+    }
+}
+
+fn read_on_ac() -> bool {
     let Ok(rd) = std::fs::read_dir("/sys/class/power_supply") else { return true };
     let mut any_battery = false;
     for e in rd.flatten() {

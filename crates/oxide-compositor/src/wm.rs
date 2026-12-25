@@ -230,12 +230,13 @@ impl Oxide {
         let now = std::time::Instant::now();
         // the program the console just started: its first window, and what follows shortly after (a launcher, then the game).
         // Steam's own windows are not the game.
-        let launch = self.console_launch.filter(|(until, game)| now < *until && !(*game && app_id.eq_ignore_ascii_case("steam")));
-        let from_console = !floating && (self.console_session || launch.is_some());
-        let pad_drives = from_console && launch.is_some_and(|(_, game)| !game);
-        if let Some((until, game)) = launch.filter(|_| from_console) {
-            self.console_mode = true;
-            self.console_launch = Some((until.min(now + std::time::Duration::from_secs(if game { 60 } else { 8 })), game));
+        let launch = self.console_launch.filter(|l| now < l.until && !(l.game && app_id.eq_ignore_ascii_case("steam")));
+        // (by what the window is, not by the floating mode, in which everything floats)
+        let from_console = !float_pref && (self.console_session || launch.is_some());
+        let pad_drives = from_console && launch.is_some_and(|l| !l.game);
+        if let Some(l) = launch.filter(|_| from_console) {
+            let more = std::time::Duration::from_secs(if l.game { 60 } else { 8 });
+            self.console_launch = Some(crate::state::ConsoleLaunch { until: l.until.min(now + more), opened: true, ..l });
         }
         self.wins.push(Win {
             from_console,
@@ -426,6 +427,12 @@ impl Oxide {
             }
             self.raise_above();
         }
+        // a full-screen layer that has the keyboard for itself (the console) keeps it; the window is next when that closes
+        if let Some(s) = self.exclusive_layer() {
+            self.focus_layer(s);
+            self.dirty = true;
+            return;
+        }
         let kb = self.seat.get_keyboard().unwrap();
         kb.set_focus(self, window.as_ref().and_then(surface_of), serial);
         if let Some(x) = window.as_ref().and_then(|w| w.x11_surface()) {
@@ -460,6 +467,15 @@ impl Oxide {
     }
 
     /// Focus a layer-shell surface (launcher, lock screen, ...).
+    /// The topmost layer surface that wants the keyboard exclusively.
+    fn exclusive_layer(&self) -> Option<WlSurface> {
+        use smithay::wayland::shell::wlr_layer::{KeyboardInteractivity, LayerSurfaceCachedState};
+        self.kb_layers.iter().rev().find(|s| {
+            smithay::reexports::wayland_server::Resource::is_alive(*s)
+                && smithay::wayland::compositor::with_states(s, |d| d.cached_state.get::<LayerSurfaceCachedState>().current().keyboard_interactivity == KeyboardInteractivity::Exclusive)
+        }).cloned()
+    }
+
     pub fn focus_layer(&mut self, surface: WlSurface) {
         if self.locked() {
             self.focus_lock();
@@ -1427,6 +1443,12 @@ impl Oxide {
                 let ws = self.wins[i].ws;
                 if ws == SPECIAL_WS && self.shown_on(ws).is_none() {
                     self.toggle_special();
+                } else if ws >= oxide_config::GROUP_WS && self.shown_on(ws).is_none() {
+                    // in a scratchpad group that is put away: show the group
+                    if let Some(m) = self.monitors.get_mut(self.focused_mon) {
+                        m.overlay = Some(ws);
+                    }
+                    self.arrange();
                 } else if ws != SPECIAL_WS && self.shown_on(ws).is_none() {
                     self.switch_workspace(ws);
                 }
@@ -1606,7 +1628,11 @@ impl Oxide {
                 // a big game can take minutes before its first window (shaders, updates)
                 let game = kind == "game";
                 let wait = std::time::Duration::from_secs(if game { 300 } else { 60 });
-                self.console_launch = Some((std::time::Instant::now() + wait, game));
+                self.console_launch = matches!(kind.as_str(), "game" | "app").then(|| crate::state::ConsoleLaunch {
+                    until: std::time::Instant::now() + wait,
+                    game,
+                    opened: false,
+                });
             }
             Action::ConsoleOpen(on) => {
                 // the shell closed (or opened) it by itself: only the state follows, the shell is not told again
@@ -1630,11 +1656,8 @@ impl Oxide {
                 }
             }
             Action::FocusUrgent => {
-                if let Some(w) = self.wins.iter().find(|w| w.urgent).map(|w| (w.window.clone(), w.ws)) {
-                    if self.shown_on(w.1).is_none() {
-                        self.switch_workspace(w.1);
-                    }
-                    self.focus_window(Some(w.0));
+                if let Some(uid) = self.wins.iter().find(|w| w.urgent).map(|w| w.uid) {
+                    let _ = self.window_op(uid, "focus", None, None);
                 }
             }
             Action::ShowDesktop => {

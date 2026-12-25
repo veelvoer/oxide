@@ -497,10 +497,12 @@ impl Oxide {
     pub fn queue_redraw(&mut self, force: bool) {
         let _ = force;
         let Some(d) = self.drm.as_mut() else { return };
+        // another VT is shown: nothing can be drawn, resuming draws everything again
+        let active = d.manager.device().is_active();
         let mut ready = vec![];
         for (crtc, o) in d.outputs.iter_mut() {
             o.redraw = true;
-            if !o.in_flight {
+            if active && !o.in_flight {
                 ready.push(*crtc);
             }
         }
@@ -516,7 +518,7 @@ impl Oxide {
             warn!("frame_submitted: {e:?}");
         }
         o.in_flight = false;
-        if o.redraw {
+        if o.redraw && d.manager.device().is_active() {
             self.render_crtc(crtc);
         }
     }
@@ -552,12 +554,17 @@ impl Oxide {
                 }
                 Err(e) => {
                     warn!("render_frame failed: {e:?}");
-                    // retry in a moment (e.g. device inactive during VT switch)
+                    // retry in a moment; one timer for all screens (each retry draws them all: a timer per failure would
+                    // double them every time)
                     o.redraw = true;
-                    let _ = self.loop_handle.insert_source(Timer::from_duration(Duration::from_millis(100)), move |_, _, s| {
-                        s.queue_redraw(true);
-                        TimeoutAction::Drop
-                    });
+                    defer_frames = true;
+                    if !std::mem::replace(&mut self.redraw_retry, true) {
+                        let _ = self.loop_handle.insert_source(Timer::from_duration(Duration::from_millis(100)), move |_, _, s| {
+                            s.redraw_retry = false;
+                            s.queue_redraw(true);
+                            TimeoutAction::Drop
+                        });
+                    }
                 }
             }
             if o.mirror_of.is_some() {
