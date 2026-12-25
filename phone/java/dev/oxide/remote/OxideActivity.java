@@ -108,6 +108,15 @@ public class OxideActivity extends NativeActivity {
      */
     @Override
     protected void onDestroy() {
+        // Android makes the window anew for a change the manifest cannot name (the colors of a new wallpaper): the user did not
+        // close the app, so it comes back at once
+        if (isChangingConfigurations()) {
+            try {
+                startActivity(new Intent(this, RestartActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("pid", android.os.Process.myPid()));
+            } catch (Exception e) {
+                android.util.Log.w("oxide-remote", "restart: " + e);
+            }
+        }
         android.os.Process.killProcess(android.os.Process.myPid());
         super.onDestroy();
     }
