@@ -14,6 +14,7 @@ blocks the compositor.
 | Command | Does |
 |---|---|
 | `oxide-ctl state` | windows, workspaces, screens and focus as JSON |
+| `oxide-ctl window <uid> <op>` | one window by the uid in `state`: `focus`, `close`, `float`, `tile`, `fullscreen`, `unfullscreen`, `maximize`, `minimize`, `restore` |
 | `oxide-ctl displays` | every connected screen, also the ones that are off: make, model, size and modes as JSON |
 | `oxide-ctl subscribe` | prints a state line after every change |
 | `oxide-ctl get-config` / `set <file.toml>` / `reload` | read the live config, replace it (not saved), re-read the file |
@@ -78,6 +79,8 @@ Errors come back as `{"status":"error","message":"…"}`.
 `groups` are the tabbed window groups ([GROUPS.md](GROUPS.md)): window uids in tab order, the shown one, and where
 each tab is drawn (global logical px; empty while the group is not on screen). The compositor draws the tabs without
 text, so a shell overlay can put the titles (from `windows`) on these rects.
+
+`locked` is true while the screen is locked, by whatever lock screen.
 
 `zoom` is the screen magnifier factor of the focused output (1.0 = off, up to 8.0; the value it is going to while it
 animates), see [ACCESSIBILITY.md](ACCESSIBILITY.md#screen-magnifier).

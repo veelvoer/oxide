@@ -198,6 +198,9 @@ pub struct State {
     /// Screen magnifier factor of the focused output (1.0 = off, up to 8.0).
     #[serde(default = "one")]
     pub zoom: f64,
+    /// The screen is locked, by whatever lock screen.
+    #[serde(default)]
+    pub locked: bool,
 }
 
 /// A tabbed window group.

@@ -1956,6 +1956,7 @@ impl Oxide {
             sticky: self.key_filter.sticky_names(),
             sticky_locked: self.key_filter.locked_names(),
             zoom: self.focused_zoom(),
+            locked: self.locked(),
             switcher: self.cycle.as_ref().filter(|_| self.config.floating.switcher).map(|(list, idx)| oxide_ipc::Switcher {
                 uids: list.iter().filter_map(|w| self.win_idx(w)).map(|i| self.wins[i].uid).collect(),
                 index: *idx,
