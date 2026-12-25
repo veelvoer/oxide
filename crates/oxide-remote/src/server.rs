@@ -14,7 +14,10 @@ use oxide_remote_proto::*;
 use crate::{actions, capture, stats::Sampler, store::{self, Phone, Store}};
 
 pub use oxide_remote_proto::handshake::Pairing;
-use oxide_remote_proto::handshake::{self as hs, Opened, PcHost};
+use oxide_remote_proto::{
+    handshake::{self as hs, Opened, PcHost},
+    held::{HeldButtons, StreamSwitch},
+};
 
 #[derive(Clone)]
 pub struct Shared {
@@ -88,7 +91,7 @@ impl PcHost for Host<'_> {
             st.phones.push(Phone { id: phone_id.into(), name: phone_name.into(), ltk: hex(&ltk), paired: store::now(), last_seen: store::now(), ip, ..Default::default() });
             st.save();
         }
-        let _ = std::process::Command::new("notify-send").args(["-a", "Oxide Remote", "Phone paired", &format!("{phone_name} can now see and control this PC.")]).spawn();
+        let _ = actions::spawn("notify-send", &["-a", "Oxide Remote", "Phone paired", &format!("{phone_name} can now see and control this PC.")]);
     }
 }
 
@@ -113,6 +116,11 @@ fn handle(mut c: TcpStream, sh: Shared) -> std::io::Result<()> {
 /// Sends encrypted messages; shared by the request loop and the screen threads (see `oxide_remote_proto::sender`).
 pub use oxide_remote_proto::sender::Sender;
 
+/// A session ends when nothing arrives for this long.
+const IDLE_TIMEOUT: Duration = Duration::from_secs(60);
+/// The same while the phone holds a mouse button down.
+const DRAG_TIMEOUT: Duration = Duration::from_secs(25);
+
 /// TCP keepalive: a phone that vanished (Wi-Fi gone) is noticed even while nothing is sent.
 fn set_keepalive(c: &TcpStream) -> std::io::Result<()> {
     rustix::net::sockopt::set_socket_keepalive(c, true).map_err(std::io::Error::from)
@@ -131,7 +139,7 @@ fn session(mut c: TcpStream, sh: Shared, phone_id: String, mut from_phone: Ciphe
         }
         st.save();
     }
-    c.set_read_timeout(Some(Duration::from_secs(60)))?;
+    c.set_read_timeout(Some(IDLE_TIMEOUT))?;
     let _ = set_keepalive(&c);
     let sender = Sender::start(c.try_clone()?, to_phone)?;
     // listed while it is open: Settings shows it as connected, Forget closes it
@@ -139,7 +147,8 @@ fn session(mut c: TcpStream, sh: Shared, phone_id: String, mut from_phone: Ciphe
     // where to find this PC away from home, for next time
     let r = sh.reach.lock().map(|r| r.clone()).unwrap_or_default();
     let _ = sender.json(&ToPhone::Whereabouts(r.whereabouts()));
-    let streaming = Arc::new(AtomicBool::new(false));
+    let mut streaming = StreamSwitch::default();
+    let mut held = HeldButtons::default();
     let acked = Arc::new(AtomicU64::new(0));
     let mut screen_output: Option<String> = None;
     let mut watching = false;
@@ -149,34 +158,9 @@ fn session(mut c: TcpStream, sh: Shared, phone_id: String, mut from_phone: Ciphe
     let clip_last = Arc::new(Mutex::new(actions::clipboard()));
     let clip_stop = Arc::new(AtomicBool::new(false));
     {
-        let (last, stop, sender, store, id) = (clip_last.clone(), clip_stop.clone(), sender.clone(), sh.store.clone(), phone_id.clone());
-        std::thread::spawn(move || {
-            while !stop.load(std::sync::atomic::Ordering::Relaxed) {
-                std::thread::sleep(Duration::from_millis(1000));
-                if !oxide_config::Config::load().map(|c| c.remote.clipboard_sync).unwrap_or(false) {
-                    continue;
-                }
-                // only to a phone that may use the clipboard
-                if !store.lock().ok().and_then(|s| s.phone(&id).map(|p| p.perms.clipboard)).unwrap_or(false) {
-                    continue;
-                }
-                if actions::clipboard_is_secret() {
-                    continue;
-                }
-                let t = actions::clipboard();
-                let changed = {
-                    let mut l = last.lock().unwrap();
-                    let c = !t.is_empty() && t.len() < 1_000_000 && *l != t;
-                    if c {
-                        *l = t.clone();
-                    }
-                    c
-                };
-                if changed && sender.json(&ToPhone::Clipboard { text: t, auto: true }).is_err() {
-                    break;
-                }
-            }
-        });
+        let (store, id) = (sh.store.clone(), phone_id.clone());
+        let allowed = move || store.lock().ok().and_then(|s| s.phone(&id).map(|p| p.perms.clipboard)).unwrap_or(false);
+        crate::clipsync::run(sender.clone(), clip_last.clone(), clip_stop.clone(), allowed);
     }
     let result = (|| -> std::io::Result<()> {
         loop {
@@ -198,6 +182,12 @@ fn session(mut c: TcpStream, sh: Shared, phone_id: String, mut from_phone: Ciphe
             if let Err(e) = oxide_remote_proto::perms::check(&perms, &msg, crate::actions::pc_locked, || oxide_config::Config::load().map(|c| c.remote.phone_unlock).unwrap_or(false)) {
                 if matches!(msg, ToPc::Action { .. } | ToPc::Key { .. } | ToPc::Text { .. } | ToPc::Ask { .. } | ToPc::ClipboardGet | ToPc::ScreenStart { .. }) {
                     sender.json(&ToPhone::Done { ok: false, message: e })?;
+                }
+                // control was switched off during a drag: its release is refused too, so let go here
+                if !perms.input {
+                    for button in held.take() {
+                        let _ = actions::input(InputCmd::Button { button, pressed: false });
+                    }
                 }
                 continue;
             }
@@ -242,15 +232,14 @@ fn session(mut c: TcpStream, sh: Shared, phone_id: String, mut from_phone: Ciphe
                 }
                 ToPc::ScreenStart { max_w, quality, fps, output, video } => {
                     screen_output = output.clone();
-                    if !streaming.swap(true, Ordering::SeqCst) {
-                        if video && oxide_remote_proto::video::available() {
-                            stream_video(sender.clone(), streaming.clone(), output, max_w, fps);
-                        } else {
-                            stream_screen(sender.clone(), streaming.clone(), acked.clone(), output, max_w, quality, fps);
-                        }
+                    let on = streaming.start();
+                    if video && oxide_remote_proto::video::available() {
+                        stream_video(sender.clone(), on, output, max_w, fps);
+                    } else {
+                        stream_screen(sender.clone(), on, acked.clone(), output, max_w, quality, fps);
                     }
                 }
-                ToPc::ScreenStop => streaming.store(false, Ordering::SeqCst),
+                ToPc::ScreenStop => streaming.stop(),
                 ToPc::FrameAck { seq } => {
                     acked.fetch_max(seq, Ordering::SeqCst);
                 }
@@ -267,6 +256,9 @@ fn session(mut c: TcpStream, sh: Shared, phone_id: String, mut from_phone: Ciphe
                     let _ = actions::input(InputCmd::Button { button, pressed: false });
                 }
                 ToPc::ButtonState { button, pressed } => {
+                    held.note(&button, pressed);
+                    // the phone pings every 10 s: during a drag a silent link is noticed (and the button released) sooner
+                    let _ = c.set_read_timeout(Some(if held.any() { DRAG_TIMEOUT } else { IDLE_TIMEOUT }));
                     let _ = actions::input(InputCmd::Button { button, pressed });
                 }
                 ToPc::Scroll { dx, dy } => {
@@ -280,7 +272,10 @@ fn session(mut c: TcpStream, sh: Shared, phone_id: String, mut from_phone: Ciphe
                     }
                     done(actions::action(&name, arg.as_deref()))?
                 }
-                ToPc::ClipboardGet => reply(ToPhone::Clipboard { text: actions::clipboard(), auto: false })?,
+                ToPc::ClipboardGet => match actions::clipboard_to_share() {
+                    Ok(text) => reply(ToPhone::Clipboard { text, auto: false })?,
+                    Err(e) => done(Err(e))?,
+                },
                 ToPc::Ask { text } => {
                     if let Err(e) = assistant.send(&sender, serde_json::json!({"type": "user", "text": text})) {
                         done(Err(e))?
@@ -298,7 +293,11 @@ fn session(mut c: TcpStream, sh: Shared, phone_id: String, mut from_phone: Ciphe
             }
         }
     })();
-    streaming.store(false, Ordering::SeqCst);
+    streaming.stop();
+    // the link dropped during a drag: the button must not stay down
+    for button in held.take() {
+        let _ = actions::input(InputCmd::Button { button, pressed: false });
+    }
     clip_stop.store(true, Ordering::Relaxed);
     assistant.stop();
     if watching {
