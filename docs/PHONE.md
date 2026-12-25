@@ -62,6 +62,31 @@ and it switches itself off on another network (the app switches it back on when 
 
 `[remote] phone_max_size` (1600), `phone_bitrate` (12, Mbit/s), `phone_audio` (false: the phone's sound stays on the phone).
 
+## Files, photos, text and links
+
+**Phone to PC.** In any app press *Share* and choose **Oxide Remote**: a small sheet asks which PC, shows how far it is, and
+says when it is done. Files and photos (also several at once) go to the PC's Downloads folder; a notification there has an
+*Open folder* button, nothing opens by itself. Text goes to the PC's clipboard; for a link you can also choose to open it on
+the PC. The app does not have to be connected first. Keep it open while it sends: Android can stop an app that is not shown.
+
+**PC to phone.** `oxide-ctl phone send photo.jpg report.pdf`, while Oxide Remote is open on the phone and connected to this
+PC: the files appear in the phone's Downloads (Android 10 or newer). When no phone is connected it says so. With several
+phones connected: `--to "Phone name"`.
+
+**The clipboard, without opening the app.** Add the tile **Clipboard to PC** to the phone's Quick Settings: one tap puts the
+phone's clipboard on the PC you used last. In the share sheet, *Send clipboard to PC* does the same with selected text (it asks
+first, because any app can open it). Android 10 and newer let only an app in front read the clipboard; that is why the tile
+opens something invisible for a moment. A clip marked as private (a password) is not sent.
+
+Both sides need this version (app 0.11): otherwise the app says that the PC needs an update, and `oxide-ctl` that the app does.
+The Windows host takes files too (no notification).
+
+How a file travels: over the encrypted session, 128 KB at a time, with at most 2 MB on its way (the PC confirms what it has
+written), so it is never in memory as a whole. The PC writes to `.oxide-….part` in the Downloads folder (from
+`user-dirs.dirs`) and gives it its name when all of it has arrived; an unfinished one is deleted. Names lose their folders,
+leading dots, control and direction characters; a name that exists gets a number and is never replaced. At most 8 GB per
+file, and 256 MB always stays free.
+
 ## My watch
 
 Settings > My watch > *Let my watch connect*: the Wear OS app (docs/WEAR.md) then uses this phone as its connection to
@@ -111,7 +136,8 @@ PC's id, so the phone refuses any other device answering at that address. Scanne
 Oxide Remote with the link filled in; pairing starts when you press *Pair* (a web page could open such a link too).
 
 Closing the app ends its process. The watch connection (`BridgeService`) runs in a process of its own, `:bridge`, so it
-goes on; `phone/scripts/emulator-test.sh` opens, closes and reopens the app on an emulator and CI runs it.
+goes on; it also comes back by itself after a restart of the phone and after an update of the app.
+ `phone/scripts/emulator-test.sh` opens, closes and reopens the app on an emulator and CI runs it.
 
 ## Security
 
@@ -142,7 +168,9 @@ session keys did not change.
 long-term key and both nonces. The phone checks it before it shows *Connected* (otherwise: "Another device answered
 at this PC's address"), then sends `HMAC(kc, "phone")`. Only after checking that the PC does anything for the phone
 (store, clipboard, addresses). Every frame after that is ChaCha20-Poly1305 with fresh keys per direction. The phone
-pings every 10 s and reconnects by itself (1, 2, 4, 8, 16, 30 s) when the link drops.
+pings every 10 s and reconnects by itself (1, 2, 4, 8, 16, 30 s) when the link drops. Another
+device that has the address of the PC now does not end it: the phone tries the other addresses and looks for the PC on the
+network. Only the PC itself can (it does not know this phone any more).
 
 **Permissions.** Each paired phone has its own, in *Settings → Phone → Paired phones* (or
 `oxide-remoted perm <id> <name> on|off`):
@@ -153,12 +181,13 @@ pings every 10 s and reconnects by itself (1, 2, 4, 8, 16, 30 s) when the link d
 | media | play/pause, volume, brightness | on |
 | power | lock, suspend, reboot, shut down, log out, wake other PCs | on |
 | clipboard | read and set the clipboard, clipboard sync | on |
+| files (Send files) | send files to the Downloads folder; a phone paired before this existed gets it when it has Control | on |
 | unlock | unlock the PC (also needs *Let my phone unlock this PC*) | on |
 | run (Run commands) | `run`, compositor actions that start programs, opening non-web addresses, the assistant | **off** |
 
 While the PC is locked, `run` and compositor actions are refused unless this phone may unlock it (otherwise `run`
-could start `oxide-ctl unlock`). Permissions are checked on every message, so a change counts at once. A watch
-(through the phone) can only send pointer, keys, media and a few safe actions; never the clipboard, unlocking or the
+could start `oxide-ctl unlock`). The compositor says whether it is locked; when it does not answer, it counts as locked. Permissions are checked on every message, so a change counts at once. A watch
+(through the phone) can only send pointer, keys, media and a few safe actions; never files, the clipboard, unlocking or the
 screen, and it cannot ask for a command to be run.
 
 *Control* is as much as sitting at the PC: who can press keys and click can also open a terminal and type a command in
@@ -169,7 +198,7 @@ it. Turning *Run commands* off stops the direct way, not that one. For a phone o
 keeps the keys in `~/.config/oxide/remote.json`, created readable only by you.
 
 **Clipboard.** Clips a password manager marks as secret (`x-kde-passwordManagerHint` on the PC,
-`EXTRA_IS_SENSITIVE` on Android) are never synced; text from the PC is marked sensitive on the phone. The clipboard
+`EXTRA_IS_SENSITIVE` on Android) are never sent, by the sync or when asked for; text from the PC is marked sensitive on the phone. The clipboard
 never goes to a watch.
 
 **What counts as the local network.** Pairing is allowed from private addresses (10/8, 172.16/12, 192.168/16),
