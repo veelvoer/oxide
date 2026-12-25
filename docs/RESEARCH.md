@@ -116,3 +116,32 @@ Ranked by (how many ask) x (how badly Oxide misses it) / effort; items that can 
 12. **Quick settings connectivity: audio output, VPN, airplane, connection state.** Impact medium (C6, DMS). Effort S-M. `ControlCenter.qml` (Pipewire sinks list, nmcli VPN connections and `radio all off`), `Sys.qml`. Accept: with two PipeWire sinks (a null sink in the sandbox) choosing one changes the default sink; the Wi-Fi row says "Connecting", "No internet" or "Connected".
 
 **Needs real hardware, so not in the top 12:** tearing / VRR / HDR, true color-temperature night light, display mode picking and mirroring, per-device input settings (needs real devices to be useful), the input-capture / remote-desktop portal (L; build after 1), and a screen reader (L; Orca needs key grabs and a11y work that no wlroots-style compositor has done yet).
+
+## Round 7 (2026-12-25)
+
+Four parallel studies (console and gaming, desktop, phone and watch, a review of our newest code). Sources: issue trackers and
+release notes of niri, Hyprland, COSMIC, KDE and SteamOS, protocol texts, Android documentation, Play reviews. What came out:
+most of what people leave a compositor for is not a missing feature but an ordinary thing that does not work.
+
+Built in 0.42.0: see the changelog. Ranked for next time:
+
+1. **`ext-image-copy-capture`** (screens, then single windows). xdg-desktop-portal-wlr 0.8.3 and 0.8.4 freeze after one frame with
+   wlr-screencopy only; 0.9.0 has the fix. Until then `doctor` should warn about those two versions.
+2. **Explicit sync, then presentation-time, FIFO and commit-timing** ([niri #843](https://github.com/niri-wm/niri/issues/843),
+   [#4091](https://github.com/niri-wm/niri/issues/4091)): smoother games. smithay has the modules. Needs the real PC.
+3. **VRR for fullscreen games**, per screen, off by default. Needs a real screen; cursor stutter is a known trap.
+4. **Notifications of the phone on the PC**, with dismiss and reply: per app, hidden on the lock screen, never stored. Android 13+
+   needs "Allow restricted settings" for apps from outside the store. Needs a link that stays while the app is closed.
+5. **Screen rotation**, and a scrolling layout that goes down on a portrait screen ([niri #1071](https://github.com/niri-wm/niri/issues/1071)).
+6. **Touchscreen** ([cosmic #241](https://github.com/pop-os/cosmic-epoch/issues/241)), then pens.
+7. **Games of Heroic, Lutris and others** in the console's library; the controller's battery in its top bar; hints with the
+   buttons of the controller in use (they always say Xbox).
+8. **Redraw only the screen that changed** (every change draws all of them), damage in screencopy.
+9. **Clipboard kept when its program closes**, `ext-data-control`.
+10. **Screens off when idle**; a second GPU.
+
+Android 17 will block the local network for apps that target it without a new permission, and from 2027 apps from outside the store
+need a registered developer or a longer installation: decide before raising the target.
+
+Not to build: our own upscaler, HDR without a screen to test on, freezing games for "quick resume", a controller remapper (Steam
+does it), background clipboard reading on Android, an SMS client, a video encoder of our own.

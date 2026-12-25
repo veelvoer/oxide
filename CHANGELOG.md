@@ -1,6 +1,44 @@
 # Changelog
 
-## 0.42.0 (unreleased)
+## 0.42.0
+
+A round of research (what people ask for in 2026, see [docs/RESEARCH.md](docs/RESEARCH.md)) and a hunt for bugs in the newest
+code. Things that were broken came first.
+
+### Security
+
+* **Phone permissions:** a phone or watch without *Run commands* could still run one by hiding it in a list of actions. Closed:
+  only known, harmless window actions pass now. **Update your PCs.** Running commands is also refused while any lock screen is
+  up, not only Oxide's own.
+
+### Console and controller
+
+* **X and Y are right on Xbox controllers** (they were swapped; PlayStation ones were fine).
+* The controller counts as using the PC: no lock or sleep while you browse the console or its music.
+* **Unlock with the controller:** press the D-pad on the lock screen for an on-screen keyboard.
+* **Pin** games and apps to Home with Y. The **quick menu** has *Back to* and *Close* for the game behind it.
+* Starting shows what happens: every program gets the *Starting* screen (also native games, which used to stay hidden behind the
+  console), a hint when Steam takes long, and a message when nothing came. Flatpak Steam works.
+* Fixed: the console lost its keyboard (and the controller did nothing) when a window opened or closed behind it or after
+  unlocking; it popped up over a starting app; a controller that reconnected was not taken over; a second controller was
+  ignored; Steam's copy of the controller doubled the presses; nothing worked with floating mode on.
+
+### Desktop
+
+* **Copy and paste between X11 and Wayland programs** works, both ways.
+* **Title bars:** drag to move, pull the edges, double-click or the button to maximize, minimize. (Floating windows; tiled ones
+  keep their place.)
+* A video in a window keeps the PC awake.
+* Games that ask for fullscreen before their window opens get it, on the screen they ask for.
+* A screen that is unplugged and returns shows the workspace it had.
+* `input.scroll_factor` works, what you drag shows under the pointer, menus of panels stay on the screen, and games can keep the
+  pointer inside their window.
+* Fixed: switching to a text console with two screens made Oxide use more and more of the processor; after unplugging a screen
+  the keyboard typed into a window nobody could see (also for windows in a hidden scratchpad); constant wake-ups that cost
+  battery; tab titles marked the wrong tab; typing from the phone stopped at the first character the layout does not have.
+* `oxide-ctl window <uid> <close|focus|...>`.
+
+### Notifications, screenshots, clipboard
 
 * **Notifications do what apps ask.** A click runs the notification's own action (open the mail, the chat) and brings the
   app's window to the front; the small close button, a right click or a swipe puts it away. The time an app asks for is
@@ -14,8 +52,18 @@
 * `Print`: cancelling the selection no longer empties the clipboard. Configs with the old command are updated.
 * Clipboard history: the files can only be read by you (existing ones are repaired), and a copy that a password manager
   marks as secret, or that is gone before it can be checked, is never stored.
-* Not tried yet: the real `slurp`, `wl-clipboard`, `wf-recorder`, `satty` and `swappy` with these changes (stand-ins were used),
-  and more than one screen.
+
+### Phone 0.11.0
+
+* **Send files, photos, text and links to your PC** from Android's share sheet. Files go to the PC's Downloads folder (never
+  opened by themselves); each phone has a *Send files* permission.
+* `oxide-ctl phone send FILE...` puts files in the phone's Downloads while the app is connected.
+* Quick settings tile *Clipboard to PC*.
+* It finds your PC again when another PC got its address. Fixed: a double screen stream after going full screen, a mouse button
+  that stayed down when the connection dropped, wake requests that got lost, the watch connection gone after an app update.
+
+**How much of this was tried.** In a nested test session with real programs (Chrome, X11 clipboard tools, terminals), and the
+phone app on an emulator. Not tried: a real controller, a real GPU, `slurp`, `wf-recorder`, `satty`, and files on a real phone.
 
 ## 0.41.1
 
