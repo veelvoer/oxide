@@ -62,12 +62,12 @@ Scope {
     property real lastActivity: Date.now()
     function poke() { lastActivity = Date.now(); if (sleepy) { sleepy = false; body.blinkNow(); } }
     readonly property bool toolRunning: {
-        for (let i = ai.messages.count - 1; i >= 0; i--) { const m = ai.messages.get(i); if (m.kind === "tool") return m.status === "running" || m.status === "confirm"; if (m.kind === "user") break; }
+        for (let i = ai.messages.count - 1; i >= 0; i--) { const m = ai.messages.get(i); if (m.kind === "tool") return m.status === "running" || m.status === "confirm" || m.status === "ask"; if (m.kind === "user") break; }
         return false;
     }
     readonly property bool confirming: confirmIndex >= 0
     readonly property int confirmIndex: {
-        for (let i = ai.messages.count - 1; i >= 0; i--) { const m = ai.messages.get(i); if (m.kind === "tool" && m.status === "confirm") return i; if (m.kind === "user") break; }
+        for (let i = ai.messages.count - 1; i >= 0; i--) { const m = ai.messages.get(i); if (m.kind === "tool" && (m.status === "confirm" || m.status === "ask")) return i; if (m.kind === "user") break; }
         return -1;
     }
     readonly property string mood: cue !== "" ? cue : listening ? "listening" : confirming ? "confused" : ai.busy ? (toolRunning ? "working" : "thinking") : sleepy ? "sleeping" : "idle"
@@ -584,8 +584,19 @@ Scope {
                         visible: root.confirming; width: parent.width; spacing: 8
                         Txt { width: parent.width; wrapMode: Text.Wrap; font { pixelSize: Theme.textSmall; family: Theme.mono }
                             text: root.confirmIndex >= 0 ? root.ai.messages.get(root.confirmIndex).summary : "" }
+                        AIAsk {
+                            readonly property var m: root.confirmIndex >= 0 ? root.ai.messages.get(root.confirmIndex) : null
+                            visible: !!m && m.status === "ask"
+                            width: parent.width; typing: false
+                            options: visible ? m.options : ""
+                            onAnswered: t => root.ai.answer(m.tid, t)
+                            onSkipped: root.ai.answer(m.tid, null)
+                            onWantsKeyboard: Quickshell.execDetached(["oxide-ctl", "ipc", "ai", "toggle"])
+                        }
                         Row { spacing: 8
+                            visible: root.confirmIndex >= 0 && root.ai.messages.get(root.confirmIndex).status === "confirm"
                             Chip { label: "Allow"; icon: "check"; on: true; onClicked: root.ai.confirm(root.ai.messages.get(root.confirmIndex).tid, true) }
+                            Chip { visible: root.confirmIndex >= 0 && root.ai.messages.get(root.confirmIndex).all; label: "All"; onClicked: root.ai.confirm(root.ai.messages.get(root.confirmIndex).tid, true, true) }
                             Chip { label: "No"; danger: true; onClicked: root.ai.confirm(root.ai.messages.get(root.confirmIndex).tid, false) }
                         }
                     }
@@ -722,7 +733,7 @@ Scope {
         case "volume": return "Setting the volume…";
         case "oxide_config": return "Changing a setting…";
         case "screenshot": return "Looking at the screen…";
-        default: return "Working…";
+        default: return ai.label(name, input).slice(0, 60) + "…";
         }
     }
     function submit(text) {

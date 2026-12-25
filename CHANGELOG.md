@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.43.0
+
+### The assistant can do anything you can do at your computer
+
+* **Websites:** it operates a browser window of its own, with your logins if you log in there: forms, bookings, orders, web apps.
+  Needs a Chromium-based browser.
+* **Later and again:** "every weekday at 8 ...", "in two hours ...", "when the download is done ...".
+* **Long and interactive programs** run in the background, and it answers what they ask.
+* **It sees** pictures, PDFs, the clipboard and the webcam, and single windows sharply enough to read them. It can drag.
+* **It asks you** when a choice or a step is yours, and goes on with the answer.
+* **Services:** connects MCP servers (smart home, music, calendar, code and many more) and uses their tools.
+* **It learns:** what took it several tries it writes down as a how-to for the next time.
+* **Big jobs:** no stop after 100 steps or when the conversation gets long; at the cost limit it asks whether to go on.
+* ***Allow all for this request***: one click instead of twenty. Risky steps are still asked, on websites always the last one (buy,
+  send, delete). What runs without asking is in [docs/ASSISTANT.md](docs/ASSISTANT.md).
+
+### Desktop
+
+* **Administrator password window:** programs that need root (`pkexec`, installing software, disks) can finally ask for the password.
+  Oxide had none, so they failed unless you had started a polkit agent yourself.
+* Capital letters typed by the assistant or from the phone arrive as capitals.
+
+**How much of this was tried.** With a stand-in for the model that calls every new ability, a real Chrome and a test shop, in a test
+session. Not tried: a real model with these abilities, the password window with a real password, the webcam, a real MCP service.
+
 ## 0.42.0
 
 A round of research (what people ask for in 2026, see [docs/RESEARCH.md](docs/RESEARCH.md)) and a hunt for bugs in the newest

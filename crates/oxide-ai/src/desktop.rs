@@ -8,10 +8,10 @@ use serde_json::{json, Value};
 use crate::tools::ToolOutput;
 
 fn ok(t: impl Into<String>) -> ToolOutput {
-    ToolOutput { ok: true, text: t.into(), image_b64: None }
+    ToolOutput { ok: true, text: t.into(), image_b64: None, mime: String::new() }
 }
 fn err(t: impl Into<String>) -> ToolOutput {
-    ToolOutput { ok: false, text: t.into(), image_b64: None }
+    ToolOutput { ok: false, text: t.into(), image_b64: None, mime: String::new() }
 }
 
 fn windows() -> Result<Vec<WindowInfo>, String> {
@@ -571,6 +571,7 @@ pub fn files(input: &Value) -> ToolOutput {
             }
         }
         Some("read") => match std::fs::read(&path) {
+            Ok(b) if crate::tools::media_type(&b).is_some() => err("this is a picture or a PDF: use the look tool to see it"),
             Ok(b) => {
                 let t = String::from_utf8_lossy(&b[..b.len().min(60_000)]).to_string();
                 ok(t)

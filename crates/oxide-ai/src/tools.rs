@@ -10,14 +10,19 @@ pub struct ToolOutput {
     pub ok: bool,
     pub text: String,
     pub image_b64: Option<String>,
+    /// what `image_b64` is: image/png, image/jpeg, ... or application/pdf
+    pub mime: String,
 }
 
 impl ToolOutput {
     pub(crate) fn ok(text: impl Into<String>) -> Self {
-        Self { ok: true, text: text.into(), image_b64: None }
+        Self { ok: true, text: text.into(), image_b64: None, mime: String::new() }
+    }
+    pub(crate) fn image(text: &str, data: String, mime: &str) -> Self {
+        Self { ok: true, text: text.into(), image_b64: Some(data), mime: mime.into() }
     }
     pub(crate) fn err(text: impl Into<String>) -> Self {
-        Self { ok: false, text: text.into(), image_b64: None }
+        Self { ok: false, text: text.into(), image_b64: None, mime: String::new() }
     }
 }
 
@@ -88,41 +93,65 @@ pub fn definitions(cfg: &AiConfig) -> Vec<Value> {
             }, "required": ["op"], "additionalProperties": false}
         }));
     }
+    t.push(small(
+        "look",
+        "See a picture or a PDF: `path` of a file (png, jpg, gif, webp, pdf), \"clipboard\" for a copied picture, or \"camera\" for a photo with the webcam (the user is asked).",
+        json!({"path": {"type": "string"}}),
+        &["path"],
+    ));
+    t.push(small(
+        "ask",
+        "Ask the user something and wait for the answer, in the middle of your work: a choice only they can make, a detail you need, or something they have to do themselves (log in, solve a captcha, plug something in). `options` are buttons; they can also type. secret=true for a password or token (it is not shown or remembered). Not for permission: that is asked by itself.",
+        json!({"question": {"type": "string"}, "options": {"type": "array", "items": {"type": "string"}}, "secret": {"type": "boolean"}}),
+        &["question"],
+    ));
+    t.push(crate::schedule::definition());
+    t.push(crate::skills::definition());
+    if cfg.allow_web {
+        t.push(crate::browser::definition());
+    }
+    if cfg.allow_shell {
+        t.push(crate::jobs::definition());
+        t.push(crate::mcp::definition());
+    }
     if cfg.allow_screenshot {
         t.push(json!({
             "name": "screenshot",
-            "description": "Look at the screen. The result says how to convert image pixels to `input` coordinates. Only for graphical tasks no other tool can do.",
-            "input_schema": {"type": "object", "properties": {}, "additionalProperties": false}
+            "description": "Look at the screen: all of it, one `window` (uid from oxide_state, sharp enough to read small text) or an `area` [x, y, w, h] in input coordinates. The answer says how to convert image pixels to `input` coordinates. For graphical tasks no other tool can do.",
+            "input_schema": {"type": "object", "properties": {"window": {"type": "integer"}, "area": {"type": "array", "items": {"type": "number"}}}, "additionalProperties": false}
         }));
     }
     if cfg.allow_input {
         t.push(json!({
             "name": "input",
-            "description": "Mouse and keyboard like a user (global logical pixels, see screenshot). Last resort after shell and oxide_* tools.",
+            "description": "Mouse and keyboard like a user (global logical pixels, see screenshot), for any program. drag goes from x,y to x2,y2. With `look` the answer has a picture of the window in use afterwards: use it to see whether it worked. For websites use browser instead.",
             "input_schema": {"type": "object", "properties": {
-                "action": {"type": "string", "enum": ["move", "click", "double_click", "scroll", "key", "type"]},
-                "x": {"type": "number"}, "y": {"type": "number"},
+                "action": {"type": "string", "enum": ["move", "click", "double_click", "drag", "scroll", "key", "type", "down", "up"]},
+                "x": {"type": "number"}, "y": {"type": "number"}, "x2": {"type": "number"}, "y2": {"type": "number"},
                 "button": {"type": "string", "enum": ["left", "right", "middle"]},
                 "dx": {"type": "number"}, "dy": {"type": "number", "description": "Scroll amount; positive dy scrolls down."},
                 "key": {"type": "string", "description": "xkb key name such as Return, Escape, Tab, a, F5, Left."},
                 "mods": {"type": "array", "items": {"type": "string", "enum": ["ctrl", "alt", "shift", "super"]}},
-                "text": {"type": "string", "description": "Text to type."}
+                "text": {"type": "string", "description": "Text to type."},
+                "look": {"type": "boolean"}
             }, "required": ["action"], "additionalProperties": false}
         }));
     }
+    // the services the user connected
+    t.extend(crate::mcp::definitions());
     t
 }
 
 /// The API's own web search tool (runs on Anthropic's side).
 pub fn web_search_tool() -> Value {
-    json!({"type": "web_search_20250305", "name": "web_search", "max_uses": 3})
+    json!({"type": "web_search_20250305", "name": "web_search", "max_uses": 12})
 }
 
-fn cap(mut s: String) -> String {
-    const MAX: usize = 6_000;
+pub fn cap(mut s: String) -> String {
+    const MAX: usize = 12_000;
     if s.chars().count() > MAX {
-        let head: String = s.chars().take(3_000).collect();
-        let tail: String = s.chars().rev().take(2_500).collect::<Vec<_>>().into_iter().rev().collect();
+        let head: String = s.chars().take(6_000).collect();
+        let tail: String = s.chars().rev().take(5_500).collect::<Vec<_>>().into_iter().rev().collect();
         s = format!("{head}\n...[output truncated]...\n{tail}");
     }
     s
@@ -171,7 +200,7 @@ fn shell(input: &Value) -> ToolOutput {
             if text.trim().is_empty() {
                 text = "(no output)".into();
             }
-            ToolOutput { ok: code == 0, text: cap(format!("{text}\n[exit code {code}]")), image_b64: None }
+            ToolOutput { ok: code == 0, text: cap(format!("{text}\n[exit code {code}]")), image_b64: None, mime: String::new() }
         }
         Err(e) => ToolOutput::err(format!("could not run: {e}")),
     }
@@ -268,48 +297,187 @@ fn config(input: &Value) -> ToolOutput {
     }
 }
 
-fn screenshot() -> ToolOutput {
-    const SCALE: f64 = 0.8;
-    let out = Command::new("grim").args(["-t", "png", "-s", &SCALE.to_string(), "-"]).output();
-    let png = match out {
+fn screenshot(input: &Value) -> ToolOutput {
+    let state = match call(&Request::GetState) {
+        Ok(Response::State { state }) => Some(state),
+        _ => None,
+    };
+    // a part of the screen at full sharpness
+    let mut area = input["area"].as_array().filter(|a| a.len() == 4).map(|a| [0, 1, 2, 3].map(|i| a[i].as_f64().unwrap_or(0.0).round() as i32));
+    if let Some(uid) = input["window"].as_u64() {
+        let Some(w) = state.as_ref().and_then(|s| s.windows.iter().find(|w| w.uid == uid)) else { return ToolOutput::err(format!("no window {uid}")) };
+        area = Some(w.geometry);
+    }
+    let scale = state.as_ref().map_or(1.0, |s| s.outputs.iter().map(|o| o.scale).fold(1.0, f64::max));
+    let (ox, oy, w_logical) = match area {
+        Some([x, y, w, _]) => (x, y, Some(w)),
+        None => {
+            let o = state.as_ref().map(|s| s.outputs.iter().map(|o| (o.x, o.y)).collect::<Vec<_>>()).unwrap_or_default();
+            (o.iter().map(|o| o.0).min().unwrap_or(0), o.iter().map(|o| o.1).min().unwrap_or(0), None)
+        }
+    };
+    let mut c = Command::new("grim");
+    c.args(["-t", "png"]);
+    // the whole screen is made smaller; a part is as sharp as it is, unless it is huge
+    let s = match area {
+        Some([_, _, w, h]) if w > 0 && h > 0 => (1900.0 / w.max(h) as f64).min(scale),
+        Some(_) => return ToolOutput::err("the area is empty"),
+        None => 0.8,
+    };
+    c.args(["-s", &format!("{s:.3}")]);
+    if let Some([x, y, w, h]) = area {
+        c.args(["-g", &format!("{x},{y} {w}x{h}")]);
+    }
+    let png = match c.arg("-").output() {
         Ok(o) if o.status.success() && o.stdout.len() > 24 => o.stdout,
         Ok(o) => return ToolOutput::err(format!("grim failed: {}", String::from_utf8_lossy(&o.stderr))),
         Err(_) => return ToolOutput::err("grim is not installed"),
     };
     let w = u32::from_be_bytes([png[16], png[17], png[18], png[19]]);
     let h = u32::from_be_bytes([png[20], png[21], png[22], png[23]]);
-    let out_scale = match call(&Request::GetState) {
-        Ok(Response::State { state }) => state.outputs.first().map_or(1.0, |o| o.scale),
-        _ => 1.0,
+    // (grim's scale is per logical pixel)
+    let k = w_logical.map_or(1.0 / s, |l| l as f64 / w.max(1) as f64);
+    ToolOutput::image(
+        &format!("Screenshot {w}x{h} px. To click something at pixel (px, py) in this image use input coordinates x = {ox} + px * {k:.3}, y = {oy} + py * {k:.3}."),
+        base64::engine::general_purpose::STANDARD.encode(&png),
+        "image/png",
+    )
+}
+
+/// A picture or PDF for the model to see.
+fn look(input: &Value) -> ToolOutput {
+    let what = input["path"].as_str().unwrap_or("").trim();
+    let bytes = match what {
+        "" => return ToolOutput::err("missing path"),
+        "clipboard" => match Command::new("wl-paste").args(["-t", "image/png"]).output() {
+            Ok(o) if o.status.success() && !o.stdout.is_empty() => o.stdout,
+            _ => return ToolOutput::err("there is no picture on the clipboard"),
+        },
+        "camera" => {
+            // the first pictures of a webcam are dark: take a later one
+            let mut c = Command::new("timeout");
+            c.args(["15s", "ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "v4l2", "-i", "/dev/video0", "-vf", "select=gte(n\\,12)", "-frames:v", "1", "-f", "image2pipe", "-c:v", "mjpeg", "-"]);
+            match c.output() {
+                Ok(o) if o.status.success() && !o.stdout.is_empty() => o.stdout,
+                Ok(o) => return ToolOutput::err(format!("no photo: {}", String::from_utf8_lossy(&o.stderr).lines().last().unwrap_or("is there a camera, and is ffmpeg installed?"))),
+                Err(e) => return ToolOutput::err(e.to_string()),
+            }
+        }
+        p => match std::fs::read(expand_home(p)) {
+            Ok(b) => b,
+            Err(e) => return ToolOutput::err(format!("{p}: {e}")),
+        },
     };
-    let k = 1.0 / (SCALE * out_scale);
-    ToolOutput {
-        ok: true,
-        text: format!("Screenshot {w}x{h} px. To click something at pixel (px, py) in this image use input coordinates x = px * {k:.3}, y = py * {k:.3}."),
-        image_b64: Some(base64::engine::general_purpose::STANDARD.encode(&png)),
+    let Some(mime) = media_type(&bytes) else { return ToolOutput::err("this is not a picture or a PDF I can see (png, jpg, gif, webp, pdf). Convert it first (magick, libreoffice --headless --convert-to pdf), or read it as text") };
+    let limit = if mime == "application/pdf" { 20_000_000 } else { 3_500_000 };
+    let (bytes, mime) = if bytes.len() <= limit {
+        (bytes, mime)
+    } else if mime == "application/pdf" {
+        return ToolOutput::err("this PDF is too big to look at (over 20 MB): take the text (pdftotext) or a few pages (qpdf --pages)");
+    } else {
+        match shrink(&bytes) {
+            Some(b) => (b, "image/jpeg"),
+            None => return ToolOutput::err("this picture is too big (over 3.5 MB) and ImageMagick or ffmpeg is missing to make it smaller"),
+        }
+    };
+    ToolOutput::image(what, base64::engine::general_purpose::STANDARD.encode(&bytes), mime)
+}
+
+/// By the first bytes, not by the name.
+pub fn media_type(b: &[u8]) -> Option<&'static str> {
+    match b {
+        [0x89, b'P', b'N', b'G', ..] => Some("image/png"),
+        [0xff, 0xd8, 0xff, ..] => Some("image/jpeg"),
+        [b'G', b'I', b'F', b'8', ..] => Some("image/gif"),
+        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => Some("image/webp"),
+        [b'%', b'P', b'D', b'F', ..] => Some("application/pdf"),
+        _ => None,
     }
+}
+
+fn shrink(b: &[u8]) -> Option<Vec<u8>> {
+    let tools: [(&str, &[&str]); 3] = [
+        ("magick", &["-", "-auto-orient", "-resize", "2000x2000>", "-quality", "85", "jpg:-"]),
+        ("convert", &["-", "-auto-orient", "-resize", "2000x2000>", "-quality", "85", "jpg:-"]),
+        ("ffmpeg", &["-hide_banner", "-loglevel", "error", "-i", "-", "-vf", "scale=min(2000\\,iw):-2", "-frames:v", "1", "-f", "image2pipe", "-c:v", "mjpeg", "-"]),
+    ];
+    tools.iter().find_map(|(bin, args)| {
+        on_path(bin)?;
+        let mut c = Command::new(bin).args(*args).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).spawn().ok()?;
+        let mut i = c.stdin.take()?;
+        let data = b.to_vec();
+        std::thread::spawn(move || {
+            use std::io::Write;
+            let _ = i.write_all(&data);
+        });
+        let o = c.wait_with_output().ok()?;
+        (o.status.success() && media_type(&o.stdout) == Some("image/jpeg")).then_some(o.stdout)
+    })
+}
+
+fn send_input(cmd: InputCmd) -> Result<(), String> {
+    match call(&Request::Input { input: cmd }) {
+        Ok(Response::Error { message }) => Err(message),
+        Ok(_) => Ok(()),
+        Err(e) => Err(format!("Oxide is not reachable: {e}")),
+    }
+}
+
+/// The window that has the focus, as a picture: did it work?
+fn after_input() -> ToolOutput {
+    std::thread::sleep(std::time::Duration::from_millis(700));
+    let uid = match call(&Request::GetState) {
+        Ok(Response::State { state }) => state.windows.iter().find(|w| w.focused).map(|w| w.uid),
+        _ => None,
+    };
+    screenshot(&uid.map_or(json!({}), |u| json!({"window": u})))
 }
 
 fn input_tool(input: &Value) -> ToolOutput {
     let f = |k: &str| input[k].as_f64();
     let button = input["button"].as_str().unwrap_or("left").to_string();
-    let cmd = match input["action"].as_str() {
-        Some("move") => f("x").zip(f("y")).map(|(x, y)| InputCmd::Move { x, y }),
-        Some("click") => f("x").zip(f("y")).map(|(x, y)| InputCmd::Click { x, y, button }),
-        Some("double_click") => f("x").zip(f("y")).map(|(x, y)| InputCmd::DoubleClick { x, y }),
-        Some("scroll") => Some(InputCmd::Scroll { dx: f("dx").unwrap_or(0.0), dy: f("dy").unwrap_or(0.0) }),
-        Some("key") => input["key"].as_str().map(|k| InputCmd::Key {
-            name: k.to_string(),
-            mods: input["mods"].as_array().map(|a| a.iter().filter_map(|m| m.as_str().map(str::to_string)).collect()).unwrap_or_default(),
+    let at = f("x").zip(f("y"));
+    let pause = |ms| std::thread::sleep(std::time::Duration::from_millis(ms));
+    let done = match input["action"].as_str() {
+        Some("move") => at.map(|(x, y)| send_input(InputCmd::Move { x, y })),
+        Some("click") => at.map(|(x, y)| send_input(InputCmd::Click { x, y, button })),
+        Some("double_click") => at.map(|(x, y)| send_input(InputCmd::DoubleClick { x, y })),
+        Some(a @ ("down" | "up")) => {
+            let r = at.map_or(Ok(()), |(x, y)| send_input(InputCmd::Move { x, y }));
+            Some(r.and_then(|_| send_input(InputCmd::Button { button, pressed: a == "down" })))
+        }
+        Some("drag") => at.zip(f("x2").zip(f("y2"))).map(|((x, y), (x2, y2))| {
+            send_input(InputCmd::Move { x, y })?;
+            pause(80);
+            send_input(InputCmd::Button { button: button.clone(), pressed: true })?;
+            // in steps: programs only see a drag when the pointer moves
+            let moved = (1..=12).try_for_each(|i| {
+                pause(25);
+                let t = i as f64 / 12.0;
+                send_input(InputCmd::Move { x: x + (x2 - x) * t, y: y + (y2 - y) * t })
+            });
+            pause(80);
+            // the button is let go whatever happened
+            send_input(InputCmd::Button { button, pressed: false }).and(moved)
         }),
-        Some("type") => input["text"].as_str().map(|t| InputCmd::Type { text: t.to_string() }),
+        Some("scroll") => Some(at.map_or(Ok(()), |(x, y)| send_input(InputCmd::Move { x, y })).and_then(|_| send_input(InputCmd::Scroll { dx: f("dx").unwrap_or(0.0), dy: f("dy").unwrap_or(0.0) }))),
+        Some("key") => input["key"].as_str().map(|k| {
+            send_input(InputCmd::Key {
+                name: k.to_string(),
+                mods: input["mods"].as_array().map(|a| a.iter().filter_map(|m| m.as_str().map(str::to_string)).collect()).unwrap_or_default(),
+            })
+        }),
+        Some("type") => input["text"].as_str().map(|t| send_input(InputCmd::Type { text: t.to_string() })),
         _ => None,
     };
-    let Some(cmd) = cmd else { return ToolOutput::err("missing or invalid arguments for this input action") };
-    match call(&Request::Input { input: cmd }) {
-        Ok(Response::Error { message }) => ToolOutput::err(message),
-        Ok(_) => ToolOutput::ok("done"),
-        Err(e) => ToolOutput::err(format!("Oxide is not reachable: {e}")),
+    match done {
+        None => ToolOutput::err("missing or invalid arguments for this input action"),
+        Some(Err(e)) => ToolOutput::err(if e.contains("not on the keyboard layout") { format!("{e}. For such characters set the clipboard and press ctrl+v") } else { e }),
+        Some(Ok(())) if input["look"].as_bool().unwrap_or(false) => {
+            let o = after_input();
+            if o.ok { ToolOutput { text: format!("done. {}", o.text), ..o } } else { ToolOutput::ok("done") }
+        }
+        Some(Ok(())) => ToolOutput::ok("done"),
     }
 }
 
@@ -348,7 +516,7 @@ fn plain_name(t: &str) -> bool {
     !t.is_empty() && !t.starts_with('-') && t.chars().all(|c| c.is_ascii_alphanumeric() || "._+-".contains(c))
 }
 
-fn on_path(name: &str) -> Option<std::path::PathBuf> {
+pub fn on_path(name: &str) -> Option<std::path::PathBuf> {
     use std::os::unix::fs::PermissionsExt;
     std::env::var_os("PATH")
         .map(|p| std::env::split_paths(&p).collect::<Vec<_>>())
@@ -531,12 +699,24 @@ pub fn is_internal_ip(ip: std::net::IpAddr) -> bool {
 }
 
 /// The host of an http(s) URL (without user info, port or brackets).
-fn url_host(url: &str) -> Option<String> {
+pub fn url_host(url: &str) -> Option<String> {
     let rest = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://"))?;
     let auth = rest.split(['/', '?', '#']).next()?;
     let auth = auth.rsplit('@').next()?;
     let host = if let Some(b) = auth.strip_prefix('[') { b.split(']').next()? } else { auth.split(':').next()? };
     (!host.is_empty()).then(|| host.to_ascii_lowercase())
+}
+
+/// A host in this computer or the local network, by its name or address (for the browser, which looks names up itself).
+pub fn host_is_internal(host: &str) -> bool {
+    use std::net::ToSocketAddrs;
+    host == "localhost" || !host.contains(['.', ':']) || host.ends_with(".local") || host.ends_with(".lan") || host.ends_with(".internal") || host.ends_with(".localhost") || host.ends_with(".home.arpa")
+        || (host, 443).to_socket_addrs().is_ok_and(|mut a| a.any(|a| is_internal_ip(a.ip())))
+}
+
+/// The user's downloads folder.
+pub fn downloads_dir() -> std::path::PathBuf {
+    sh("xdg-user-dir", &["DOWNLOAD"]).ok().map(|p| std::path::PathBuf::from(p.trim())).filter(|p| p.is_absolute() && *p != std::path::Path::new(&expand_home("~"))).unwrap_or_else(|| expand_home("~/Downloads").into())
 }
 
 /// Every connection (also after a redirect) is checked after DNS resolution, so a name that points inside is refused too.
@@ -573,7 +753,7 @@ fn fetch_url(input: &Value, confirmed: bool) -> ToolOutput {
         }
         Err(e) => return ToolOutput::err(format!("could not fetch: {e}")),
     };
-    ToolOutput::ok(untrusted("web content", &cap_chars(&strip_html(&body), 6000)))
+    ToolOutput::ok(untrusted("web content", &cap_chars(&strip_html(&body), 12_000)))
 }
 
 /// Very small HTML to text: drop script/style, tags and extra whitespace.
@@ -673,7 +853,14 @@ pub fn execute_confirmed(name: &str, input: &Value, confirmed: bool) -> ToolOutp
         "files" => crate::desktop::files(input),
         "notify" => crate::desktop::notify(input),
         "oxide_config" => config(input),
-        "screenshot" => screenshot(),
+        "screenshot" => screenshot(input),
+        "look" => look(input),
+        "browser" => crate::browser::execute(input),
+        "job" => crate::jobs::execute(input),
+        "schedule" => crate::schedule::execute(input),
+        "skill" => crate::skills::execute(input),
+        "connect" => crate::mcp::execute(input),
+        n if crate::mcp::is_tool(n) => crate::mcp::call(n, input),
         "input" => input_tool(input),
         other => ToolOutput::err(format!("unknown tool {other:?}")),
     }

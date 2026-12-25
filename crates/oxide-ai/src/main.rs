@@ -8,6 +8,11 @@
 //! stdout (agent -> UI):  ready, turn_start, assistant_start, text_delta, assistant_end, thinking,
 //!                        tool_start, confirm, tool_result, usage, done, error  (one JSON object per line)
 mod api;
+mod browser;
+mod jobs;
+mod mcp;
+mod schedule;
+mod skills;
 mod desktop;
 mod extend;
 mod memory;
@@ -36,9 +41,15 @@ pub fn emit(v: Value) {
 
 pub enum Incoming {
     User(String),
-    Confirm { id: u64, allow: bool },
+    /// `all`: also what else this request needs (not what is risky)
+    Confirm { id: u64, allow: bool, all: bool },
+    /// the answer to a question of the `ask` tool
+    Answer { id: u64, text: Option<String> },
+    /// something that was planned for now (schedule, or the end of a job)
+    Task(String),
     Reset,
     Reload,
+    Quit,
 }
 
 pub struct Agent {
@@ -59,6 +70,16 @@ pub struct Agent {
     pub no_thinking: bool,
     /// this request brought in text from outside (web, clipboard, screen): nothing is learned from it
     pub tainted: bool,
+    /// "Allow all" was pressed for this request
+    pub trusted: bool,
+    /// what was allowed in this request (websites)
+    pub allowed: std::collections::HashSet<String>,
+    /// nobody asked for this right now: it was planned
+    pub unattended: bool,
+    /// the size of the last request to the model, in tokens
+    pub context: u64,
+    /// tasks that came up while another request ran
+    later: std::collections::VecDeque<String>,
     /// dollars spent by background learning, added to the total at the next request
     pub bg_usd: Arc<std::sync::Mutex<f64>>,
     learning: Option<std::thread::JoinHandle<()>>,
@@ -66,7 +87,7 @@ pub struct Agent {
 
 impl Agent {
     fn new(rx: Receiver<Incoming>, cancel: Arc<AtomicBool>) -> Self {
-        Self { cfg: AiConfig::load(), rx, cancel, messages: vec![], next_id: 1, turn_usd: 0.0, total_usd: 0.0, trace: vec![], no_cache: false, no_web: false, no_effort: false, no_thinking: false, tainted: false, bg_usd: Arc::new(std::sync::Mutex::new(0.0)), learning: None }
+        Self { cfg: AiConfig::load(), rx, cancel, messages: vec![], next_id: 1, turn_usd: 0.0, total_usd: 0.0, trace: vec![], no_cache: false, no_web: false, no_effort: false, no_thinking: false, tainted: false, trusted: false, allowed: Default::default(), unattended: false, context: 0, later: Default::default(), bg_usd: Arc::new(std::sync::Mutex::new(0.0)), learning: None }
     }
 
     pub fn id(&mut self) -> u64 {
@@ -100,32 +121,72 @@ impl Agent {
         }));
     }
 
-    /// Block until the UI answers confirmation `id` (a cancel counts as a refusal). None: no answer within
-    /// 2 minutes, which counts as declined.
-    pub fn wait_confirm(&mut self, id: u64) -> Option<bool> {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+    /// Wait for the message that answers question `id`; None: cancelled, or no answer in time.
+    fn wait_for<R>(&mut self, minutes: u64, mut pick: impl FnMut(&Incoming) -> Option<R>) -> Result<R, bool> {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(minutes * 60);
         loop {
             if self.cancel.load(Ordering::SeqCst) {
-                return Some(false);
+                return Err(true);
             }
             if std::time::Instant::now() > deadline {
-                return None;
+                return Err(false);
             }
             match self.rx.recv_timeout(std::time::Duration::from_millis(200)) {
-                Ok(Incoming::Confirm { id: got, allow }) if got == id => return Some(allow),
-                Ok(Incoming::Reset) => {
-                    self.messages.clear();
-                    return Some(false);
+                Ok(m) => {
+                    if let Some(r) = pick(&m) {
+                        return Ok(r);
+                    }
+                    match m {
+                        Incoming::Reset => {
+                            self.messages.clear();
+                            return Err(true);
+                        }
+                        // not lost: done after this request
+                        Incoming::Task(t) => self.later.push_back(t),
+                        _ => {}
+                    }
                 }
-                Ok(_) => {}
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
-                Err(_) => return Some(false),
+                Err(_) => return Err(true),
             }
         }
     }
 
-    fn run_turn(&mut self, text: String) {
+    /// Block until the UI answers confirmation `id` (a cancel counts as a refusal). None: no answer in time, which counts as
+    /// declined: 2 minutes, or an hour for something planned (the user gets a notification then).
+    pub fn wait_confirm(&mut self, id: u64) -> Option<bool> {
+        match self.wait_for(if self.unattended { 60 } else { 2 }, |m| match m {
+            Incoming::Confirm { id: got, allow, all } if *got == id => Some((*allow, *all)),
+            _ => None,
+        }) {
+            Ok((allow, all)) => {
+                self.trusted |= allow && all;
+                Some(allow)
+            }
+            Err(true) => Some(false),
+            Err(false) => None,
+        }
+    }
+
+    /// Block until the user answers question `id`.
+    pub fn wait_answer(&mut self, id: u64) -> Option<String> {
+        self.wait_for(60, |m| match m {
+            Incoming::Answer { id: got, text } if *got == id => Some(text.clone()),
+            _ => None,
+        })
+        .ok()
+        .flatten()
+    }
+
+    /// `planned`: it was not typed now, the user may be away.
+    fn run_turn(&mut self, text: String, planned: bool) {
         self.cancel.store(false, Ordering::SeqCst);
+        self.unattended = planned;
+        self.trusted = false;
+        self.allowed.clear();
+        if planned {
+            emit(json!({"type": "task_start", "text": text}));
+        }
         // settings may have changed since the last turn
         let fresh = AiConfig::load();
         if fresh != self.cfg {
@@ -162,6 +223,7 @@ impl Agent {
             p.save();
         }
         let sent = if ctx.trim().is_empty() { text.clone() } else { format!("{}\n\n{text}", ctx.trim_start()) };
+        let sent = if planned { format!("[planned task: it is time for this now. The user planned it earlier and may not be at the computer; do it without questions where you can]\n{sent}") } else { sent };
         self.messages.push(json!({"role": "user", "content": [{"type": "text", "text": sent}]}));
         if let Err(e) = api::run(self) {
             emit(json!({"type": "error", "message": e}));
@@ -170,7 +232,12 @@ impl Agent {
             api::repair(&mut self.messages);
         }
         emit(json!({"type": "done"}));
-        let reply = api::last_reply_text(self.messages.get(reply_start - 1..).unwrap_or(&[]));
+        // (a long job may have been summed up on the way: then the list is shorter than it was)
+        let reply = api::last_reply_text(self.messages.get(reply_start - 1..).filter(|m| !m.is_empty()).unwrap_or(&self.messages));
+        if planned && !reply.trim().is_empty() {
+            let name = if self.cfg.name.trim().is_empty() { "Assistant".to_string() } else { self.cfg.name.clone() };
+            let _ = desktop::notify(&json!({"title": name, "text": reply.chars().take(300).collect::<String>()}));
+        }
         memory::chat_push("user", &text);
         memory::chat_push("assistant", &reply);
         // the previous learning call must be done before the next starts (it runs in the background)
@@ -183,6 +250,34 @@ impl Agent {
         }
         self.learning = api::learn(self, &text, &reply);
     }
+}
+
+/// Planned tasks and programs that ended. Several assistants can run (one per phone that is connected): the schedule belongs to
+/// whichever holds the lock, normally the one of the desktop.
+fn watch_the_clock(tx: std::sync::mpsc::Sender<Incoming>) {
+    std::thread::spawn(move || {
+        let lock = std::env::var_os("XDG_RUNTIME_DIR").map(std::path::PathBuf::from).unwrap_or_else(std::env::temp_dir).join("oxide-ai-schedule.lock");
+        let file = std::fs::File::create(lock).ok();
+        let mut mine = false;
+        let mut n = 0u32;
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(2));
+            n += 1;
+            let mut todo = jobs::finished();
+            // the phone's assistant ends with its session: not the place for plans
+            if n % 8 == 0 && std::env::var_os("OXIDE_AI_REMOTE").is_none() {
+                mine = mine || file.as_ref().is_some_and(|f| f.try_lock().is_ok());
+                if mine {
+                    todo.extend(schedule::due());
+                }
+            }
+            for t in todo {
+                if tx.send(Incoming::Task(t)).is_err() {
+                    return;
+                }
+            }
+        }
+    });
 }
 
 fn main() {
@@ -216,12 +311,14 @@ fn main() {
     let (tx, rx) = channel();
     let cancel = Arc::new(AtomicBool::new(false));
     let cancel2 = cancel.clone();
+    let tx2 = tx.clone();
     std::thread::spawn(move || {
         for line in std::io::stdin().lock().lines().map_while(Result::ok) {
             let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
             let msg = match v["type"].as_str() {
                 Some("user") => Incoming::User(v["text"].as_str().unwrap_or("").to_string()),
-                Some("confirm_reply") => Incoming::Confirm { id: v["id"].as_u64().unwrap_or(0), allow: v["allow"].as_bool().unwrap_or(false) },
+                Some("confirm_reply") => Incoming::Confirm { id: v["id"].as_u64().unwrap_or(0), allow: v["allow"].as_bool().unwrap_or(false), all: v["all"].as_bool().unwrap_or(false) },
+                Some("answer") => Incoming::Answer { id: v["id"].as_u64().unwrap_or(0), text: v["text"].as_str().map(str::to_string) },
                 Some("cancel") => {
                     cancel2.store(true, Ordering::SeqCst);
                     continue;
@@ -234,10 +331,13 @@ fn main() {
                 _ => continue,
             };
             if tx.send(msg).is_err() {
-                break;
+                return;
             }
         }
+        // the shell is gone
+        let _ = tx.send(Incoming::Quit);
     });
+    watch_the_clock(tx2);
 
     let mut agent = Agent::new(rx, cancel);
     agent.ready();
@@ -253,9 +353,18 @@ fn main() {
         }
         api::repair(&mut agent.messages);
     }
-    while let Ok(msg) = agent.rx.recv() {
+    loop {
+        let msg = match agent.later.pop_front() {
+            Some(t) => Incoming::Task(t),
+            None => match agent.rx.recv() {
+                Ok(m) => m,
+                Err(_) => break,
+            },
+        };
         match msg {
-            Incoming::User(text) if !text.trim().is_empty() => agent.run_turn(text),
+            Incoming::Quit => break,
+            Incoming::User(text) if !text.trim().is_empty() => agent.run_turn(text, false),
+            Incoming::Task(text) => agent.run_turn(text, true),
             Incoming::Reset => {
                 memory::chat_clear();
                 agent.messages.clear();
@@ -268,6 +377,10 @@ fn main() {
             _ => {}
         }
     }
+    // what it started ends with it: the browser window, programs in the background, connected services
+    browser::shutdown();
+    jobs::shutdown();
+    mcp::shutdown();
     // let a learning call that is still running finish its writes
     if let Some(h) = agent.learning.take() {
         let _ = h.join();

@@ -20,6 +20,8 @@ pub struct Assistant {
 impl Assistant {
     fn start(&mut self, sender: &Arc<Sender>) -> Result<(), String> {
         let mut child = Command::new("oxide-ai")
+            // the phone shows confirmations, not questions; plans belong to the desktop's assistant
+            .env("OXIDE_AI_REMOTE", "1")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())

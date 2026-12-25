@@ -116,6 +116,13 @@ pub fn is_risky_command(cmd: &str) -> bool {
     RISKY_WORDS.iter().any(|w| c.contains(&format!(" {w}")) || c.contains(&format!("&{w}")) || c.contains(&format!(";{w}")) || c.contains(&format!("|{w}")) || c.contains(w) && w.starts_with('|'))
 }
 
+/// Does a command run code or reach other computers (rather than call one plain program)? Asked again when text from outside may have
+/// suggested it.
+pub fn runs_code(cmd: &str) -> bool {
+    const RUNNERS: &[&str] = &["python", "perl", "node", "ruby", "php", "lua", "bash", "sh", "zsh", "fish", "eval", "nc", "ncat", "socat", "ssh", "scp", "sftp", "rsync", "telnet", "ftp", "base64", "xargs", "openssl"];
+    cmd.split(|c: char| !(c.is_ascii_alphanumeric() || c == '.' || c == '_' || c == '-')).any(|w| RUNNERS.iter().any(|r| w == *r || w.strip_prefix(r).is_some_and(|v| v.starts_with(|c: char| c.is_ascii_digit()))))
+}
+
 /// Window-manager actions that only move focus, windows or the view (all undone with one more action).
 fn dispatch_is_harmless(kind: &str) -> bool {
     kind.starts_with("toggle_")
@@ -230,7 +237,7 @@ pub fn forget_needs_asking(mode: &str, matching: usize) -> bool {
 /// Whether to ask before running tool `name` with `input`, given permission mode.
 /// Returns (needs_confirmation, risk "low"|"high").
 pub fn needs_confirmation(mode: &str, name: &str, input: &Value) -> (bool, &'static str) {
-    let risky = name == "shell" && is_risky_command(input["command"].as_str().unwrap_or(""));
+    let risky = matches!(name, "shell" | "job") && is_risky_command(input["command"].as_str().unwrap_or("")) || name == "connect" || name == "look" && input["path"] == "camera";
     let risk = if risky { "high" } else { "low" };
     // changing Oxide itself is always the user's decision, in every mode
     if name == "extend_oxide" {
@@ -244,7 +251,7 @@ pub fn needs_confirmation(mode: &str, name: &str, input: &Value) -> (bool, &'sta
         "full" => (false, risk),
         "ask" => {
             // looking at the desktop is free; everything else is asked
-            let harmless = matches!(name, "oxide_state" | "system_info" | "wait" | "wait_window" | "companion" | "show" | "tasks");
+            let harmless = matches!(name, "oxide_state" | "system_info" | "wait" | "wait_window" | "companion" | "show" | "tasks" | "ask");
             (!harmless, risk)
         }
         _ => (safe_mode_asks(name, input), risk),
@@ -255,7 +262,23 @@ fn safe_mode_asks(name: &str, input: &Value) -> bool {
     let op = input["op"].as_str();
     match name {
         // looking, and desktop actions undone with one more move
-        "oxide_state" | "system_info" | "wait" | "wait_window" | "volume" | "brightness" | "media" | "reminder" | "notify" | "companion" | "show" | "tasks" | "arrange" | "remember" => false,
+        "oxide_state" | "system_info" | "wait" | "wait_window" | "volume" | "brightness" | "media" | "reminder" | "notify" | "companion" | "show" | "tasks" | "arrange" | "remember" | "ask" | "skill" => false,
+        // starting is like the shell; looking at and stopping its own programs is free, typing into one is not
+        "job" => match op {
+            Some("start") => !is_safe_command(input["command"].as_str().unwrap_or("")),
+            Some("read" | "list" | "stop") => false,
+            _ => true,
+        },
+        // a plan acts later, when nobody looks
+        "schedule" => op == Some("add"),
+        "connect" => op != Some("list"),
+        "look" => {
+            let p = input["path"].as_str().unwrap_or("");
+            p == "camera" || p == "clipboard" || !resolve(p).is_some_and(|p| p.exists() && in_user_dirs(&p))
+        }
+        // websites are asked per site and for each last step: see browser::gate
+        "browser" => false,
+        n if crate::mcp::is_tool(n) => !crate::mcp::read_only(n),
         // closing a window may lose work
         "window" => op == Some("close"),
         // a photo is a file read from anywhere
@@ -287,6 +310,17 @@ pub fn summarize(name: &str, input: &Value) -> String {
     let s = |k: &str| input[k].as_str().unwrap_or("").to_string();
     match name {
         "shell" => s("command"),
+        "job" if s("op") == "send" => format!("Type into program {}: {}", input["id"], s("text")),
+        "job" => format!("{}{}", s("command"), input["then"].as_str().map_or(String::new(), |t| format!("\n\nand when it ends: {t}"))),
+        "schedule" => format!("Plan: {}\n{}", s("task"), ["at", "time", "days", "every_minutes", "when", "repeat"].iter().filter(|k| !input[**k].is_null()).map(|k| format!("{}: {}", k.replace('_', " "), input[*k])).collect::<Vec<_>>().join(", ")),
+        "connect" => format!("{} the service {}: runs `{} {}` on this computer each time the assistant starts", s("op"), s("name"), s("command"), input["args"].as_array().map(|a| a.iter().filter_map(|x| x.as_str()).collect::<Vec<_>>().join(" ")).unwrap_or_default()),
+        "look" => match s("path").as_str() {
+            "camera" => "Take a photo with the webcam".into(),
+            "clipboard" => "Look at the copied picture".into(),
+            p => format!("Look at {p}"),
+        },
+        "skill" => format!("{} the how-to \"{}\"\n{}\n{}", s("op"), s("name"), s("about"), s("text")),
+        n if crate::mcp::is_tool(n) => format!("{}: {input}", n.trim_start_matches("mcp_")),
         "oxide_dispatch" => format!("Oxide action: {}", input["action"]),
         "extend_oxide" => {
             let mut t = format!("Change Oxide itself ({}): {} {}", s("op"), input["title"].as_str().or(input["id"].as_str()).unwrap_or(""), s("why"));

@@ -14,10 +14,31 @@ in requests to the API.
 
 ## What it can do
 
-Run commands, read and change Oxide settings, control windows and workspaces, open apps, adjust volume and
-brightness, control media, read and set the clipboard, take screenshots, use the mouse and keyboard, fetch web
-pages and search the web, set reminders, and remember things you tell it (`~/.config/oxide/ai-memory.json`; the chat is `ai-chat.json`).
-The chat and its memory persist between sessions; the trash button in the panel clears the chat.
+Whatever a person at your computer could do. Say it the way you would say it to a friend; it works out the steps, does them, checks
+the result and tries another way when one fails.
+
+| You say | It uses |
+|---|---|
+| "Book a table for four on Friday", "fill in this form", "what is in my mail?" | a **browser window of its own** (any Chromium-based browser) that it operates while you watch. It keeps you logged in: log in there once yourself. Files it downloads go to your Downloads. |
+| "Install Blender and make it my default for .blend files" | commands; what needs administrator rights opens the password window |
+| "Convert these photos", "make a PDF of this", "write a script that ..." | programs and scripts, long ones in the background |
+| "What does this letter say?", "look at this picture", "take a photo" | pictures, PDFs, the clipboard and the webcam |
+| "Every weekday at 8, tell me the weather and my appointments", "when the download is done, shut down" | **plans**: once, regularly, or when something becomes true. They run as long as you are logged in; a time that was missed is made up for once. |
+| "Click through that installer", "set this up in GIMP" | the mouse and keyboard, looking at the window after each step |
+| "Turn the lights off", "play something on Spotify" | **connected services**: any MCP server. Ask it to connect one. |
+| windows, volume, settings, the bar, your to-do list, reminders | the desktop itself |
+
+When there is a choice only you can make, or a step only you can do (a login, a captcha), a question appears in the chat and it goes on
+with your answer. The answer to a question for a password or token is not shown in the chat, but it does go to the model: type
+passwords into the website or the password window, not into the chat.
+
+How far it gets depends on the model: Haiku is quick and cheap for everyday things; for long or difficult jobs choose Sonnet or Opus
+in *Settings → Assistant*. There is no fixed number of steps that matters: when a request has cost as much as the limit in the
+settings, it asks whether to go on. A job that gets too long for the model's memory is summed up and goes on.
+
+Files: `ai-memory.json` (what it knows about you), `ai-chat.json`, `ai-schedule.json` (plans), `ai-skills/*.md` (how-tos it wrote for
+itself after finding something out; you can edit or add them) and `ai-mcp.json` (connected services, in the usual `mcpServers` format),
+all in `~/.config/oxide`. Its browser's profile is `~/.local/share/oxide/ai-browser`; delete it to log out everywhere.
 
 ## It knows Oxide
 
@@ -51,6 +72,12 @@ What runs without asking in **safe** mode:
 | `open_app` | a program in `/usr/bin` or `/bin`, or a `.desktop` id from `/usr/share/applications` or the flatpak export folders | files, folders, URLs, other paths, ids from `~/.local/share/applications` (also one that shadows a system app) |
 | `files` | list/search inside your home (hidden folders are skipped); read inside Documents, Downloads, Desktop, Pictures, Music, Videos; write a *new* file there; mkdir there | anything in a hidden folder or outside those; overwriting, appending, move, copy, trash, delete |
 | `shell` | one of the read-only commands below, optionally piped into `grep [-i -v -c -E -F] PATTERN`, `head -n N`, `tail -n N`, `wc -l\|-w` | everything else, including any shell syntax (`&`, `;`, backticks, `>`, `<`, `$`, quotes, `\`, `*`, `?`, brackets, braces, `~`, parentheses, `!`, `#`) or a new line |
+| `browser` | reading on, once the site is allowed for this request | the first use of each website; **every** button that buys, sends, posts, deletes or confirms something, every upload, every address in your own network |
+| `job` | reading, stopping | starting (like `shell`), typing into a program |
+| `schedule`, `connect` | list | planning something, connecting or removing a service |
+| `look` | pictures and PDFs in Documents, Downloads, Desktop, Pictures, Music, Videos | other files, the clipboard, the webcam |
+| `ask`, `skill` | always (saving a how-to asks after it read something from outside) | |
+| connected services | tools the service marks as read-only | everything else |
 | `fetch_url`, `screenshot`, `input`, `forget`, `extend_oxide` build/apply | never | always |
 
 Read-only commands: `uptime`, `date`, `whoami`, `id`, `groups`, `locale`, `lscpu`, `lsblk`, `lspci`, `lsusb`, `sensors`,
@@ -64,7 +91,12 @@ through the `files` tool, so `cat`, `ls`, `grep FILE`, `rg`, `sort`, `jq`, `env`
 
 Confirmations show the whole action in the panel with *Allow* and *Deny*: the full command, the path and the first
 300 characters of what is written, the full URL or app, and for a change to Oxide the `git diff --stat` of the source.
-A question nobody answers within 2 minutes counts as *Deny*.
+*Allow all for this request* lets it go on without asking until this request is done; what is risky (deleting, installing, the last
+step on a website) is still asked, and so are scripts after it has read something from outside. A question nobody answers within
+2 minutes counts as *Deny*; for a plan that runs while you are away it is an hour, and you get a notification.
+
+A plan keeps the permission level: in *Safe* it asks when its time comes, just like when you ask it yourself. For things that must run
+while you are away, choose *Never ask*, or plan things that need no permission.
 
 Always, in every mode:
 
@@ -74,6 +106,9 @@ Always, in every mode:
   learned for the memory from a request that used the web, the clipboard or a screenshot.
 - Commands and apps the assistant starts do not get your API key or other `*_API_KEY` / `*TOKEN*` variables.
 - The memory, the lessons and the chat history are files only you can read (0600).
+- Its browser is not yours: it cannot see the logins, history or passwords of the browser you use. It only opens websites, no files
+  or browser pages, and asks before an address in your own network even in *Never ask*. A website can still try to talk it into
+  something; that is why the last step on a site is asked.
 - `extend_oxide apply` installs only the exact change that was built: the build records a sha256 of HEAD plus
   `git diff HEAD` in `~/.local/state/oxide/proposals/`, and apply refuses when the source changed since.
 

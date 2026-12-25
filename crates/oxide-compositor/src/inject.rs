@@ -10,6 +10,12 @@ use smithay::{
 
 use crate::state::Oxide;
 
+/// The key called `name`: exactly so first ("P" is not "p"), then whatever the case ("return").
+fn keysym_named(name: &str) -> Keysym {
+    let exact = xkb::keysym_from_name(name, xkb::KEYSYM_NO_FLAGS);
+    if exact.raw() != 0 { exact } else { xkb::keysym_from_name(name, xkb::KEYSYM_CASE_INSENSITIVE) }
+}
+
 fn button_code(name: &str) -> u32 {
     match name {
         "right" => 0x111,
@@ -41,7 +47,7 @@ impl Oxide {
     }
 
     pub(crate) fn tap_key(&mut self, name: &str, mods: &[String]) -> Result<(), String> {
-        let sym = xkb::keysym_from_name(name, xkb::KEYSYM_CASE_INSENSITIVE);
+        let sym = keysym_named(name);
         if sym.raw() == 0 {
             return Err(format!("unknown key {name:?}"));
         }
@@ -160,7 +166,7 @@ impl Oxide {
             }
             InputCmd::Key { name, mods } => self.tap_key(&name, &mods)?,
             InputCmd::KeyState { name, pressed } => {
-                let sym = xkb::keysym_from_name(&name, xkb::KEYSYM_CASE_INSENSITIVE);
+                let sym = keysym_named(&name);
                 let (key, _) = self.keycode_for(sym).ok_or_else(|| format!("key {name:?} is not on the keyboard layout"))?;
                 let t = self.now_ms();
                 self.key_event(key, if pressed { KeyState::Pressed } else { KeyState::Released }, t);

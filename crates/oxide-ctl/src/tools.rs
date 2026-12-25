@@ -130,7 +130,6 @@ const CHECKS: &[Check] = &[
     Check { what: "playerctl", needed_for: "media keys", bins: &["playerctl"], pkg: ("playerctl", "playerctl", "playerctl"), required: false },
     Check { what: "NetworkManager (nmcli)", needed_for: "the Wi-Fi page and tile", bins: &["nmcli"], pkg: ("network-manager", "NetworkManager", "networkmanager"), required: false },
     Check { what: "BlueZ (bluetoothctl)", needed_for: "the Bluetooth page and tile", bins: &["bluetoothctl"], pkg: ("bluez", "bluez", "bluez"), required: false },
-    Check { what: "A polkit agent", needed_for: "apps that ask for admin rights", bins: &["polkit-kde-authentication-agent-1", "lxqt-policykit-agent", "polkit-gnome-authentication-agent-1", "hyprpolkitagent"], pkg: ("policykit-1-gnome", "polkit-gnome", "polkit-gnome"), required: false },
 ];
 
 /// `oxide-ctl doctor`: what works, what is missing and how to install it.

@@ -9,7 +9,8 @@
 //
 // Under the hood it runs the `oxide-ai` program and talks JSON lines over stdin/stdout. Messages in
 // `ai.messages` have a `kind`: "user", "assistant", "tool" or "error". A "tool" entry has a `status`:
-// "running", "confirm" (waiting for you: show Allow/Deny), "ok", "failed" or "denied".
+// "running", "confirm" (waiting for you: show Allow/Deny), "ask" (a question: `summary`, `options` one per line, `secret`; answer
+// with ai.answer(id, text)), "ok", "failed" or "denied".
 import Quickshell.Io
 import QtQuick
 
@@ -57,10 +58,17 @@ Item {
         thinking = true;
         proc.write(JSON.stringify({ "type": "user", "text": t }) + "\n");
     }
-    function confirm(id, allow) {
+    // the answer to a question (kind "tool", status "ask"); null: no answer
+    function answer(id, text) {
+        const i = indexOfTool(id);
+        if (i >= 0) messages.setProperty(i, "status", text === null ? "denied" : "running");
+        proc.write(JSON.stringify({ "type": "answer", "id": id, "text": text }) + "\n");
+    }
+    // `all`: also everything else this request needs, except what is risky
+    function confirm(id, allow, all) {
         const i = indexOfTool(id);
         if (i >= 0) messages.setProperty(i, "status", allow ? "running" : "denied");
-        proc.write(JSON.stringify({ "type": "confirm_reply", "id": id, "allow": allow }) + "\n");
+        proc.write(JSON.stringify({ "type": "confirm_reply", "id": id, "allow": allow, "all": all === true }) + "\n");
     }
     function cancel() { proc.write(JSON.stringify({ "type": "cancel" }) + "\n"); }
     function reset() {
@@ -72,8 +80,35 @@ Item {
     }
     function reload() { proc.write(JSON.stringify({ "type": "reload" }) + "\n"); }
 
+    // what a tool does, in a few words (the chat and the mascot show it)
+    function label(name, input) {
+        let i = {};
+        try { i = JSON.parse(input) || {}; } catch (e) {}
+        switch (name) {
+        case "shell": return i.command || "";
+        case "job": return i.op === "start" ? i.command || "" : i.op === "send" ? "Typing into a program" : i.op === "stop" ? "Stopping a program" : "Looking at a program";
+        case "browser": return i.op === "open" || i.op === "new_tab" ? "Opening " + (i.url || "") : i.op === "read" || i.op === "wait" ? "Reading the page" : i.op === "type" ? "Filling in the page" : i.op === "screenshot" ? "Looking at the page" : "Using the page";
+        case "screenshot": return "Looking at the screen";
+        case "look": return i.path === "camera" ? "Taking a photo" : "Looking at " + (i.path || "a picture");
+        case "input": return i.action === "type" ? "Typing" : i.action === "key" ? "Pressing " + (i.key || "a key") : "Using the mouse";
+        case "schedule": return i.op === "add" ? "Planning: " + (i.task || "") : i.op === "remove" ? "Removing a plan" : "Looking at the plans";
+        case "ask": return "A question for you";
+        case "skill": return i.op === "read" ? "Looking up how to: " + (i.name || "") : "Remembering how to: " + (i.name || "");
+        case "connect": return "Connecting " + (i.name || "a service");
+        case "web_search": return "Searching the web" + (i.query ? ": " + i.query : "");
+        case "fetch_url": return "Reading " + (i.url || "a page");
+        case "files": return (i.op || "files") + " " + (i.path || "");
+        case "open_app": return "Opening " + (i.target || "");
+        case "oxide_dispatch": return "Oxide: " + JSON.stringify(i.action);
+        case "oxide_state": return "Checking windows";
+        case "oxide_config": return "Oxide settings";
+        case "continue": return "Going on";
+        }
+        return name.indexOf("mcp_") === 0 ? name.slice(4).replace(/_/g, " ") : name.replace(/_/g, " ");
+    }
+
     function blank(o) {
-        return Object.assign({ "kind": "", "text": "", "tid": 0, "name": "", "input": "", "status": "", "output": "", "summary": "", "risk": "low" }, o);
+        return Object.assign({ "kind": "", "text": "", "tid": 0, "name": "", "input": "", "status": "", "output": "", "summary": "", "risk": "low", "all": false, "options": "", "secret": false }, o);
     }
     // oxide-ai stopped (crashed, killed, or could not start): say so, restart it after 2, 4, 8, 16 s, give up after 5
     function stopped() {
@@ -136,9 +171,19 @@ Item {
             break;
         case "confirm": {
             const i = indexOfTool(ev.id);
-            if (i >= 0) { messages.setProperty(i, "status", "confirm"); messages.setProperty(i, "summary", ev.summary); messages.setProperty(i, "risk", ev.risk); }
+            if (i >= 0) { messages.setProperty(i, "status", "confirm"); messages.setProperty(i, "summary", ev.summary); messages.setProperty(i, "risk", ev.risk); messages.setProperty(i, "all", ev.all === true); }
             break;
         }
+        case "ask": {
+            const i = indexOfTool(ev.id);
+            if (i >= 0) { messages.setProperty(i, "summary", ev.question); messages.setProperty(i, "options", (ev.options || []).join("\n")); messages.setProperty(i, "secret", ev.secret === true); messages.setProperty(i, "status", "ask"); }
+            break;
+        }
+        case "task_start":
+            // something that was planned for now
+            messages.append(blank({ "kind": "user", "text": "\u23F0 " + ev.text }));
+            busy = true; thinking = true;
+            break;
         case "tool_result": {
             const i = indexOfTool(ev.id);
             if (i >= 0) {
