@@ -6,7 +6,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use oxide_remote_proto::*;
+use oxide_remote_proto::{
+    files::{self, FileMsg},
+    *,
+};
 
 use crate::store::Pc;
 
@@ -82,27 +85,22 @@ pub enum Route {
     Away,
 }
 
-/// Try addresses at the same time; the first that answers wins (with the address it answered on).
-fn race(addrs: &[String], timeout: Duration) -> Option<(TcpStream, String)> {
+/// Try addresses at the same time. `f` looks at each connection as it is made (with the address it was made to); the first
+/// it takes wins, a connection it does not want (another device has that address now) does not end the search.
+fn race<T>(addrs: &[String], timeout: Duration, mut f: impl FnMut(TcpStream, &str) -> Option<T>) -> Option<T> {
     let (tx, rx) = channel();
-    let mut n = 0;
     for a in addrs {
         let Some(addr) = a.to_socket_addrs().ok().and_then(|mut i| i.next()) else { continue };
         let (tx, a) = (tx.clone(), a.clone());
-        n += 1;
         std::thread::spawn(move || {
-            let _ = tx.send(connect_addr(addr, timeout).ok().map(|s| (s, a)));
+            if let Ok(s) = connect_addr(addr, timeout) {
+                let _ = tx.send((s, a));
+            }
         });
     }
     drop(tx);
-    for _ in 0..n {
-        match rx.recv() {
-            Ok(Some(s)) => return Some(s),
-            Ok(None) => continue,
-            Err(_) => break,
-        }
-    }
-    None
+    // ends when every thread is done
+    rx.iter().find_map(|(s, a)| f(s, &a))
 }
 
 /// Look for this PC on the network the phone is on now: by its id, or by its network card's MAC address (the same
@@ -143,32 +141,114 @@ pub fn whereabouts(pc: &Pc) -> Option<Whereabouts> {
         .max_by_key(|w| w.at)
 }
 
+/// An open, proven session with the right PC.
+pub struct Reached {
+    pub stream: TcpStream,
+    pub client: handshake::ClientSession,
+    pub found: Found,
+}
+
+/// Why the PC was not reached.
+#[derive(Debug, PartialEq)]
+pub struct NotReached {
+    pub reason: String,
+    /// something answered, only not (properly) this PC
+    pub answered: bool,
+    /// the PC itself refused this phone: trying again does not help
+    pub stop: bool,
+}
+
+/// How long a device that accepted the connection may take for the handshake before the next address is tried.
+const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(8);
+
+/// One search: runs the handshake with everything that answers, until it is the PC.
+struct Search<'a> {
+    pc: &'a Pc,
+    phone_id: &'a str,
+    ltk: [u8; 32],
+    /// what went wrong with the last device that answered
+    why: Option<String>,
+    /// the PC itself said no
+    refused: Option<String>,
+}
+
+type Shaken = (TcpStream, handshake::ClientSession);
+
+impl Search<'_> {
+    /// `sure`: the network search says this address is the PC's (an older PC does not say who refuses).
+    fn shake(&mut self, mut stream: TcpStream, sure: bool) -> Option<Shaken> {
+        if self.refused.is_some() {
+            return None;
+        }
+        let _ = stream.set_read_timeout(Some(HANDSHAKE_TIMEOUT));
+        match handshake::session_client(&mut stream, self.phone_id, &self.ltk) {
+            Ok(client) => return Some((stream, client)),
+            Err(handshake::SessionError::Refused { reason, pc_id }) if sure || pc_id == self.pc.id => self.refused = Some(reason),
+            Err(handshake::SessionError::Refused { .. }) => self.why = Some("Another PC answered at this PC's address.".into()),
+            Err(e) => self.why = Some(e.message()),
+        }
+        None
+    }
+
+    fn each(&mut self, addrs: &[String], secs: u64) -> Option<(Shaken, String)> {
+        if self.refused.is_some() {
+            return None;
+        }
+        race(addrs, Duration::from_secs(secs), |s, a| self.shake(s, false).map(|x| (x, a.to_string())))
+    }
+
+    fn run(&mut self, find: &dyn Fn(&Pc) -> Option<String>, note: &dyn Fn(&Pc) -> Option<Whereabouts>) -> Option<Reached> {
+        let pc = self.pc;
+        let reached = |(stream, client): Shaken, route, host, moved| Reached { stream, client, found: Found { route, host, moved } };
+        if let Ok(s) = connect(&pc.host, pc.port, Duration::from_millis(1200)) {
+            if let Some(x) = self.shake(s, false) {
+                return Some(reached(x, Route::Home, None, None));
+            }
+        }
+        if self.refused.is_none() {
+            if let Some(h) = find(pc) {
+                if let Some(x) = connect(&h, pc.port, Duration::from_secs(2)).ok().and_then(|s| self.shake(s, true)) {
+                    return Some(reached(x, Route::Home, Some(h), None));
+                }
+            }
+        }
+        if let Some((x, a)) = self.each(&pc.lan, 2) {
+            return Some(reached(x, Route::Home, Some(host_of(&a)), None));
+        }
+        if let Some((x, _)) = self.each(&pc.remote, 4) {
+            return Some(reached(x, Route::Away, None, None));
+        }
+        if self.refused.is_some() {
+            return None;
+        }
+        let w = note(pc)?;
+        if let Some((x, a)) = self.each(&w.lan, 3) {
+            return Some(reached(x, Route::Home, Some(host_of(&a)), Some(w)));
+        }
+        self.each(&w.addrs, 5).map(|(x, _)| reached(x, Route::Away, None, Some(w)))
+    }
+}
+
 /// Reach the PC, wherever it is: at its last address; found on this network by its id (another network, or a new
-/// address); at its addresses on the internet; or wherever its latest note says it is now.
-pub fn connect_any(pc: &Pc) -> Result<(TcpStream, Found), String> {
-    if let Ok(s) = connect(&pc.host, pc.port, Duration::from_millis(1200)) {
-        return Ok((s, Found { route: Route::Home, host: None, moved: None }));
+/// address); at its addresses on the internet; or wherever its latest note says it is now. What answers has to prove the
+/// pairing key; another device at one of the addresses only means that the next one is tried.
+pub fn connect_any(pc: &Pc, phone_id: &str) -> Result<Reached, NotReached> {
+    connect_with(pc, phone_id, &|pc| find_on_network(pc, Duration::from_millis(1500)), &whereabouts)
+}
+
+fn connect_with(pc: &Pc, phone_id: &str, find: &dyn Fn(&Pc) -> Option<String>, note: &dyn Fn(&Pc) -> Option<Whereabouts>) -> Result<Reached, NotReached> {
+    let Some(ltk) = unhex(&pc.ltk).and_then(|v| <[u8; 32]>::try_from(v).ok()) else {
+        return Err(NotReached { reason: "broken pairing; pair again".into(), answered: false, stop: true });
+    };
+    let mut s = Search { pc, phone_id, ltk, why: None, refused: None };
+    if let Some(r) = s.run(find, note) {
+        return Ok(r);
     }
-    if let Some(h) = find_on_network(pc, Duration::from_millis(1500)) {
-        if let Ok(s) = connect(&h, pc.port, Duration::from_secs(2)) {
-            return Ok((s, Found { route: Route::Home, host: Some(h), moved: None }));
-        }
-    }
-    if let Some((s, a)) = race(&pc.lan, Duration::from_secs(2)) {
-        return Ok((s, Found { route: Route::Home, host: Some(host_of(&a)), moved: None }));
-    }
-    if let Some((s, _)) = race(&pc.remote, Duration::from_secs(4)) {
-        return Ok((s, Found { route: Route::Away, host: None, moved: None }));
-    }
-    if let Some(w) = whereabouts(pc) {
-        if let Some((s, a)) = race(&w.lan, Duration::from_secs(3)) {
-            return Ok((s, Found { route: Route::Home, host: Some(host_of(&a)), moved: Some(w) }));
-        }
-        if let Some((s, _)) = race(&w.addrs, Duration::from_secs(5)) {
-            return Ok((s, Found { route: Route::Away, host: None, moved: Some(w) }));
-        }
-    }
-    Err(format!("Cannot find {}. Is it on, with \"Let my phone connect\" switched on?", pc.name))
+    Err(match (s.refused, s.why) {
+        (Some(reason), _) => NotReached { reason, answered: true, stop: true },
+        (None, Some(reason)) => NotReached { reason, answered: true, stop: false },
+        (None, None) => NotReached { reason: format!("Cannot find {}. Is it on, with \"Let my phone connect\" switched on?", pc.name), answered: false, stop: false },
+    })
 }
 
 /// Whether the PC answers, how, and at which new local address if it has one (for the list).
@@ -179,10 +259,10 @@ pub fn reachable(pc: &Pc) -> Option<(Route, Option<String>)> {
     if let Some(h) = find_on_network(pc, Duration::from_millis(1200)) {
         return Some((Route::Home, Some(h)));
     }
-    if let Some((_, a)) = race(&pc.lan, Duration::from_millis(1200)) {
+    if let Some(a) = race(&pc.lan, Duration::from_millis(1200), |_, a| Some(a.to_string())) {
         return Some((Route::Home, Some(host_of(&a))));
     }
-    race(&pc.remote, Duration::from_millis(2500)).map(|_| (Route::Away, None))
+    race(&pc.remote, Duration::from_millis(2500), |_, _| Some((Route::Away, None)))
 }
 
 // ------------------------------------------------------------- pairing
@@ -227,11 +307,13 @@ pub enum Event {
     /// the PC's addresses changed (learned from its note): remember them
     Moved(Whereabouts),
     Msg(ToPhone),
+    /// a file from the PC was saved (its name), or not (why)
+    File(Result<String, String>),
     /// a decoded screen frame (RGBA) with the PC screen's full size
     Frame { seq: u64, rgba: Vec<u8>, w: usize, h: usize, full: (u32, u32), bytes: usize },
     /// the connection is gone and the phone tries again by itself (`waiting`: the PC cannot be found at all)
     Reconnecting { waiting: bool, reason: String },
-    /// for good (the PC refused, or someone else answered at its address): no automatic retry
+    /// for good (the PC itself refused): no automatic retry
     Closed(String),
 }
 
@@ -261,8 +343,9 @@ pub struct Session {
 
 /// Open an encrypted session with `pc`. `wake` is called whenever an event arrives (to repaint the UI). The session
 /// pings the PC, notices a dead connection within [`READ_TIMEOUT`] and reconnects by itself (with [`BACKOFF`]) until
-/// the app drops it; only a refusal or a PC that cannot prove the pairing key ends it for good.
-pub fn open(pc: &Pc, phone_id: &str, wake: impl Fn() + Send + Sync + 'static) -> Session {
+/// the app drops it; only a refusal by the PC itself ends it for good.
+/// `place`: where files from the PC go (none: this phone does not take any; the watch bridge).
+pub fn open(pc: &Pc, phone_id: &str, place: Option<std::sync::Arc<dyn files::Place>>, wake: impl Fn() + Send + Sync + 'static) -> Session {
     let (to_pc, out_rx) = channel::<ToPc>();
     let (ev_tx, events) = channel();
     let pc = pc.clone();
@@ -272,7 +355,7 @@ pub fn open(pc: &Pc, phone_id: &str, wake: impl Fn() + Send + Sync + 'static) ->
     std::thread::spawn(move || {
         let mut attempt = 0usize;
         loop {
-            match connect_once(&pc, &phone_id, &ev_tx, &out_rx, &wake, &mut attempt) {
+            match connect_once(&pc, &phone_id, &place, &ev_tx, &out_rx, &wake, &mut attempt) {
                 End::App => return,
                 End::Stop(reason) => {
                     let _ = ev_tx.send(Event::Closed(reason));
@@ -306,41 +389,73 @@ pub fn open(pc: &Pc, phone_id: &str, wake: impl Fn() + Send + Sync + 'static) ->
     Session { to_pc, events }
 }
 
+/// The sending side of a connection; several threads use it (sealing and writing under one lock keeps the frames in order).
+pub struct Writer(std::sync::Mutex<(TcpStream, Cipher)>);
+
+impl Writer {
+    pub fn new(stream: TcpStream, seal: Cipher) -> Self {
+        // a PC that takes nothing any more is gone
+        let _ = stream.set_write_timeout(Some(Duration::from_secs(30)));
+        Self(std::sync::Mutex::new((stream, seal)))
+    }
+    pub fn send(&self, body: &[u8]) -> std::io::Result<()> {
+        let mut g = self.0.lock().unwrap();
+        let (stream, seal) = &mut *g;
+        write_frame(stream, &seal.seal(body))
+    }
+    pub fn json(&self, m: &ToPc) -> std::io::Result<()> {
+        self.send(&json_body(m))
+    }
+    pub fn close(&self) {
+        let _ = self.0.lock().unwrap().0.shutdown(std::net::Shutdown::Both);
+    }
+}
+
+impl files::Link for Writer {
+    fn msg(&self, m: FileMsg) -> std::io::Result<()> {
+        self.json(&ToPc::File(m))
+    }
+    fn body(&self, b: &[u8]) -> std::io::Result<()> {
+        self.send(b)
+    }
+}
+
 /// One connection, from finding the PC until it ends.
 fn connect_once(
     pc: &Pc,
     phone_id: &str,
+    place: &Option<std::sync::Arc<dyn files::Place>>,
     ev_tx: &Sender<Event>,
     out_rx: &std::sync::Arc<std::sync::Mutex<Receiver<ToPc>>>,
     wake: &std::sync::Arc<impl Fn() + Send + Sync + 'static>,
     attempt: &mut usize,
 ) -> End {
-    let Ok(ltk) = unhex(&pc.ltk).and_then(|v| <[u8; 32]>::try_from(v).ok()).ok_or(()) else { return End::Stop("broken pairing; pair again".into()) };
-    let (mut c, found) = match connect_any(pc) {
+    // the PC proves the pairing key before anything is shown as connected
+    let Reached { stream: mut c, client, found } = match connect_any(pc, phone_id) {
         Ok(x) => x,
-        Err(e) => return End::Retry { reason: e, found: false },
+        Err(e) if e.stop => return End::Stop(e.reason),
+        Err(e) => return End::Retry { reason: e.reason, found: e.answered },
     };
     if let Some(w) = found.moved {
         let _ = ev_tx.send(Event::Moved(w));
     }
     let (route, host) = (found.route, found.host);
     let _ = c.set_read_timeout(Some(READ_TIMEOUT));
-    // the PC proves the pairing key before anything is shown as connected
-    let cs = match handshake::session_client(&mut c, phone_id, &ltk) {
-        Ok(cs) => cs,
-        Err(handshake::SessionError::Io(e)) => return End::Retry { reason: format!("Connection lost: {e}"), found: true },
-        Err(e) => return End::Stop(e.message()),
-    };
-    let (mut seal, mut open, pc_name) = (cs.seal, cs.open, cs.pc_name);
+    let (seal, mut open, pc_name) = (client.seal, client.open, client.pc_name);
     *attempt = 0;
     let _ = ev_tx.send(Event::Connected { pc_name, route, host });
     wake();
     // writer: everything the UI sends, and a ping when it has been quiet
     let app_gone = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let ended = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let Ok(mut w) = c.try_clone() else { return End::Retry { reason: "Connection lost".into(), found: true } };
+    let Ok(w) = c.try_clone() else { return End::Retry { reason: "Connection lost".into(), found: true } };
+    let out = std::sync::Arc::new(Writer::new(w, seal));
+    let mut incoming = place.clone().map(|p| files::Receiver::new(p, files::MAX_SIZE));
+    if incoming.is_some() {
+        let _ = out.json(&ToPc::Features { list: vec![files::FEATURE.into()] });
+    }
     {
-        let (out_rx, app_gone, ended) = (out_rx.clone(), app_gone.clone(), ended.clone());
+        let (out, out_rx, app_gone, ended) = (out.clone(), out_rx.clone(), app_gone.clone(), ended.clone());
         std::thread::spawn(move || {
             let mut last = Instant::now();
             while !ended.load(std::sync::atomic::Ordering::SeqCst) {
@@ -355,26 +470,49 @@ fn connect_once(
                     }
                 };
                 last = Instant::now();
-                if write_frame(&mut w, &seal.seal(&json_body(&m))).is_err() {
+                if out.json(&m).is_err() {
                     break;
                 }
             }
             // the reader ends too
-            let _ = w.shutdown(std::net::Shutdown::Both);
+            out.close();
         });
     }
     let r = (|| -> Result<(), String> {
         // reader: answers and frames
         let mut video: Option<(oxide_remote_proto::video::Decoder, (u32, u32))> = None;
         let mut video_seq = 0u64;
+        let answer = |a: FileMsg| {
+            if let FileMsg::Done { ok, message, .. } = &a {
+                let _ = ev_tx.send(Event::File(if *ok { Ok(message.clone()) } else { Err(message.clone()) }));
+                wake();
+            }
+            out.json(&ToPc::File(a)).map_err(|e| format!("Connection lost: {e}"))
+        };
         loop {
             let sealed = read_frame(&mut c).map_err(|e| format!("Connection lost: {e}"))?;
             let body = open.open(&sealed).ok_or("A damaged or forged message arrived; the connection was closed.")?;
             match body.first() {
                 Some(&KIND_JSON) => {
-                    if let Ok(m) = serde_json::from_slice::<ToPhone>(&body[1..]) {
-                        let _ = ev_tx.send(Event::Msg(m));
+                    match serde_json::from_slice::<ToPhone>(&body[1..]) {
+                        // stored here and not by the UI, which does not run while the app is in the background
+                        Ok(ToPhone::File(m)) => {
+                            if let Some(a) = incoming.as_mut().and_then(|r| r.msg(&m)) {
+                                answer(a)?;
+                            }
+                        }
+                        Ok(m) => {
+                            let _ = ev_tx.send(Event::Msg(m));
+                        }
+                        Err(_) => {}
                     }
+                }
+                Some(&files::KIND_FILE) => {
+                    if let Some(a) = incoming.as_mut().and_then(|r| r.chunk(&body)) {
+                        answer(a)?;
+                    }
+                    // nothing to draw
+                    continue;
                 }
                 Some(&oxide_remote_proto::video::KIND_VIDEO) => {
                     // H.264 from another PC: every piece goes to the decoder as it arrives, the pictures come out on their own thread
@@ -435,18 +573,37 @@ fn connect_once(
     End::Retry { reason: r.err().unwrap_or_else(|| "closed".into()), found: true }
 }
 
-/// Send a few messages in a short session (for example: ask one PC to wake another).
+/// How long the PC may take to answer one action of [`one_shot`].
+const ANSWER_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Send a few actions in a short session (for example: ask one PC to wake another) and wait until the PC has answered
+/// each: closing right after sending could lose them. The first action the PC refused or failed is the error.
 pub fn one_shot(pc: &Pc, phone_id: &str, msgs: Vec<ToPc>) -> Result<(), String> {
-    let (mut c, _) = connect_any(pc)?;
-    let ltk: [u8; 32] = unhex(&pc.ltk).and_then(|v| v.try_into().ok()).ok_or("broken pairing")?;
-    let _ = c.set_read_timeout(Some(Duration::from_secs(10)));
-    let mut seal = handshake::session_client(&mut c, phone_id, &ltk).map_err(|e| e.message())?.seal;
+    let Reached { stream: mut c, client, .. } = connect_any(pc, phone_id).map_err(|e| e.reason)?;
+    let (mut seal, mut open) = (client.seal, client.open);
+    let _ = c.set_read_timeout(Some(ANSWER_TIMEOUT));
+    let mut failed = None;
     for m in msgs {
         write_frame(&mut c, &seal.seal(&json_body(&m))).map_err(|e| e.to_string())?;
+        // every action is answered with one Done
+        if !matches!(m, ToPc::Action { .. }) {
+            continue;
+        }
+        loop {
+            let sealed = read_frame(&mut c).map_err(|e| format!("{} did not answer: {e}", pc.name))?;
+            let body = open.open(&sealed).ok_or("A damaged message arrived.")?;
+            if body.first() != Some(&KIND_JSON) {
+                continue;
+            }
+            if let Ok(ToPhone::Done { ok, message }) = serde_json::from_slice(&body[1..]) {
+                if !ok && failed.is_none() {
+                    failed = Some(message);
+                }
+                break;
+            }
+        }
     }
-    // give the PC a moment to act before the connection closes
-    std::thread::sleep(Duration::from_millis(300));
-    Ok(())
+    failed.map_or(Ok(()), Err)
 }
 
 /// Read and drop everything (used to make sure a stream is drained) — kept small on purpose.
@@ -455,3 +612,7 @@ pub fn drain(mut r: impl Read) {
     let mut b = [0u8; 4096];
     while matches!(r.read(&mut b), Ok(n) if n > 0) {}
 }
+
+#[cfg(test)]
+#[path = "net_tests.rs"]
+pub(crate) mod tests;

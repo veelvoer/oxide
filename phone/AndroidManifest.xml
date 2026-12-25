@@ -43,13 +43,57 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="oxide-pair" />
             </intent-filter>
+            <!-- the share sheet: files, photos, text and links for a PC (share.rs) -->
+            <intent-filter android:label="Send to PC">
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
         </activity>
+        <!-- the clipboard to the PC, without opening the app: from the Quick Settings tile, and shared text -->
+        <activity
+            android:name=".ClipActivity"
+            android:exported="false"
+            android:process=":clip"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|screenLayout|uiMode"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <activity
+            android:name=".ClipShareActivity"
+            android:exported="true"
+            android:label="Send clipboard to PC"
+            android:process=":clip"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|screenLayout|uiMode"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+        <service
+            android:name=".ClipTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_tile"
+            android:label="Clipboard to PC"
+            android:process=":clip"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
         <receiver android:name=".InstallReceiver" android:exported="false" />
         <!-- its own process: closing the app ends the app's process (see OxideActivity.onDestroy), not the watch connection -->
         <service android:name=".BridgeService" android:process=":bridge" android:exported="false" android:foregroundServiceType="connectedDevice" />
         <receiver android:name=".BootReceiver" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <!-- an update of this app stops its services -->
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
     </application>

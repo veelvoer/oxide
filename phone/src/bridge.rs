@@ -227,7 +227,7 @@ pub fn serve(dir: &Path, phone_name: &str, mut input: impl Read, output: impl Wr
                     send(&out, &WatchResp::OpenFailed { error: "The phone does not know this PC any more.".into() });
                     continue;
                 };
-                let session = net::open(&pc, &store.phone_id, || {});
+                let session = net::open(&pc, &store.phone_id, None, || {});
                 glide = Some(pointer_pipe(session.to_pc.clone()));
                 to_pc = Some(session.to_pc);
                 let (out2, gen_now) = (out.clone(), session_gen.clone());
@@ -239,11 +239,11 @@ pub fn serve(dir: &Path, phone_name: &str, mut input: impl Read, output: impl Wr
                         let resp = match ev {
                             Event::Connected { pc_name, .. } => Some(WatchResp::Opened { name: pc_name }),
                             // never to the watch: addresses, the clipboard (it can be a password), pongs
-                            Event::Msg(ToPhone::Whereabouts(_) | ToPhone::Clipboard { .. } | ToPhone::Pong) => None,
+                            Event::Msg(ToPhone::Whereabouts(_) | ToPhone::Clipboard { .. } | ToPhone::File(_) | ToPhone::Pong) => None,
                             Event::Reconnecting { waiting, .. } => Some(WatchResp::Toast { text: if waiting { "Waiting for the PC…".into() } else { "Reconnecting…".into() } }),
                             Event::Msg(m) => Some(WatchResp::Msg { msg: m }),
                             Event::Closed(reason) => Some(WatchResp::Closed { reason }),
-                            Event::Moved(_) | Event::Frame { .. } => None,
+                            Event::Moved(_) | Event::Frame { .. } | Event::File(_) => None,
                         };
                         if let Some(r) = resp {
                             if !send(&out2, &r) {

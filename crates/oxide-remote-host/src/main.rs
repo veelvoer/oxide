@@ -211,7 +211,7 @@ impl eframe::App for App {
                         });
                         ui.horizontal_wrapped(|ui| {
                             // unlocking is not possible on this host
-                            for name in ["input", "media", "power", "run", "clipboard"] {
+                            for name in ["input", "media", "power", "run", "clipboard", "files"] {
                                 let mut on = p.perms.get(name).unwrap_or(false);
                                 if ui.checkbox(&mut on, name).changed() {
                                     perm_change = Some((p.id.clone(), name, on));
