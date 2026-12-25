@@ -32,6 +32,11 @@ pub const GROUP_WS: u32 = 200;
 /// The layout version of the config file written by this build.
 pub const CONFIG_VERSION: u32 = 1;
 
+/// Print: the picture is copied only when an area was chosen and grim could take it. (`grim -g "$(slurp)" - | wl-copy`, the
+/// first version, emptied the clipboard when the selection was cancelled.)
+const AREA_SHOT: &str = "a=$(slurp) && f=$(mktemp) && { grim -g \"$a\" \"$f\" && wl-copy -t image/png < \"$f\"; rm -f \"$f\"; }";
+const OLD_AREA_SHOT: &str = "grim -g \"$(slurp)\" - | wl-copy";
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Config {
@@ -702,7 +707,7 @@ impl Action {
         match self {
             Exec(cmd) => {
                 let c = cmd.trim();
-                if c.starts_with("wpctl") || c.starts_with("brightnessctl") || c.starts_with("playerctl") || c.contains("lock") || c.contains("grim") {
+                if c.starts_with("wpctl") || c.starts_with("brightnessctl") || c.starts_with("playerctl") || c.contains("lock") || c.contains("grim") || c.contains("toggleScreenshot") {
                     "System"
                 } else {
                     "Apps"
@@ -1183,10 +1188,12 @@ impl Default for Config {
             b("ALT+SHIFT", "l", "Select right", SendKey("shift+Right".into())),
             b("ALT+CTRL", "j", "Word left", SendKey("ctrl+Left".into())),
             b("ALT+CTRL", "l", "Word right", SendKey("ctrl+Right".into())),
+            b("SUPER+SHIFT", "n", "Notifications", Exec("oxide-ctl ipc shell toggleNotifications".into())),
             b("SUPER+SHIFT", "v", "Clipboard history", Exec("oxide-ctl ipc shell toggleClipboard".into())),
             b("SUPER+SHIFT", "x", "Lock the screen", Exec("oxide-ctl lock".into())),
             b("SUPER", "n", "Lock the screen", Exec("oxide-ctl lock".into())),
-            b("", "Print", "Screenshot of an area (copied)", Exec("grim -g \"$(slurp)\" - | wl-copy".into())),
+            b("", "Print", "Screenshot of an area (copied)", Exec(AREA_SHOT.into())),
+            b("SHIFT", "Print", "Screenshot and recording panel", Exec("oxide-ctl ipc shell toggleScreenshot".into())),
             // focus: arrows and IJKL
             b("SUPER", "Left", "Focus the window to the left", FocusDir(Dir::Left)),
             b("SUPER", "Right", "Focus the window to the right", FocusDir(Dir::Right)),
@@ -1396,6 +1403,7 @@ impl Config {
                         b.action = Action::Exec("oxide-ctl launcher".into());
                     }
                 }
+                c.fix_old_area_shot();
                 c
             }),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
@@ -1449,6 +1457,16 @@ impl Config {
             let has_action = self.binds.iter().any(|b| b.action == d.action);
             if !taken && !has_action {
                 self.binds.push(d);
+            }
+        }
+    }
+
+    /// The first Print shortcut emptied the clipboard when the selection was cancelled: configs that still have it as it was
+    /// shipped get the current one.
+    fn fix_old_area_shot(&mut self) {
+        for b in self.binds.iter_mut() {
+            if matches!(&b.action, Action::Exec(cmd) if cmd.trim() == OLD_AREA_SHOT) {
+                b.action = Action::Exec(AREA_SHOT.into());
             }
         }
     }
@@ -1850,5 +1868,43 @@ mod round_trip_tests {
         c2.binds[0].desc = Some("My workspace".into());
         let back = Config::from_toml(&c2.to_toml().unwrap()).unwrap();
         assert_eq!(back.binds[0].describe(), "My workspace");
+    }
+
+    /// Runs the shipped command with stand-ins for slurp, grim and wl-copy: only a finished picture reaches the clipboard.
+    #[test]
+    fn a_cancelled_area_screenshot_leaves_the_clipboard_alone() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = std::env::temp_dir().join(format!("oxide-shot-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let clip = d.join("clip");
+        let tool = |name: &str, body: &str| {
+            std::fs::write(d.join(name), format!("#!/bin/sh\n{body}\n")).unwrap();
+            std::fs::set_permissions(d.join(name), std::fs::Permissions::from_mode(0o755)).unwrap();
+        };
+        let run = || {
+            std::fs::write(&clip, "before").unwrap();
+            let path = format!("{}:/usr/bin:/bin", d.display());
+            std::process::Command::new("/bin/sh").args(["-c", AREA_SHOT]).env("PATH", path).env("TMPDIR", &d).status().unwrap();
+            std::fs::read_to_string(&clip).unwrap()
+        };
+        tool("wl-copy", &format!("cat > {}", clip.display()));
+        tool("grim", "[ \"$2\" = \"1,2 3x4\" ] && echo picture > \"$3\"");
+        tool("slurp", "echo '1,2 3x4'");
+        assert_eq!(run(), "picture\n");
+        tool("slurp", "exit 1");
+        assert_eq!(run(), "before");
+        tool("slurp", "echo '1,2 3x4'");
+        tool("grim", "exit 1");
+        assert_eq!(run(), "before");
+        // no picture is left behind
+        assert!(std::fs::read_dir(&d).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().starts_with("tmp.")));
+        std::fs::remove_dir_all(&d).unwrap();
+        // an existing config with the old command gets the new one, a changed command stays
+        let mut c = Config::default();
+        c.binds[0].action = Action::Exec(OLD_AREA_SHOT.into());
+        c.binds[1].action = Action::Exec("grim - | wl-copy".into());
+        c.fix_old_area_shot();
+        assert_eq!(c.binds[0].action, Action::Exec(AREA_SHOT.into()));
+        assert_eq!(c.binds[1].action, Action::Exec("grim - | wl-copy".into()));
     }
 }
