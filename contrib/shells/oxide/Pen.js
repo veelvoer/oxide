@@ -166,6 +166,7 @@ function hatch(poly, gap) {
     const out = [], c = Math.SQRT1_2, pts = [];
     for (let i = 0; i < poly.length; i += 2) pts.push([(poly[i] + poly[i + 1]) * c, (poly[i + 1] - poly[i]) * c]);
     const v = pts.map(q => q[0]), lo = Math.min(...v), hi = Math.max(...v);
+    gap = Math.max(gap, (hi - lo) / 45);        // never more than about 45 lines, however big the shape
     for (let u = lo + gap * 0.6; u < hi; u += gap) {
         const cut = [];
         for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; if ((a[0] <= u) !== (b[0] <= u)) cut.push(a[1] + (b[1] - a[1]) * (u - a[0]) / (b[0] - a[0])); }

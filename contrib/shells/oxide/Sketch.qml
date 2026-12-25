@@ -2,6 +2,7 @@
 // own (a page of 1000 x 600), or straight on the screen (`onScreen`: both ways 0..1000) over whatever is there. The mascot follows
 // `tipX, tipY` with its hand; the words of the step stand in the bar under the drawing, with the buttons.
 import QtQuick
+import QtQuick.Shapes
 import Quickshell
 import "Pen.js" as Pen
 
@@ -251,49 +252,80 @@ Item {
         // (the paper belongs to a saved picture too)
         Rectangle { visible: !root.onScreen; anchors { fill: parent; leftMargin: 1; rightMargin: 1 } color: root.paper }
         // only new pieces of line are painted; everything again after a wipe, a new size or new colours
-        Canvas {
+        // the ink: one line (Shape) per stroke, no Canvas (it crashes the shell on some Qt builds). The layers are in board units and scaled.
+        Item {
             id: ink
-            readonly property real dpr: Math.max(1, Screen.devicePixelRatio)
             property real wiped: 0
-            onWipedChanged: { d.all = true; requestPaint(); }
-            width: Math.max(1, Math.ceil(page.width * dpr)); height: Math.max(1, Math.ceil(page.height * dpr))
-            scale: 1 / dpr; transformOrigin: Item.TopLeft
-            renderStrategy: Canvas.Cooperative
-            onAvailableChanged: if (available) { d.all = true; requestPaint(); }
-            onPaint: {
-                const c = getContext("2d"); if (!c) return;
-                const k = page.k * dpr;
+            property var live: null            // the stroke the pen is on: {q, pts, a, b}
+            Item { id: haloLayer; width: 1000; height: 1000; scale: page.k; transformOrigin: Item.TopLeft }
+            Item { id: underLayer; width: 1000; height: 1000; scale: page.k; transformOrigin: Item.TopLeft }
+            Item { id: inkLayer; width: 1000; height: 1000; scale: page.k; transformOrigin: Item.TopLeft }
+            Item { id: fadeLayer; width: 1000; height: 1000; scale: page.k; transformOrigin: Item.TopLeft; opacity: 1 - ink.wiped }
+            Component {
+                id: strokeC
+                Shape {
+                    id: sh
+                    required property var q
+                    property var pts: []
+                    property bool halo: false
+                    preferredRendererType: Shape.CurveRenderer
+                    ShapePath {
+                        strokeColor: { root.colorKey; return sh.halo ? root.paper : root.penColor(sh.q.c, sh.q.marker ? 0.34 : sh.q.soft ? 0.5 : 0); }
+                        // a line is not the same width all along: on average a little thinner than the pen
+                        strokeWidth: (sh.q.marker || sh.q.blob ? sh.q.w : sh.q.w * 0.97) + (sh.halo ? 4 / page.k : 0)
+                        fillColor: "transparent"
+                        capStyle: sh.q.marker ? ShapePath.FlatCap : ShapePath.RoundCap
+                        joinStyle: ShapePath.RoundJoin
+                        PathPolyline { path: sh.pts }
+                    }
+                }
+            }
+            Component {
+                id: wordC
+                Text {
+                    required property var q
+                    x: q.p[0]; y: q.p[1] - q.size * 0.95; width: Math.max(10, (q.p[2] - q.p[0]) * 1.05); height: q.size * 1.2
+                    text: q.text; font { family: Theme.sans; pixelSize: Math.round(q.size * 0.9) }
+                    fontSizeMode: Text.HorizontalFit; minimumPixelSize: 8; textFormat: Text.PlainText
+                    color: { root.colorKey; return root.penColor(q.c, 0); }
+                }
+            }
+            function clear() {
+                live = null;
+                for (const l of [haloLayer, underLayer, inkLayer, fadeLayer]) for (let i = l.children.length - 1; i >= 0; i--) l.children[i].destroy();
+            }
+            // a stroke up to `upto` (of its coordinates); `into` puts it in another layer (the ones that fade)
+            function build(q, upto, into) {
+                if (q.type === "font") { if (upto >= q.p.length) wordC.createObject(into || inkLayer, { q: q }); return null; }
+                const pts = [];
+                for (let i = 0; i + 1 < q.p.length && i < upto; i += 2) pts.push(Qt.point(q.p[i], q.p[i + 1]));
+                const r = { q: q, pts: pts, a: null, b: null };
+                if (root.onScreen && !q.marker) r.b = strokeC.createObject(into || haloLayer, { q: q, halo: true, pts: pts.slice() });
+                r.a = strokeC.createObject(into || (q.under ? underLayer : inkLayer), { q: q, pts: pts.slice() });
+                return r;
+            }
+            function sync(r) { r.a.pts = r.pts.slice(); if (r.b) r.b.pts = r.pts.slice(); }
+            // only new pieces of line are added; everything again after a wipe or a new page
+            function requestPaint() {
                 if (d.all) {
-                    d.all = false; d.queue = [];
-                    c.globalCompositeOperation = "source-over"; c.globalAlpha = 1; c.clearRect(0, 0, width, height);
-                    for (const q of d.done) whole(c, q, k, 1e9);
-                    if (d.si < d.todo.length && !d.lifted) { whole(c, d.todo[d.si], k, d.pi); piece(c, [d.todo[d.si].p[d.pi - 2], d.todo[d.si].p[d.pi - 1], d.px, d.py, d.todo[d.si], d.pi], k); }
-                    c.globalAlpha = 1 - wiped;
-                    for (const q of d.fading) whole(c, q, k, 1e9);
-                    c.globalAlpha = 1;
-                } else { const list = d.queue; d.queue = []; for (const s of list) piece(c, s, k); }
-            }
-            function whole(c, q, k, upTo) {
-                const p = q.p;
-                if (q.type === "font") { if (upTo > p.length) piece(c, [0, 0, 0, 0, q, -1], k); return; }
-                for (let i = 2; i < p.length && i < upTo; i += 2) piece(c, [p[i - 2], p[i - 1], p[i], p[i + 1], q, i], k);
-            }
-            function piece(c, s, k) {
-                const q = s[4], i = s[5];
-                if (q.ck !== root.colorKey) { q.ck = root.colorKey; q.col = String(root.penColor(q.c, q.marker ? 0.34 : q.soft ? 0.5 : 0)); }
-                if (q.type === "font") {
-                    if (i >= 0) return;
-                    c.globalCompositeOperation = "source-over"; c.fillStyle = q.col; c.font = Math.round(q.size * k * 0.9) + "px \"" + Theme.sans + "\""; c.textBaseline = "alphabetic"; c.fillText(q.text, q.p[0] * k, (q.p[1] - 3) * k, (q.p[2] - q.p[0]) * k * 1.05);
+                    d.all = false; d.queue = []; clear();
+                    for (const q of d.done) build(q, 1e9, null);
+                    if (d.si < d.todo.length && !d.lifted) { live = build(d.todo[d.si], d.pi, null); if (live) { live.pts.push(Qt.point(d.px, d.py)); sync(live); } }
+                    for (const q of d.fading) build(q, 1e9, fadeLayer);
                     return;
                 }
-                // the pressure of a hand: a line is never the same width all along
-                const w = q.marker || q.blob ? q.w : q.w * (0.84 + 0.26 * (Pen.noise(i / 9, q.seed) + 1) / 2 + (i < 6 ? 0.08 : 0));
-                const line = (width, col, op) => { c.globalCompositeOperation = op; c.strokeStyle = col; c.lineWidth = Math.max(1, width * k); c.lineCap = q.marker ? "butt" : "round"; c.beginPath(); c.moveTo(s[0] * k, s[1] * k); c.lineTo(s[2] * k, s[3] * k); c.stroke(); };
-                line(w, q.col, q.under ? "destination-over" : "source-over");
-                // straight on the screen every line gets an edge, so that it can be read on any window
-                if (root.onScreen && !q.marker) line(w + 4 / page.k, String(root.paper), "destination-over");
+                const list = d.queue; d.queue = [];
+                let touched = null;
+                for (const s of list) {
+                    const q = s[4];
+                    if (q.type === "font") { build(q, 1e9, null); continue; }
+                    if (!live || live.q !== q) { if (touched) sync(touched); live = build(q, 0, null); live.pts.push(Qt.point(s[0], s[1])); }
+                    live.pts.push(Qt.point(s[2], s[3])); touched = live;
+                }
+                if (touched) sync(touched);
             }
         }
+
         // the pen itself
         Item {
             visible: root.drawing && root.playing

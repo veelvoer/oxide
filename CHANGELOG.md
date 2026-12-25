@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.44.1
+
+* **The mascot no longer crashes when it draws.** The drawing used a canvas that brought the assistant down on some Qt builds; it now
+  draws with lines the GPU renders itself (the same kind the mascot's body is made of), and big filled shapes are cheaper.
+* **Sign in with your Google account in the console's music** (*Playlists* or *Liked songs*, press A): Google's own page opens in your
+  browser (Chrome, Chromium, Brave, Edge or Vivaldi: a window of its own; otherwise Firefox, where an account that is signed in already is
+  taken at once). Your password is never seen by Oxide: only the YouTube cookies are kept, in `~/.config/oxide/ytmusic-login.json`
+  (only you can read it). Your playlists and liked songs show up, and with YouTube Premium the music plays in Premium quality.
+  (Music played through Oxide never had ads in the player.) `ytmusic-tui`'s login still works without it.
+
+**How much of this was tried.** The drawing in a test window with the new lines (no real GPU), the sign-in's parts (the browser link, the
+cookie file of Firefox, saving, the cookie file for the player). Not tried: a real Google sign-in and a real Premium account.
+
 ## 0.44.0
 
 ### The mascot draws and explains, like a teacher at a whiteboard

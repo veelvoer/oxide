@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """YouTube Music for the console (Music.qml): one JSON command per line on stdin, one JSON event per line on stdout.
 
-It uses the login of ytmusic-tui (the cookie in ~/.config/ytmusic-tui/browser.json, sent to music.youtube.com only);
-without it the home page and search still work, the library does not. mpv (with yt-dlp) plays the sound.
+It uses your Google login (cmd "login" opens a browser window to sign in, see ytlogin.py) or, without that, the one of ytmusic-tui
+(~/.config/ytmusic-tui/browser.json); the cookie is sent to music.youtube.com and to yt-dlp (for the best sound), nowhere else.
+Without a login the home page and search still work, the library does not. mpv (with yt-dlp) plays the sound.
 
-commands: {"cmd":"home"|"library"|"liked"} {"cmd":"search","q":..} {"cmd":"open","id":..,"title":..}
+commands: {"cmd":"login"|"logout"|"status"} {"cmd":"home"|"library"|"liked"} {"cmd":"search","q":..} {"cmd":"open","id":..,"title":..}
           {"cmd":"play","items":[..],"index":0} {"cmd":"toggle"|"next"|"prev"|"stop"} {"cmd":"seek","by":10}
-events:   {"ev":"list","key":..,"title":..,"items":[{kind,id,title,sub,art}]} {"ev":"state",..} {"ev":"error","key":..,"text":..}
+events:   {"ev":"login","state":"in"|"out"|"waiting"|"failed","text":..} {"ev":"list","key":..,"title":..,"items":[{kind,id,title,sub,art}]} {"ev":"state",..} {"ev":"error","key":..,"text":..}
 """
 import hashlib
 import json
@@ -22,9 +23,13 @@ import urllib.request
 from collections.abc import Iterator
 from typing import Any
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ytlogin  # noqa: E402  (next to this file; python is run with -I, which leaves the script folder out)
+
 Json = dict[str, Any]
 ORIGIN = "https://music.youtube.com"
 OUT = threading.Lock()
+SIGNING = threading.Lock()
 
 
 def emit(**ev: Any) -> None:
@@ -51,6 +56,9 @@ OPENER = urllib.request.build_opener(NoRedirect)
 
 
 def login_cookie() -> str:
+    mine = ytlogin.saved_cookie()
+    if mine:
+        return mine
     base = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
     try:
         with open(os.path.join(base, "ytmusic-tui", "browser.json"), encoding="utf-8") as f:
@@ -58,6 +66,25 @@ def login_cookie() -> str:
     except (OSError, ValueError, AttributeError):
         return ""
     return c if isinstance(c, str) and "\n" not in c and "\r" not in c else ""
+
+
+COOKIE_FILE = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}", f"oxide-music-cookies-{os.getpid()}.txt")
+
+
+def cookie_file() -> str:
+    """The login as a cookie file for yt-dlp (what Premium needs for its best sound), in the runtime folder, for you only."""
+    jar = [p.strip().split("=", 1) for p in login_cookie().split(";") if "=" in p]
+    if not jar:
+        return ""
+    try:
+        fd = os.open(COOKIE_FILE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write("# Netscape HTTP Cookie File\n")
+            for k, v in jar:
+                f.write(f".youtube.com\tTRUE\t/\tTRUE\t2147483647\t{k}\t{v}\n")
+    except OSError:
+        return ""
+    return COOKIE_FILE
 
 
 def call(endpoint: str, body: Json, login: bool = False) -> Json:
@@ -176,7 +203,7 @@ def fetch(key: str, title: str, endpoint: str, body: Json, login: bool = False) 
         data = call(endpoint, body, login)
         emit(ev="list", key=key, title=title, items=album_look(data, cards(data)))
     except NeedLogin:
-        emit(ev="error", key=key, text="Sign in once in ytmusic-tui (on the desktop) to see your library here.")
+        emit(ev="error", key=key, text="Sign in with your Google account to see your playlists here. Press A.", login=True)
     except (OSError, ValueError) as e:
         why = f"YouTube Music answered {e.code}" if isinstance(e, urllib.error.HTTPError) else "No answer from YouTube Music. Is the internet working?"
         emit(ev="error", key=key, text=why)
@@ -201,8 +228,9 @@ class Player:
             if not shutil.which(tool):
                 emit(ev="error", key="player", text=f"{tool} is not installed: it is needed to play music.")
                 return False
+        jar = cookie_file()
         args = ["mpv", "--no-config", "--no-video", "--idle=yes", "--no-terminal", "--ytdl-format=bestaudio/best", "--prefetch-playlist=yes",
-                "--audio-client-name=YouTube Music", "--title=YouTube Music", f"--input-ipc-server={self.path}"]
+                "--audio-client-name=YouTube Music", *([f"--ytdl-raw-options=cookies={jar}"] if jar else []), "--title=YouTube Music", f"--input-ipc-server={self.path}"]
         # media keys and the media card of the bar, when the mpris plugin is installed
         for p in ("/usr/lib/mpv-mpris/mpris.so", "/usr/share/mpv/scripts/mpris.so", "/etc/mpv/scripts/mpris.so"):
             if os.path.exists(p):
@@ -306,18 +334,45 @@ class Player:
                 self.proc.wait(2)
             except subprocess.TimeoutExpired:
                 self.proc.kill()
-        try:
-            os.unlink(self.path)
-        except OSError:
-            pass
+        for f in (self.path, COOKIE_FILE):
+            try:
+                os.unlink(f)
+            except OSError:
+                pass
 
 
 # ----------------------------------------------------------------
 
 
+def login_state() -> None:
+    emit(ev="login", state="in" if login_cookie() else "out", text="")
+
+
+def sign_in(player: Player) -> None:
+    done = ytlogin.sign_in(lambda st, text: emit(ev="login", state=st, text=text))
+    if done:
+        player.send("stop")     # the next song starts with the new login
+        player.quit()
+        player.proc = None
+        player.sock = None
+        login_state()
+
+
 def handle(player: Player, m: Json) -> None:
     c = m.get("cmd")
-    if c == "home":
+    if c == "login":
+        if not SIGNING.acquire(blocking=False):
+            return
+        try:
+            sign_in(player)
+        finally:
+            SIGNING.release()
+    elif c == "status":
+        login_state()
+    elif c == "logout":
+        ytlogin.logout()
+        login_state()
+    elif c == "home":
         fetch("home", "For you", "browse", {"browseId": "FEmusic_home"})
     elif c == "library":
         fetch("library", "Your playlists", "browse", {"browseId": "FEmusic_liked_playlists"}, login=True)
@@ -345,13 +400,14 @@ def handle(player: Player, m: Json) -> None:
 
 def main() -> None:
     player = Player()
+    login_state()
     try:
         for line in sys.stdin:
             try:
                 m = json.loads(line)
             except ValueError:
                 continue
-            if m.get("cmd") in ("home", "library", "liked", "search", "open"):
+            if m.get("cmd") in ("home", "library", "liked", "search", "open", "login"):
                 threading.Thread(target=handle, args=(player, m), daemon=True).start()
             else:
                 handle(player, m)
