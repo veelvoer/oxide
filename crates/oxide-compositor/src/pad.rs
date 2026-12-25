@@ -267,6 +267,7 @@ impl Oxide {
             return;
         }
         self.console_open = on;
+        self.console_closed_at = (!on).then(Instant::now);
         self.pad.held_dir = None;
         let f = if on { "openConsole" } else { "closeConsole" };
         self.dispatch_action(&Action::Exec(format!("oxide-ctl ipc shell {f}")));
@@ -324,6 +325,26 @@ impl Oxide {
                 continue;
             }
             let code = if ty == EV_KEY { by_place(code, &self.pad.devs[n].driver) } else { code };
+            // the controller is in use (a button, the d-pad, a stick pushed well over): the pointer goes away until the mouse moves
+            let used = match (ty, code) {
+                (EV_KEY, _) => val == 1,
+                (EV_ABS, ABS_HAT0X | ABS_HAT0Y) => val != 0,
+                (EV_ABS, ABS_X | ABS_Y | ABS_RX | ABS_RY) => {
+                    let i = match code {
+                        ABS_X => 0,
+                        ABS_Y => 1,
+                        ABS_RX => 2,
+                        _ => 3,
+                    };
+                    let (lo, hi) = self.pad.devs[n].range[i];
+                    (((val - lo) as f32 / (hi - lo).max(1) as f32) * 2.0 - 1.0).abs() > 0.5
+                }
+                _ => false,
+            };
+            if used && !self.pad_cursor_hidden && !self.pad_drives_app() {
+                self.pad_cursor_hidden = true;
+                self.dirty = true;
+            }
             match ty {
                 EV_ABS => match code {
                     ABS_X | ABS_Y => {
@@ -389,6 +410,14 @@ impl Oxide {
             self.pad.right = [0.0; 2];
             self.pad_release_mouse();
             self.pad.hat = [0; 2];
+        }
+        // the console just closed: what is seen (the game) gets the focus, whatever the order in which things closed
+        if let Some(t) = self.console_closed_at {
+            if self.console_open || now.duration_since(t) > Duration::from_secs(4) {
+                self.console_closed_at = None;
+            } else {
+                self.focus_visible_game();
+            }
         }
         // a long press of the Guide button in a game
         if self.pad.guide_down.is_some_and(|t| now.duration_since(t) >= Duration::from_millis(600)) {

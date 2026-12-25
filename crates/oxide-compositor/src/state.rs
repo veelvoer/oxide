@@ -270,6 +270,10 @@ pub struct Oxide {
     pub pad: crate::pad::PadState,
     /// the console interface (the controller-first shell screen) is open
     pub console_open: bool,
+    /// the controller was used: the pointer is not drawn until the mouse moves (it only sat on top of the game)
+    pub pad_cursor_hidden: bool,
+    /// the console just closed: for a few seconds the program that is seen (a game) is given the focus
+    pub console_closed_at: Option<std::time::Instant>,
     /// the "Oxide Console" session: the console is the desktop (programs open fullscreen, the Guide button always opens it)
     pub console_session: bool,
     /// since when no program is open while the console is closed (the console session then brings the console back)
@@ -546,6 +550,8 @@ impl Oxide {
             no_ffm: false,
             pad: Default::default(),
             console_open: std::env::var_os("OXIDE_CONSOLE").is_some(),
+            pad_cursor_hidden: false,
+            console_closed_at: None,
             console_session: std::env::var_os("OXIDE_CONSOLE").is_some(),
             empty_since: None,
             console_mode: false,

@@ -30,6 +30,11 @@ impl Oxide {
     pub fn process_input_event<B: InputBackend>(&mut self, event: InputEvent<B>) {
         self.idle_notifier_state.notify_activity(&self.seat);
         self.last_input = std::time::Instant::now();
+        // the mouse is used again: the pointer is back
+        if matches!(&event, InputEvent::PointerMotion { .. } | InputEvent::PointerMotionAbsolute { .. } | InputEvent::PointerButton { .. }) && self.pad_cursor_hidden {
+            self.pad_cursor_hidden = false;
+            self.dirty = true;
+        }
         match event {
             InputEvent::GestureSwipeBegin { event } => {
                 use smithay::backend::input::GestureBeginEvent;
