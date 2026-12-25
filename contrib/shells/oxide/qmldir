@@ -66,3 +66,5 @@ FocusRing FocusRing.qml
 Welcome Welcome.qml
 Cheatsheet Cheatsheet.qml
 TabTitles TabTitles.qml
+NotificationPicture NotificationPicture.qml
+NotificationProgress NotificationProgress.qml
