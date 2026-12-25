@@ -90,7 +90,12 @@ pub enum Hello {
     /// the phone (no store write, no clipboard, no addresses) before it checked this. The next frames are encrypted.
     HelloProof { mac: String },
     /// either way: refused, with a reason a person can read
-    Refused { reason: String },
+    Refused {
+        reason: String,
+        /// which PC says so, when it refuses a session (additive: older PCs leave it out)
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        pc_id: String,
+    },
 }
 
 /// Requests from the phone (encrypted).
