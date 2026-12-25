@@ -53,7 +53,11 @@ Item {
     function activate() {
         if (zone === "tabs") { move(0, 1); return; }
         if (zone === "keys") { keys.press(); return; }
-        if (!current) { if (Music.errors[key] && key !== "open" && key !== "search") Music.load(key); return; }
+        if (!current) {
+            if (key === "library" || key === "liked") { if (Music.needsLogin || Music.errors[key]) { if (Music.account === "in") Music.load(key); else Music.login(); } }
+            else if (Music.errors[key] && key !== "open" && key !== "search") Music.load(key);
+            return;
+        }
         con.play("complete");
         if (current.kind === "song") { Music.play(items, grid.currentIndex); return; }
         // a list inside a list (an artist's album): B goes to the page it started from
@@ -165,7 +169,7 @@ Item {
         visible: !page.typing && page.items.length === 0
         anchors.centerIn: grid
         width: grid.width * 0.7; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
-        text: Music.pending[page.key] ? "Loading…" : Music.errors[page.key] ? Music.errors[page.key] : page.list ? "Nothing here" : ""
+        text: (Music.account === "waiting" || Music.account === "failed") && (page.key === "library" || page.key === "liked") ? Music.accountText : Music.pending[page.key] ? "Loading…" : Music.errors[page.key] ? Music.errors[page.key] : page.list ? "Nothing here" : ""
         color: page.con.fgSoft; font.pixelSize: 30 * page.ts
     }
     Label {

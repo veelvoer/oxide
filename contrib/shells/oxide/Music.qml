@@ -1,5 +1,5 @@
 // YouTube Music for the console: the page (ConsoleMusic.qml) and the quick menu's card use it. ytmusic.py talks to YouTube Music
-// with the login of ytmusic-tui and plays through mpv. It starts when it is first asked for something and stays, so the music
+// with your Google login (or the one of ytmusic-tui) and plays through mpv. It starts when it is first asked for something and stays, so the music
 // goes on while the console is closed and a game runs.
 pragma Singleton
 import Quickshell
@@ -17,6 +17,11 @@ Singleton {
     readonly property var song: player.song
     readonly property bool playing: player.active && !player.paused
     property var queue: []           // sent before the helper runs
+    property string account: "out"   // in, out (signed in to Google or not), waiting (the sign-in window is open), failed
+    property string accountText: ""
+    readonly property bool needsLogin: account === "out" || account === "failed"
+    function login() { if (account !== "waiting") { account = "waiting"; accountText = "Opening the browser…"; send({ cmd: "login" }); } }
+    function logout() { send({ cmd: "logout" }); }
 
     // ytmusic-tui itself, or whatever else plays: the card shows it while our own player is silent
     readonly property var other: Mpris.players.values.find(p => ((p.dbusName || "") + (p.identity || "")).toLowerCase().indexOf("ytmusic") >= 0) || null
@@ -60,6 +65,12 @@ Singleton {
                 let m; try { m = JSON.parse(line); } catch (e) { return; }
                 if (m.ev === "state") root.player = m;
                 else if (m.ev === "list") { root.put("pending", m.key, undefined); root.put("lists", m.key, { title: m.title, items: m.items }); }
+                else if (m.ev === "login") {
+                    root.account = m.state; root.accountText = m.text || "";
+                    // signed in or out: what was loaded is not right any more
+                    if (m.state === "in" || m.state === "out") { for (const k of ["library", "liked", "home"]) { root.put("lists", k, undefined); root.put("errors", k, undefined); } }
+                    if (m.state === "in" && root.wanted) { root.load("home"); }
+                }
                 else if (m.ev === "error") { root.put("pending", m.key, undefined); root.put("errors", m.key, m.text); }
             }
         }
