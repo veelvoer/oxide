@@ -203,9 +203,9 @@ mod imp {
     }
 
     /// A file another app shared, to read. `about`: its size as that app said.
-    pub fn open_shared(uri: &str, about: u64) -> Result<crate::share::Source, String> {
+    pub fn open_shared(uri: &str, about: u64) -> Result<super::Source, String> {
         let (file, size) = open_fd("openShared", uri, 0)?;
-        Ok(crate::share::Source { exact: size.parse().ok(), about, read: Box::new(file) })
+        Ok(super::Source { exact: size.parse().ok(), about, read: Box::new(file) })
     }
 
     /// The phone's Downloads (MediaStore, Android 10+).
@@ -362,9 +362,9 @@ mod imp {
         ONCE.call_once(|| s = std::env::var("OXIDE_REMOTE_SHARE").unwrap_or_default());
         s
     }
-    pub fn open_shared(path: &str, about: u64) -> Result<crate::share::Source, String> {
+    pub fn open_shared(path: &str, about: u64) -> Result<super::Source, String> {
         let f = std::fs::File::open(path).map_err(|e| e.to_string())?;
-        Ok(crate::share::Source { exact: f.metadata().ok().map(|m| m.len()), about, read: Box::new(f) })
+        Ok(super::Source { exact: f.metadata().ok().map(|m| m.len()), about, read: Box::new(f) })
     }
     pub fn downloads() -> std::sync::Arc<dyn oxide_remote_proto::files::Place> {
         let dir = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default()).join("Downloads");
@@ -393,6 +393,15 @@ mod imp {
     pub fn update_error() -> String {
         String::new()
     }
+}
+
+/// A file another app shared, opened to read. (Here and not in share.rs: the watch app uses this file too.)
+pub struct Source {
+    pub read: Box<dyn std::io::Read + Send>,
+    /// its size, when that is certain
+    pub exact: Option<u64>,
+    /// its size as the app that shared it says (0: unknown)
+    pub about: u64,
 }
 
 pub use imp::*;
