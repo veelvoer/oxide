@@ -72,9 +72,19 @@ PanelWindow {
         path: Theme.configDir + "/console.json"
         watchChanges: true
         onFileChanged: reload()
-        onLoaded: { try { win.soundsOn = JSON.parse(text()).sounds !== false; } catch (e) {} }
+        onLoaded: { try { const p = JSON.parse(text()); win.soundsOn = p.sounds !== false; win.pins = Array.isArray(p.pins) ? p.pins : []; } catch (e) {} }
     }
-    function savePrefs() { prefs.setText(JSON.stringify({ sounds: soundsOn })); }
+    function savePrefs() { prefs.setText(JSON.stringify({ sounds: soundsOn, pins: pins })); }
+    // favourites: "game:<Steam id>" or "app:<desktop file>", first on Home, in the order they were pinned
+    property var pins: []
+    function pinKey(m) { return !m ? "" : m.kind === "game" ? "game:" + m.id : m.kind === "app" ? "app:" + m.entry.id : ""; }
+    function pinned(m) { return pins.indexOf(pinKey(m)) >= 0; }
+    function togglePin(m) {
+        const k = pinKey(m);
+        if (k === "") return;
+        pins = pinned(m) ? pins.filter(p => p !== k) : pins.concat([k]);
+        savePrefs(); play("message-new-instant");
+    }
     function play(name) {
         if (soundsOn) Quickshell.execDetached(["pw-play", "/usr/share/sounds/freedesktop/stereo/" + name + ".oga"]);
     }
@@ -104,7 +114,8 @@ PanelWindow {
         .sort((a, b) => a.title.localeCompare(b.title))
 
     // what the Home row shows: the games, then the doors to the other pages
-    readonly property var homeItems: games.slice(0, 14).concat([
+    readonly property var pinnedItems: pins.map(k => games.concat(apps).find(m => pinKey(m) === k)).filter(m => !!m)
+    readonly property var homeItems: pinnedItems.concat(games.filter(g => !pinned(g)).slice(0, 14)).concat([
         { kind: "page", title: "Library", sub: libraryGames.length + " games", icon: "library", page: 1 },
         { kind: "page", title: "Apps", sub: apps.length + " apps", icon: "apps", page: 2 },
         { kind: "page", title: "Music", sub: "YouTube Music", icon: "music", page: 6 },
@@ -159,20 +170,46 @@ PanelWindow {
     // keyboard and the pointer
     function tell(action) { Quickshell.execDetached(["oxide-ctl", "dispatch", JSON.stringify(action)]); }
     function starts(kind) { tell({ "type": "console_launch", "arg": kind }); }
-    function openSettings(args) { starts("app"); Quickshell.execDetached(["oxide-settings"].concat(args)); win.dismissed(); }
+    // Everything that is started from here goes through this: a "Starting" screen until its window is there, then the console gets
+    // out of its way. `kind`: "game" or "app".
+    property var knownWindows: ({})
+    property bool slow: false
+    property string trouble: ""         // the last start that failed, shown for a few seconds
+    function begin(item, kind, run) {
+        const k = {};
+        for (const w of OxideState.windows) k[w.uid] = true;
+        knownWindows = k;
+        trouble = ""; slow = false;
+        launching = { title: item.title, cover: item.cover || "", id: item.id || "", kind: kind };
+        launchedAt = Date.now();
+        starts(kind); run(); play("complete");
+    }
+    function stopWaiting(why) {
+        if (!launching) return;
+        launching = null; slow = false;
+        starts("none");
+        if (why) { trouble = why; troubleGone.restart(); play("dialog-warning"); }
+    }
+    // the window of what was started: the compositor makes it fullscreen; a small program may stay small
+    function arrived() {
+        const l = launching;
+        if (!l) return false;
+        const old = Date.now() - launchedAt > 4000;
+        return OxideState.windows.some(w => !knownWindows[w.uid] && w.app_id !== "" && !(l.kind === "game" && w.app_id.toLowerCase() === "steam") && (w.fullscreen || old && l.kind === "app"));
+    }
+    function openSettings(args) { quick = false; begin({ title: "Settings" }, "app", () => Quickshell.execDetached(["oxide-settings"].concat(args))); }
+    function closeWindow(uid) { Quickshell.execDetached(["oxide-ctl", "window", String(uid), "close"]); }
     // X on the Running page
     function closeRunning() {
         if (page !== 3 || !current) return;
-        Quickshell.execDetached(["sh", "-c", "oxide-ctl dispatch \"$1\" && oxide-ctl dispatch '{\"type\":\"close\"}'", "sh", JSON.stringify({ type: "focus_window", arg: current.uid })]);
+        closeWindow(current.uid);
         play("complete");
     }
     function launchGame(g) {
         const w = playing(g.id);
         if (w) { tell({ "type": "focus_window", "arg": w.uid }); play("complete"); win.dismissed(); return; }
-        launching = g; launchedAt = Date.now();
-        starts("game");
-        Quickshell.execDetached(["steam", "steam://rungameid/" + g.id]);
-        play("complete");
+        // (a Flatpak Steam has no `steam` command)
+        begin(g, "game", () => Quickshell.execDetached(["sh", "-c", "if command -v steam >/dev/null; then exec steam \"$1\"; else exec flatpak run com.valvesoftware.Steam \"$1\"; fi", "sh", "steam://rungameid/" + g.id]));
     }
     function activate() {
         if (quick) { quickAct(); return; }
@@ -184,11 +221,11 @@ PanelWindow {
         if (!c) return;
         if (c.kind === "game") launchGame(c);
         else if (c.kind === "page") goPage(c.page);
-        else if (c.kind === "app") { starts((c.entry.categories || []).indexOf("Game") >= 0 ? "game" : "app"); c.entry.execute(); play("complete"); win.dismissed(); }
+        else if (c.kind === "app") begin(c, (c.entry.categories || []).indexOf("Game") >= 0 ? "game" : "app", () => c.entry.execute());
         else if (c.kind === "window") { tell({ "type": "focus_window", "arg": c.uid }); win.dismissed(); }
     }
     function back() {
-        if (launching) { launching = null; return; }
+        if (launching) { stopWaiting(""); return; }
         if (quick) { quick = false; return; }
         if (page === 6 && musicPage.back()) return;
         if (page !== 0) { goPage(0); return; }
@@ -207,17 +244,28 @@ PanelWindow {
     }
 
     onShownChanged: if (shown) {
-        page = 0; homeList.currentIndex = 0; quick = false; launching = null; refreshRunning(); keys.forceActiveFocus(); play("service-login"); intro.restart();
+        page = 0; homeList.currentIndex = 0; quick = false; launching = null; slow = false; refreshRunning(); keys.forceActiveFocus(); play("service-login"); intro.restart();
     }
     // a launched game's window showed up: get out of its way
     Connections {
         target: OxideState
         function onWindowsChanged() {
-            if (win.launching && win.playing(win.launching.id)) { done.restart(); }
+            if (win.launching && !done.running && win.arrived()) done.restart();
         }
     }
     Timer { id: done; interval: 900; onTriggered: { if (win.launching) { win.launching = null; win.dismissed(); } } }
-    Timer { running: !!win.launching; interval: 60000; onTriggered: win.launching = null }
+    Timer {
+        running: !!win.launching; interval: 1000; repeat: true
+        onTriggered: {
+            const t = (Date.now() - win.launchedAt) / 1000, app = win.launching.kind === "app";
+            if (!done.running && win.arrived()) { done.restart(); return; }
+            win.slow = t > 25;
+            // a program that was open already shows itself in its old window: nothing new to wait for
+            if (app && t > 12) { win.launching = null; win.starts("none"); win.dismissed(); }
+            else if (t > 300) win.stopWaiting(win.launching.title + " did not start. Open Steam on the desktop to see why.");
+        }
+    }
+    Timer { id: troubleGone; interval: 8000; onTriggered: win.trouble = "" }
 
     // ------------------------------------------------------------------ rows of the Settings page and the quick menu
     readonly property var settingRows: [
@@ -231,7 +279,9 @@ PanelWindow {
         { key: "all", title: "All settings", icon: "cog-outline" },
         { key: "session", title: "Console session", icon: "controller" }
     ]
-    readonly property var quickRows: [{ key: "music", title: "Music", icon: "music" }, { key: "musiclib", title: "Choose music", icon: "playlist-music" }]
+    // what is open behind the console: the last program started from here, or any fullscreen window
+    readonly property var behind: OxideState.windows.find(w => w.workspace < 100 && w.fullscreen) || null
+    readonly property var quickRows: (behind ? [{ key: "resume", title: "Back to " + (behind.title || behind.app_id), icon: "play" }, { key: "closebehind", title: "Close it", icon: "close" }] : []).concat([{ key: "music", title: "Music", icon: "music" }, { key: "musiclib", title: "Choose music", icon: "playlist-music" }])
         .concat(settingRows.slice(0, 5)).concat([{ key: "close", title: "Close the console", icon: "close" }])
 
     property int brightness: -1
@@ -246,6 +296,7 @@ PanelWindow {
         case "mute": return Sys.muted ? "On" : "Off";
         case "bright": return brightness < 0 ? "not available" : brightness + "%";
         case "dnd": return win.shell && win.shell.dnd ? "On" : "Off";
+        case "closebehind": return armed === "closebehind" ? "Press A again: unsaved progress is lost" : "";
         case "sounds": return soundsOn ? "On" : "Off";
         case "session": return armed === "session" ? "Press A again: this closes your programs" : session ? "Switch to the desktop" : "Restart as a console";
         case "wifi": return Sys.wifiNet ? Sys.wifiNet.name : "Not connected";
@@ -255,6 +306,13 @@ PanelWindow {
     function rowSlider(key) { return key === "volume" ? Sys.volume : key === "bright" && brightness >= 0 ? brightness / 100 : -1; }
     function rowAct(key) {
         switch (key) {
+        case "resume": if (behind) { tell({ "type": "focus_window", "arg": behind.uid }); win.dismissed(); } break;
+        case "closebehind":
+            if (armed !== "closebehind") { armed = "closebehind"; disarm.restart(); play("dialog-warning"); return; }
+            armed = "";
+            if (behind) closeWindow(behind.uid);
+            quick = false;
+            break;
         case "music": if (Music.cardActive) Music.toggle(); else { quick = false; goPage(6); } break;
         case "musiclib": quick = false; goPage(6); break;
         case "mute": Sys.toggleMute(); break;
@@ -407,14 +465,14 @@ PanelWindow {
             case Qt.Key_PageDown: win.quick = false; win.stepPage(1); break;
             case Qt.Key_Return: case Qt.Key_Enter: win.activate(); break;
             case Qt.Key_F1: if (win.page === 3 && !win.quick) win.closeRunning(); else Music.toggle(); break;
-            case Qt.Key_F2: Music.next(); break;
-            case Qt.Key_Backspace: if (win.page === 6 && musicPage.typing) musicPage.press("Delete"); break;
+            case Qt.Key_F2: if (win.page <= 2 && !win.quick && win.pinKey(win.current) !== "") win.togglePin(win.current); else Music.next(); break;
+            case Qt.Key_Backspace: if (win.page === 6 && musicPage.typing) musicPage.erase(); break;
             case Qt.Key_F9: win.quick = false; win.goPage(0); break;
             case Qt.Key_F10: win.quick = false; win.goPage(4); break;
             case Qt.Key_F12: win.quick = !win.quick; if (win.quick) { quickList.currentIndex = 0; win.play("device-added"); } break;
             case Qt.Key_Escape: win.back(); break;
             default:
-                if (win.page === 6 && !win.quick && musicPage.typing && event.text.length === 1 && event.text >= " ") musicPage.press(event.text === " " ? "Space" : event.text);
+                if (win.page === 6 && !win.quick && musicPage.typing && event.text.length === 1 && event.text >= " ") musicPage.type(event.text);
                 else event.accepted = false;
             }
         }
@@ -713,6 +771,7 @@ PanelWindow {
             }
             Hint { pad: "A"; what: win.page === 4 || win.page === 5 ? "Choose" : "Select" }
             Hint { pad: "B"; what: win.page === 0 && !win.quick ? "Back to the desktop" : "Back" }
+            Hint { visible: win.page <= 2 && !win.quick && win.pinKey(win.current) !== ""; pad: "Y"; what: win.pinned(win.current) ? "Unpin" : "Pin to Home" }
             Hint { visible: win.page === 3 && win.running.length > 0; pad: "X"; what: "Close" }
             Hint { visible: win.page === 6 && Music.cardActive; pad: "X"; what: Music.cardPlaying ? "Pause" : "Play" }
             Hint { visible: win.page === 6 && Music.cardActive; pad: "Y"; what: "Next song" }
@@ -788,7 +847,7 @@ PanelWindow {
             Label { id: starting; anchors.horizontalCenter: parent.horizontalCenter; text: "Starting"; color: win.fgSoft; font.pixelSize: 24 * win.ts
                 property int dots: 0
                 Timer { running: !!win.launching; repeat: true; interval: 400; onTriggered: starting.dots = (starting.dots + 1) % 4 }
-                onDotsChanged: text = "Starting" + ".".repeat(dots) }
+                onDotsChanged: text = (win.slow ? "Still starting. Steam may be updating it or preparing its shaders" : "Starting") + ".".repeat(dots) }
             // an endless bar
             Rectangle {
                 anchors.horizontalCenter: parent.horizontalCenter
@@ -851,6 +910,12 @@ PanelWindow {
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: true
                 sourceSize.width: 500
+            }
+            Rectangle {
+                visible: win.pins.length > 0 && !!tile.m && win.pinned(tile.m)
+                anchors { right: parent.right; top: parent.top; margins: 12 * win.u }
+                width: 36 * win.u; height: width; radius: width / 2; color: Theme.alpha(win.base, 0.6); z: 2
+                Icon { anchors.centerIn: parent; name: "pin"; size: 20 * win.u; color: win.accent }
             }
             // "playing now" badge
             Rectangle {

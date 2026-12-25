@@ -2,6 +2,8 @@ singleton Theme Theme.qml
 singleton BarConfig BarConfig.qml
 singleton Music Music.qml
 ConsoleMusic ConsoleMusic.qml
+PadKeyState PadKeyState.qml
+PadKeys PadKeys.qml
 Txt Txt.qml
 Icon Icon.qml
 IconButton IconButton.qml

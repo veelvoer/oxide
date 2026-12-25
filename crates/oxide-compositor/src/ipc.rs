@@ -18,13 +18,6 @@ pub fn init(handle: &LoopHandle<'static, Oxide>) {
     listen(handle);
     // if the socket file is deleted or replaced by a dead one (a cleanup script, a second Oxide that exited),
     // bind it again; a file that another running Oxide listens on is left alone
-    // a subscriber that was too busy to take the newest state gets it as soon as it can
-    let _ = handle.insert_source(Timer::from_duration(Duration::from_millis(40)), |_, _, state| {
-        if state.subs_waiting() {
-            state.flush_subs();
-        }
-        TimeoutAction::ToDuration(Duration::from_millis(40))
-    });
     let h = handle.clone();
     let _ = handle.insert_source(Timer::from_duration(Duration::from_secs(3)), move |_, _, _| {
         let path = oxide_ipc::socket_path();
@@ -346,6 +339,18 @@ impl Oxide {
     /// Write what the subscribers can take now. A full socket is not an error: what is left waits (a line that was half written is
     /// finished first, then the newest state). Dropped only when the connection is gone, or has taken nothing for ten seconds.
     pub fn flush_subs(&mut self) {
+        self.write_subs();
+        // a subscriber that was too busy to take the newest state gets it as soon as it can
+        if self.subs_waiting() && !std::mem::replace(&mut self.flush_armed, true) {
+            let _ = self.loop_handle.insert_source(Timer::from_duration(Duration::from_millis(40)), |_, _, state| {
+                state.flush_armed = false;
+                state.flush_subs();
+                TimeoutAction::Drop
+            });
+        }
+    }
+
+    fn write_subs(&mut self) {
         self.ipc_subs.retain_mut(|s| {
             loop {
                 if s.out.is_empty() {

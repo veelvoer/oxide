@@ -31,11 +31,13 @@ fn local_minutes() -> Option<u32> {
 
 impl Oxide {
     pub fn desktop_start(&mut self) {
-        // every 50 ms: the corner under the pointer, and the fade of the night light
+        // every 50 ms (500 when there is nothing to watch): the corner under the pointer, and the fade of the night light
         let _ = self.loop_handle.insert_source(Timer::from_duration(Duration::from_millis(50)), |_, _, state| {
             state.hot_corner_tick();
             state.night_tick();
-            TimeoutAction::ToDuration(Duration::from_millis(50))
+            // nothing of this is in use: let the processor sleep
+            let busy = state.config.desktop.hot_corners.enabled || state.night_moving() || state.console_mode || state.console_launch.is_some() || state.overlay_until.is_some();
+            TimeoutAction::ToDuration(Duration::from_millis(if busy { 50 } else { 500 }))
         });
         // the controller (console mode): 16 ms while one is connected, every 3 s otherwise
         let _ = self.loop_handle.insert_source(Timer::from_duration(Duration::from_secs(3)), |_, _, state| TimeoutAction::ToDuration(state.pad_tick()));
@@ -66,6 +68,11 @@ impl Oxide {
     }
 
     /// The tint fades in and out over a few seconds instead of switching (it switches when "Animate things" is off).
+    fn night_moving(&self) -> bool {
+        let target = if self.config.desktop.night.enabled { self.night_target } else { 0.0 };
+        self.night_level != target
+    }
+
     fn night_tick(&mut self) {
         if !self.config.desktop.night.enabled && self.night_level == 0.0 {
             return;
@@ -94,24 +101,39 @@ impl Oxide {
         })
     }
 
-    fn hot_corner_tick(&mut self) {
-        // the console session: when nothing is open and the console is closed, the console comes back
-        // (outside the session: when the programs started from the console are closed, whatever else is open on the desktop)
-        if (self.console_session || self.console_mode) && !self.console_open {
-            let empty = if self.console_session { self.wins.iter().all(|w| w.ws >= oxide_config::SPECIAL_WS) } else { !self.wins.iter().any(|w| w.from_console) };
-            if !empty {
-                self.empty_since = None;
-            } else if let Some(t) = self.empty_since {
-                if t.elapsed() > Duration::from_millis(1200) {
-                    self.empty_since = None;
-                    // back at the console: the next program from the console starts the mode again
-                    self.console_mode = false;
-                    self.set_console(true);
-                }
-            } else {
-                self.empty_since = Some(std::time::Instant::now());
-            }
+    /// The console comes back when nothing is open any more (console session) or when the last program it started has closed,
+    /// whatever else is open on the desktop.
+    fn console_return_tick(&mut self) {
+        let now = Instant::now();
+        let started = self.wins.iter().any(|w| w.from_console);
+        if started {
+            self.console_mode = true;
         }
+        if self.console_open {
+            // it is back already
+            self.console_mode = started;
+            self.empty_since = None;
+            return;
+        }
+        let gone = if self.console_session { self.wins.iter().all(|w| w.ws >= oxide_config::SPECIAL_WS) } else { self.console_mode && !started };
+        // the next program is on its way
+        let launch = self.console_launch.filter(|l| now < l.until);
+        if !gone || launch.is_some_and(|l| !l.opened) {
+            self.empty_since = None;
+            return;
+        }
+        // between a launcher and its game there can be a few seconds without a window
+        let wait = if launch.is_some_and(|l| l.game) { 4000 } else { 1200 };
+        if self.empty_since.get_or_insert(now).elapsed() > Duration::from_millis(wait) {
+            self.empty_since = None;
+            self.console_mode = false;
+            self.console_launch = None;
+            self.set_console(true);
+        }
+    }
+
+    fn hot_corner_tick(&mut self) {
+        self.console_return_tick();
         if self.overlay_until.is_some_and(|t| t <= std::time::Instant::now()) {
             self.overlay_until = None;
             self.broadcast_state();

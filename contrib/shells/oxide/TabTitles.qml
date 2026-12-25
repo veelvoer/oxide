@@ -36,7 +36,7 @@ Variants {
                 delegate: Item {
                     required property var modelData
                     required property int index
-                    readonly property bool shown: index === tabsOf.group.active
+                    readonly property bool shown: tabsOf.group.members[index] === tabsOf.group.active
                     x: modelData[0] - win.modelData.x
                     y: modelData[1] - win.modelData.y
                     width: modelData[2]

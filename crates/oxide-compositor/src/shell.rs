@@ -41,6 +41,9 @@ impl Oxide {
     /// (Re)start the configured shell. Safe to call at any time.
     pub fn restart_shell(&mut self) {
         self.stop_shell();
+        // the new shell starts without the console (except in the console session): the controller must not stay in it
+        self.console_open = self.console_session;
+        self.pad.release();
         let mut cfg = self.config.shell.clone();
         // the standard Oxide shell, unless Advanced mode switched to a custom one
         if !self.config.own.shell {

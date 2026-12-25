@@ -166,6 +166,8 @@ impl Oxide {
                 self.key_event(key, if pressed { KeyState::Pressed } else { KeyState::Released }, t);
             }
             InputCmd::Type { text } => {
+                // a character the layout does not have is left out, not the rest of the text with it
+                let mut missing = String::new();
                 for ch in text.chars() {
                     let name = match ch {
                         '\n' => "Return".to_string(),
@@ -173,7 +175,13 @@ impl Oxide {
                         ' ' => "space".to_string(),
                         c => xkb::keysym_get_name(xkb::utf32_to_keysym(c as u32)),
                     };
-                    self.tap_key(&name, &[])?;
+                    if self.tap_key(&name, &[]).is_err() {
+                        missing.push(ch);
+                    }
+                }
+                if !missing.is_empty() {
+                    self.dirty = true;
+                    return Err(format!("not on the keyboard layout, left out: {missing}"));
                 }
             }
         }

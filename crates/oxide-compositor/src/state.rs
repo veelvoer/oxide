@@ -47,6 +47,16 @@ use crate::{
     shaders::Shaders,
 };
 
+/// A program the console is starting.
+#[derive(Debug, Clone, Copy)]
+pub struct ConsoleLaunch {
+    /// its windows are recognised until then
+    pub until: std::time::Instant,
+    pub game: bool,
+    /// its first window has opened
+    pub opened: bool,
+}
+
 pub struct Win {
     /// started from the console (or in the console session): fullscreen, and the Guide button opens the console
     pub from_console: bool,
@@ -265,7 +275,11 @@ pub struct Oxide {
     /// a program started from the console is open (outside the console session): the console comes back when it closes
     pub console_mode: bool,
     /// a program the console is starting: until when its windows are recognised, and whether it is a game
-    pub console_launch: Option<(std::time::Instant, bool)>,
+    pub console_launch: Option<ConsoleLaunch>,
+    /// a retry of a failed frame is waiting (see drm.rs)
+    pub redraw_retry: bool,
+    /// a timer that sends waiting state to busy subscribers is running (see ipc.rs)
+    pub flush_armed: bool,
     /// the Super overlay (bar, workspaces, hints) was asked for with a button and shows until then
     pub overlay_until: Option<std::time::Instant>,
     pub desk_hidden: Vec<(smithay::desktop::Window, u32)>,
@@ -528,6 +542,8 @@ impl Oxide {
             empty_since: None,
             console_mode: false,
             console_launch: None,
+            redraw_retry: false,
+            flush_armed: false,
             overlay_until: None,
             desk_hidden: vec![],
             cycle: None,
