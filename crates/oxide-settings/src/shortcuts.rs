@@ -107,6 +107,8 @@ fn friendly_exec(c: &str) -> Option<(&'static str, &'static str)> {
         ("oxide-ctl ipc shell toggleLauncher", "Open the app launcher", "apps"),
         ("oxide-ctl ipc shell toggleWindow", "Options for this window", "application-outline"),
         ("oxide-ctl ipc shell toggleClipboard", "Open clipboard history", "clipboard-text-outline"),
+        ("oxide-ctl ipc shell toggleNotifications", "Open notifications", "bell-ring-outline"),
+        ("oxide-ctl ipc shell toggleScreenshot", "Screenshot and recording panel", "monitor-screenshot"),
         ("oxide-ctl launcher", "Open the app launcher", "apps"),
         ("oxide-settings", "Open Settings", "cog-outline"),
         ("rofi -show drun", "App launcher (rofi)", "apps"),

@@ -445,6 +445,15 @@ arg = "ctrl+Right"
 
 [[bind]]
 mods = "SUPER+SHIFT"
+key = "n"
+desc = "Notifications"
+
+[bind.action]
+type = "exec"
+arg = "oxide-ctl ipc shell toggleNotifications"
+
+[[bind]]
+mods = "SUPER+SHIFT"
 key = "v"
 desc = "Clipboard history"
 
@@ -477,7 +486,16 @@ desc = "Screenshot of an area (copied)"
 
 [bind.action]
 type = "exec"
-arg = 'grim -g "$(slurp)" - | wl-copy'
+arg = 'a=$(slurp) && f=$(mktemp) && { grim -g "$a" "$f" && wl-copy -t image/png < "$f"; rm -f "$f"; }'
+
+[[bind]]
+mods = "SHIFT"
+key = "Print"
+desc = "Screenshot and recording panel"
+
+[bind.action]
+type = "exec"
+arg = "oxide-ctl ipc shell toggleScreenshot"
 
 [[bind]]
 mods = "SUPER"
@@ -795,6 +813,30 @@ desc = "Reload the settings"
 
 [bind.action]
 type = "reload_config"
+
+[[bind]]
+mods = "SUPER+ALT"
+key = "equal"
+desc = "Zoom the screen in"
+
+[bind.action]
+type = "zoom_in"
+
+[[bind]]
+mods = "SUPER+ALT"
+key = "minus"
+desc = "Zoom the screen out"
+
+[bind.action]
+type = "zoom_out"
+
+[[bind]]
+mods = "SUPER"
+key = "0"
+desc = "Turn the screen zoom off"
+
+[bind.action]
+type = "zoom_reset"
 
 [[bind]]
 mods = "SUPER+SHIFT"
@@ -1207,3 +1249,10 @@ idle_lock_ac = 10
 idle_suspend_battery = 15
 idle_suspend_ac = 0
 idle_inhibit_fullscreen = true
+
+[accessibility]
+sticky_keys = false
+slow_keys_ms = 0
+bounce_keys_ms = 0
+middle_click_paste = true
+zoom_step = 0.5

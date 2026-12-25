@@ -6,7 +6,8 @@ Pop {
     id: root
     required property var shell
     closeOnLeave: true
-    // keyboard: Escape closes, Up / Down move through the list, Enter opens the chosen one, Delete dismisses it
+    // keyboard: Escape closes, Up / Down move through the list, Enter opens the chosen one (its buttons are then a Tab away),
+    // Delete dismisses it
     wantsKeyboard: true
     onShownChanged: if (shown) { root.openUid = null; list.currentIndex = -1; list.forceActiveFocus(); }
     // made already open (PopLoader): onShownChanged does not run for the first value
@@ -49,15 +50,25 @@ Pop {
             keyNavigationEnabled: true
             currentIndex: -1
             highlightMoveDuration: Theme.fast
-            model: root.shell.allNotifications
+            model: ScriptModel { values: root.shell.allNotifications }
             Keys.onDeletePressed: if (currentIndex >= 0 && currentItem) root.shell.dismissNotification(currentItem.modelData.uid)
             Keys.onReturnPressed: if (currentIndex >= 0 && currentItem) root.toggleOpen(currentItem.modelData.uid)
+            // Tab goes into the buttons of the open row first, then on to the rest of the panel
+            Keys.onTabPressed: e => {
+                const row = currentItem;
+                e.accepted = !!row && row.open && [list, row].includes(list.Window.activeFocusItem) && row.focusButtons();
+            }
             Keys.onEnterPressed: if (currentIndex >= 0 && currentItem) root.toggleOpen(currentItem.modelData.uid)
             delegate: Item {
                 id: nrow
                 required property var modelData
                 required property int index
+                readonly property bool canOpen: modelData.canOpen || modelData.file !== ""
                 readonly property bool open: root.openUid !== null && root.openUid === modelData.uid
+                function focusButtons() {
+                    for (const c of buttons.children) if (c.visible && c.activeFocusOnTab) { c.forceActiveFocus(Qt.TabFocusReason); return true; }
+                    return false;
+                }
                 width: list.width
                 height: open ? Math.max(Theme.fit(70), texts.implicitHeight + 16) : Theme.fit(70)
                 Behavior on height { NumberAnimation { duration: Theme.normal; easing.type: Easing.OutCubic } }
@@ -76,11 +87,12 @@ Pop {
                     cursorShape: Qt.PointingHandCursor
                     onClicked: { list.currentIndex = nrow.index; root.toggleOpen(nrow.modelData.uid); }
                 }
+                NotificationPicture { id: picture; x: 6; y: Theme.fit(16); entry: nrow.modelData }
                 // app-provided text is shown as plain text: no markup, no images, no links
                 Column {
                     id: texts
-                    x: 4; y: 8
-                    width: parent.width - 8 - 34
+                    x: picture.x + picture.width + 10; y: 8
+                    width: parent.width - x - 38
                     spacing: 2
                     Txt { text: modelData.appName; textFormat: Text.PlainText; color: Theme.muted; font.pixelSize: Theme.textSmall }
                     Txt {
@@ -94,9 +106,27 @@ Pop {
                         elide: nrow.open ? Text.ElideNone : Text.ElideRight; wrapMode: nrow.open ? Text.Wrap : Text.NoWrap
                         color: Theme.muted; font.pixelSize: Theme.textSmall
                     }
+                    NotificationProgress { visible: modelData.progress >= 0 && (nrow.open || modelData.body === ""); width: parent.width; value: modelData.progress }
+                    // what the app offers, as long as it still listens
+                    Flow {
+                        id: buttons
+                        visible: nrow.open && (nrow.canOpen || modelData.actions.length > 0)
+                        width: parent.width
+                        spacing: 6
+                        topPadding: 4
+                        Chip { visible: nrow.canOpen; label: "Open"; onClicked: { root.dismissed(); root.shell.notifications.activate(nrow.modelData); } }
+                        Repeater {
+                            model: nrow.open ? nrow.modelData.actions : []
+                            Chip {
+                                required property var modelData
+                                label: modelData.text
+                                onClicked: root.shell.notifications.invoke(nrow.modelData, modelData.id)
+                            }
+                        }
+                    }
                 }
                 IconButton {
-                    anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                    anchors { right: parent.right; top: parent.top; topMargin: (Theme.fit(70) - height) / 2 }
                     icon: "close"
                     tip: "Remove"
                     onClicked: root.shell.dismissNotification(modelData.uid)
