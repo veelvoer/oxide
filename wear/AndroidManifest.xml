@@ -40,6 +40,9 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- brings the app back after Android made its window anew (see OxideActivity.onDestroy) -->
+        <activity android:name="dev.oxide.remote.RestartActivity" android:process=":restart" android:exported="false" android:excludeFromRecents="true" android:noHistory="true"
+            android:taskAffinity="" android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <receiver android:name="dev.oxide.remote.InstallReceiver" android:exported="false" />
         <service android:name="dev.oxide.remote.GyroService" android:exported="false" android:foregroundServiceType="connectedDevice" />
     </application>

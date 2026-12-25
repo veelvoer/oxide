@@ -31,6 +31,11 @@ open_app; shot 1-open; check_open "first start"
 close_app; check_log "close"
 open_app; shot 2-reopened; check_open "start after close"; check_log "reopen"
 
+say "new wallpaper colors while the app is open: Android makes its window anew"
+OLD=$(app_pid)
+sh_ "settings put secure theme_customization_overlay_packages '{\"android.theme.customization.system_palette\":\"FF5722\",\"android.theme.customization.accent_color\":\"FF5722\",\"android.theme.customization.color_source\":\"preset\"}'"; sleep 12
+echo "process before: $OLD, after: $(app_pid)"; shot 2b-new-colors; check_open "after new colors"; check_log "new colors"
+
 say "back on the first screen, then open again"
 sh_ input keyevent KEYCODE_BACK; sleep 3
 case "$(top)" in *$PKG*) bad "back did not leave the app";; esac
@@ -94,5 +99,5 @@ shot 11-clip-tile; case "$(top)" in *ClipActivity*) bad "the clipboard activity 
 sh_ "cmd statusbar add-tile $PKG/.ClipTileService"; sleep 1
 sh_ "cmd statusbar click-tile $PKG/.ClipTileService"; sleep 4
 shot 12-tile; check_log "clipboard"
-[ $FAIL = 0 ] && say "all good"
+[ $FAIL = 0 ] && say "all good" || { say "log"; adb logcat -d -b system,main,events </dev/null | tr -d '\r' | grep -E "$PKG|am_(kill|proc|crash|anr|relaunch|destroy|finish)|wm_(relaunch|destroy|finish)" | grep -v "chatty" | tail -40 | cut -c1-220; }
 exit $FAIL
