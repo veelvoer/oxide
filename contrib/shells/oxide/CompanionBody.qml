@@ -190,10 +190,11 @@ Item {
         lastSX = p.x; lastSY = p.y; haveLast = true;
         if (Math.abs(ex) + Math.abs(ey) > 0.01) {
             busy = true;
-            tiltv += ex * 16;
-            antv += -ex * 8;
-            lx -= ex * 0.5; ly -= ey * 0.5; rx -= ex * 0.5; ry -= ey * 0.5;
-            lvx -= ex * 4; rvx -= ex * 4;
+            // (at the board it moves with the pen all the time: calmly, and the hand on the pen stays where it is)
+            const atPen = current === "draw";
+            tiltv += ex * (atPen ? 2.5 : 16);
+            antv += -ex * (atPen ? 4 : 8);
+            if (!atPen) { lx -= ex * 0.5; ly -= ey * 0.5; rx -= ex * 0.5; ry -= ey * 0.5; lvx -= ex * 4; rvx -= ex * 4; }
         }
         // gravity and the floor
         if (by > 0 || bvy !== 0) {
@@ -497,6 +498,17 @@ Item {
         ttilt = Math.max(-8, Math.min(8, dx / 34));
         aimX = Math.cos(ang); aimY = Math.sin(ang); aim = 1;
         jump(170);
+        wake();
+    }
+    // drawing: a hand holds the pen (the pen itself is on the page) at (px, py) and stays with it; stopPoint() lowers it
+    function drawAt(px, py) {
+        const dx = px - cx, dy = py - cy, d = Math.hypot(dx, dy) || 1, k = Math.min(1, 125 / d), right = dx >= 0;
+        if (!pointing || current !== "draw") { queue = []; seq.stop(); prop = ""; pointing = true; busyGesture = true; current = "draw"; }
+        const hx = dx * k, hy = dy * k;
+        if (right) { trx = hx; tryy = hy; trr = 20; trs = 1; trf = 0; rx += (cx + bx + hx - rx) * 0.8; ry += (cy - by + hy - ry) * 0.8; rvx = 0; rvy = 0; handL(-46, 12); }
+        else { tlx = hx; tly = hy; tlr = 20; tls = 1; tlf = 0; lx += (cx + bx + hx - lx) * 0.8; ly += (cy - by + hy - ly) * 0.8; lvx = 0; lvy = 0; handR(46, 12); }
+        ttilt = Math.max(-7, Math.min(7, dx / 14));
+        aimX = dx / d; aimY = dy / d; aim = 1;
         wake();
     }
     // it starts pointing again somewhere else: the old aim is dropped without going back to the rest pose

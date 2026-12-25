@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.44.0
+
+### The mascot draws and explains, like a teacher at a whiteboard
+
+* **Ask "how does ... work?"** and it walks to a board, takes a pen and draws stroke by stroke while it explains, one small step at a
+  time: handwriting, arrows, shapes, waves, formulas, real drawings.
+* **"Draw me a ..."** works too, and it can draw **straight on your screen**: a ring around the button you need, an arrow, a note.
+* **You set the pace:** back, pause, next, show again, read aloud. **Ask** something in between: it draws the answer and then goes on
+  with the lesson.
+* Save a drawing as a picture; move the board by its top.
+
+How to use it: [docs/COMPANION.md](docs/COMPANION.md).
+
+**How much of this was tried.** A whole lesson about quantum computers, a question in between, a free drawing, drawing on the screen,
+light and dark, reading aloud (with a stand-in for the voice) and saving, in a test session. The lesson was written beforehand: how well
+a real model draws and explains was not tried yet.
+
 ## 0.43.0
 
 ### The assistant can do anything you can do at your computer

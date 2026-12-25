@@ -3,12 +3,13 @@
 //! It is a small long-running process driven over stdin/stdout with JSON lines, so any Quickshell
 //! (or other) UI can embed it. See `contrib/shells/oxide/AIClient.qml` for a client.
 //!
-//! stdin  (UI -> agent):  {"type":"user","text":"..."} | {"type":"confirm_reply","id":N,"allow":bool}
+//! stdin  (UI -> agent):  {"type":"user","text":"...","board":"what is drawn now"} | {"type":"confirm_reply","id":N,"allow":bool}
 //!                        | {"type":"cancel"} | {"type":"reset"} | {"type":"reload"}
 //! stdout (agent -> UI):  ready, turn_start, assistant_start, text_delta, assistant_end, thinking,
 //!                        tool_start, confirm, tool_result, usage, done, error  (one JSON object per line)
 mod api;
 mod browser;
+mod draw;
 mod jobs;
 mod mcp;
 mod schedule;
@@ -40,7 +41,8 @@ pub fn emit(v: Value) {
 }
 
 pub enum Incoming {
-    User(String),
+    /// the request, and what the mascot's drawing board shows
+    User(String, String),
     /// `all`: also what else this request needs (not what is risky)
     Confirm { id: u64, allow: bool, all: bool },
     /// the answer to a question of the `ask` tool
@@ -186,7 +188,7 @@ impl Agent {
     }
 
     /// `planned`: it was not typed now, the user may be away.
-    fn run_turn(&mut self, text: String, planned: bool) {
+    fn run_turn(&mut self, text: String, planned: bool, board: &str) {
         self.cancel.store(false, Ordering::SeqCst);
         self.unattended = planned;
         self.trusted = false;
@@ -213,6 +215,10 @@ impl Agent {
         let reply_start = self.messages.len() + 1;
         // what the desktop looks like now goes along, so the user never has to explain it
         let mut ctx = desktop::context();
+        if !board.is_empty() {
+            ctx.push_str("\n[board] ");
+            ctx.push_str(board);
+        }
         // what they know about the user that matches this request (a handful of short lines, not the whole memory)
         let rel = memory::relevant(&text, 6);
         if !rel.is_empty() {
@@ -323,7 +329,7 @@ fn main() {
         for line in std::io::stdin().lock().lines().map_while(Result::ok) {
             let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
             let msg = match v["type"].as_str() {
-                Some("user") => Incoming::User(v["text"].as_str().unwrap_or("").to_string()),
+                Some("user") => Incoming::User(v["text"].as_str().unwrap_or("").to_string(), v["board"].as_str().unwrap_or("").chars().take(600).collect()),
                 Some("confirm_reply") => Incoming::Confirm { id: v["id"].as_u64().unwrap_or(0), allow: v["allow"].as_bool().unwrap_or(false), all: v["all"].as_bool().unwrap_or(false) },
                 Some("answer") => Incoming::Answer { id: v["id"].as_u64().unwrap_or(0), text: v["text"].as_str().map(str::to_string) },
                 Some("cancel") => {
@@ -371,8 +377,8 @@ fn main() {
         };
         match msg {
             Incoming::Quit => break,
-            Incoming::User(text) if !text.trim().is_empty() => agent.run_turn(text, false),
-            Incoming::Task(text) => agent.run_turn(text, true),
+            Incoming::User(text, board) if !text.trim().is_empty() => agent.run_turn(text, false, &board),
+            Incoming::Task(text) => agent.run_turn(text, true, ""),
             Incoming::Reset => {
                 memory::chat_clear();
                 agent.messages.clear();

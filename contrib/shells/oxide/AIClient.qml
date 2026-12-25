@@ -36,6 +36,8 @@ Item {
     property bool gaveUp: false
     // the companion (see Companion.qml): panels to draw, mood changes, the to-do list
     signal panel(var spec)
+    signal sketch(var spec)
+    property string boardNote: ""            // what the mascot's drawing board shows now (goes along with a request)
     signal companionCue(var cue)
     signal tasksChanged(var items)
     signal turnDone(string reply, bool byVoice)
@@ -56,7 +58,7 @@ Item {
         messages.append(blank({ "kind": "user", "text": t }));
         busy = true;
         thinking = true;
-        proc.write(JSON.stringify({ "type": "user", "text": t }) + "\n");
+        proc.write(JSON.stringify({ "type": "user", "text": t, "board": boardNote }) + "\n");
     }
     // the answer to a question (kind "tool", status "ask"); null: no answer
     function answer(id, text) {
@@ -200,6 +202,9 @@ Item {
             break;
         case "show":
             panel(ev.spec);
+            break;
+        case "draw":
+            sketch(ev.spec);
             break;
         case "companion":
             companionCue(ev);
