@@ -223,11 +223,18 @@ pub enum Opened {
 }
 
 fn refuse(c: &mut TcpStream, reason: &str) -> std::io::Result<Opened> {
-    write_hello(c, &Hello::Refused { reason: reason.into() })?;
+    write_hello(c, &Hello::Refused { reason: reason.into(), pc_id: String::new() })?;
     Ok(Opened::Done)
 }
 
-/// Run the handshake on a new connection. `local`: it comes from the local network (pairing is only allowed there).
+/// Refuse a session, saying which PC this is: the phone then knows whether its own PC said no, or another one that has
+/// this address now.
+fn refuse_session(c: &mut TcpStream, host: &impl PcHost, reason: &str) -> std::io::Result<Opened> {
+    write_hello(c, &Hello::Refused { reason: reason.into(), pc_id: host.pc().0 })?;
+    Ok(Opened::Done)
+}
+
+/// Run the handshake on a new connection. `local`:it comes from the local network (pairing is only allowed there).
 pub fn accept(c: &mut TcpStream, local: bool, pairing: &Mutex<Pairing>, host: &impl PcHost) -> std::io::Result<Opened> {
     c.set_read_timeout(Some(HELLO_TIMEOUT))?;
     c.set_write_timeout(Some(HELLO_TIMEOUT))?;
@@ -367,8 +374,8 @@ fn pair_v1(c: &mut TcpStream, pairing: &Mutex<Pairing>, host: &impl PcHost, phon
 }
 
 fn open_session(c: &mut TcpStream, host: &impl PcHost, phone_id: &str, nonce: &str) -> std::io::Result<Opened> {
-    let Some(ltk) = host.ltk(phone_id) else { return refuse(c, REFUSE_NOT_PAIRED) };
-    let Some(phone_nonce) = unhex(nonce).filter(|n| (16..=64).contains(&n.len())) else { return refuse(c, "bad nonce") };
+    let Some(ltk) = host.ltk(phone_id) else { return refuse_session(c, host, REFUSE_NOT_PAIRED) };
+    let Some(phone_nonce) = unhex(nonce).filter(|n| (16..=64).contains(&n.len())) else { return refuse_session(c, host, "bad nonce") };
     let pc_nonce = random::<16>();
     let (pc_id, pc_name) = host.pc();
     let kc = crate::session_confirm(&ltk, &phone_nonce, &pc_nonce);
@@ -390,8 +397,8 @@ fn open_session(c: &mut TcpStream, host: &impl PcHost, phone_id: &str, nonce: &s
 /// Why the phone could not open a session.
 #[derive(Debug, PartialEq)]
 pub enum SessionError {
-    /// the PC said no (not paired any more, ...): do not try again by itself
-    Refused(String),
+    /// a PC said no (not paired any more, ...); `pc_id`: which one (empty: an older Oxide, which does not tell)
+    Refused { reason: String, pc_id: String },
     /// the answer did not prove the long-term key: someone else is at this address (or the PC's Oxide is too old)
     Impostor,
     /// the network: worth trying again
@@ -401,7 +408,7 @@ pub enum SessionError {
 impl SessionError {
     pub fn message(&self) -> String {
         match self {
-            SessionError::Refused(r) => r.clone(),
+            SessionError::Refused { reason, .. } => reason.clone(),
             SessionError::Impostor => "Another device answered at this PC's address. (If the PC runs an old Oxide, update it.)".into(),
             SessionError::Io(e) => format!("Connection lost: {e}"),
         }
@@ -424,7 +431,7 @@ pub fn session_client(c: &mut (impl Read + Write), phone_id: &str, ltk: &[u8; 32
     write_hello(c, &Hello::Hello { phone_id: phone_id.into(), nonce: hex(&nonce) }).map_err(io)?;
     let (pc_nonce, pc_name, pc_id, mac) = match read_hello(c).map_err(io)? {
         Hello::HelloOk { nonce, pc_name, pc_id, mac } => (unhex(&nonce).ok_or(SessionError::Impostor)?, pc_name, pc_id, mac),
-        Hello::Refused { reason } => return Err(SessionError::Refused(reason)),
+        Hello::Refused { reason, pc_id } => return Err(SessionError::Refused { reason, pc_id }),
         _ => return Err(SessionError::Impostor),
     };
     let kc = crate::session_confirm(ltk, &nonce, &pc_nonce);
@@ -471,7 +478,7 @@ pub fn pair_client(c: &mut (impl Read + Write), phone_id: &str, phone_name: &str
     write_hello(c, &Hello::PairHello2 { phone_id: phone_id.into(), phone_name: phone_name.into(), nonce: hex(&nonce_p), mode: mode.into() }).map_err(io)?;
     let (pc_id, pc_name, nonce_c, y_c) = match read_hello(c).map_err(io)? {
         Hello::PairChallenge2 { pc_id, pc_name, nonce, y } => (pc_id, pc_name, nonce, y),
-        Hello::Refused { reason } => return Err(reason),
+        Hello::Refused { reason, .. } => return Err(reason),
         _ => return Err("This PC runs an old Oxide version. Update Oxide on the PC.".into()),
     };
     // the QR code named the PC: another one answering at that address is not it
@@ -487,7 +494,7 @@ pub fn pair_client(c: &mut (impl Read + Write), phone_id: &str, phone_name: &str
             Some(ltk) => Ok(Paired { pc_id, pc_name, macs, ltk }),
             None => Err("The PC could not prove it knows the code. Pairing stopped.".into()),
         },
-        Hello::Refused { reason } => Err(reason),
+        Hello::Refused { reason, .. } => Err(reason),
         _ => Err("unexpected answer".into()),
     }
 }
@@ -586,7 +593,7 @@ mod tests {
         pairing.lock().unwrap().start();
         let mut c = TcpStream::connect(("127.0.0.1", port)).unwrap();
         write_hello(&mut c, &Hello::PairHello { phone_id: "old".into(), phone_name: "Old".into(), epk: hex(&[9u8; 32]) }).unwrap();
-        assert_eq!(read_hello(&mut c).unwrap(), Hello::Refused { reason: REFUSE_LEGACY.into() });
+        assert_eq!(read_hello(&mut c).unwrap(), Hello::Refused { reason: REFUSE_LEGACY.into(), pc_id: String::new() });
     }
 
     #[test]
@@ -604,7 +611,7 @@ mod tests {
         assert_eq!(session_client(&mut c, "phone1", &[7u8; 32]).err(), Some(SessionError::Impostor));
         // an unknown phone is refused
         let mut c = TcpStream::connect(("127.0.0.1", port)).unwrap();
-        assert!(matches!(session_client(&mut c, "nobody", &p.ltk).err(), Some(SessionError::Refused(_))));
+        assert!(matches!(session_client(&mut c, "nobody", &p.ltk).err(), Some(SessionError::Refused { pc_id, .. }) if pc_id == "pcid"));
         let _ = host;
     }
 
