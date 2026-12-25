@@ -1,7 +1,9 @@
 //! Clipboard history: `oxide-ctl clip watch|add|add-image|list|copy|delete|pin|clear`.
 //! Entries are plain files in ~/.local/share/oxide/clipboard (`<ms>.txt` or `<ms>.png`, plus `<ms>.pin` when pinned).
-use std::io::Read;
-use std::path::PathBuf;
+//! What was copied is private: only the user can open the folder (0700) and the files (0600).
+use std::io::{Read, Write};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 const MAX_TEXT: usize = 1 << 20;
@@ -51,12 +53,42 @@ fn file(e: &Entry) -> PathBuf {
     dir().join(format!("{}.{}", e.id, if e.image { "png" } else { "txt" }))
 }
 
-fn secret_offered() -> bool {
-    Command::new("wl-paste")
-        .arg("--list-types")
-        .output()
-        .map(|o| String::from_utf8_lossy(&o.stdout).contains("x-kde-passwordManagerHint"))
-        .unwrap_or(false)
+/// May this clip be stored? `state` is $CLIPBOARD_STATE, which newer `wl-paste --watch` sets for the clip it hands over
+/// ("sensitive" for a password); `types` is what `wl-paste --list-types` said (None: it failed). When the types are
+/// not known the clip is not stored: a password manager may just have taken its password back.
+fn may_store(state: Option<&str>, types: Option<&str>) -> bool {
+    if state.is_some_and(|s| s != "data") {
+        return false;
+    }
+    types.is_some_and(|t| !t.trim().is_empty() && !t.to_ascii_lowercase().contains("x-kde-passwordmanagerhint"))
+}
+
+fn storable() -> bool {
+    let types = Command::new("wl-paste").arg("--list-types").output().ok().filter(|o| o.status.success());
+    let types = types.map(|o| String::from_utf8_lossy(&o.stdout).into_owned());
+    may_store(std::env::var("CLIPBOARD_STATE").ok().as_deref(), types.as_deref())
+}
+
+/// The folder and everything in it: only for the user. Also repairs what older versions left readable for others.
+fn make_private(dir: &Path) {
+    let _ = std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir);
+    let fix = |p: &Path, mode: u32| {
+        // links are left alone: changing them would change the file they point to
+        let Ok(m) = std::fs::symlink_metadata(p) else { return };
+        if !m.file_type().is_symlink() && m.permissions().mode() & 0o777 != mode {
+            let _ = std::fs::set_permissions(p, std::fs::Permissions::from_mode(mode));
+        }
+    };
+    fix(dir, 0o700);
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        if e.file_type().is_ok_and(|t| t.is_file()) {
+            fix(&e.path(), 0o600);
+        }
+    }
+}
+
+fn write_private(p: &Path, data: &[u8]) -> std::io::Result<()> {
+    std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(p)?.write_all(data)
 }
 
 fn remove(e: &Entry) {
@@ -74,10 +106,10 @@ fn add(image: bool) {
     if !image && String::from_utf8_lossy(&data).trim().is_empty() {
         return;
     }
-    if secret_offered() {
+    if !storable() {
         return;
     }
-    let _ = std::fs::create_dir_all(dir());
+    make_private(&dir());
     let all = entries();
     // an identical entry moves to the top instead of being stored twice (a pin is kept)
     for e in all.iter().filter(|e| e.image == image) {
@@ -100,9 +132,9 @@ fn add(image: bool) {
 fn write_new(data: &[u8], image: bool, pinned: bool) {
     let id = now_ms().to_string();
     let ext = if image { "png" } else { "txt" };
-    let _ = std::fs::write(dir().join(format!("{id}.{ext}")), data);
+    let _ = write_private(&dir().join(format!("{id}.{ext}")), data);
     if pinned {
-        let _ = std::fs::write(dir().join(format!("{id}.pin")), b"");
+        let _ = write_private(&dir().join(format!("{id}.pin")), b"");
     }
 }
 
@@ -156,6 +188,7 @@ fn copy(id: &str) {
 
 /// Run the two `wl-paste --watch` helpers and restart them if they stop.
 fn watch() -> ! {
+    make_private(&dir());
     let me = std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|_| "oxide-ctl".into());
     let spawn = |kind: &str, sub: &str| {
         Command::new("wl-paste")
@@ -215,7 +248,7 @@ pub fn run(args: &[String]) -> ! {
                 if e.pinned {
                     let _ = std::fs::remove_file(p);
                 } else {
-                    let _ = std::fs::write(p, b"");
+                    let _ = write_private(&p, b"");
                 }
             }
         }
@@ -230,4 +263,39 @@ pub fn run(args: &[String]) -> ! {
         }
     }
     std::process::exit(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn passwords_are_never_stored() {
+        assert!(may_store(None, Some("text/plain\nUTF8_STRING\n")));
+        assert!(may_store(Some("data"), Some("text/plain\n")));
+        assert!(!may_store(Some("data"), Some("text/plain\nx-kde-passwordManagerHint\n")));
+        // the password was already replaced by something harmless, but this clip was the password
+        assert!(!may_store(Some("sensitive"), Some("text/plain\n")));
+        // it is gone again, or wl-paste failed: not known, not stored
+        assert!(!may_store(None, Some("")));
+        assert!(!may_store(None, None));
+    }
+
+    #[test]
+    fn the_history_is_private_and_old_files_are_repaired() {
+        let d = std::env::temp_dir().join(format!("oxide-clip-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let old = d.join("1.txt");
+        std::fs::write(&old, "old").unwrap();
+        std::fs::set_permissions(&old, std::fs::Permissions::from_mode(0o644)).unwrap();
+        make_private(&d);
+        let new = d.join("2.txt");
+        write_private(&new, b"new").unwrap();
+        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!((mode(&d), mode(&old), mode(&new)), (0o700, 0o600, 0o600));
+        assert_eq!(std::fs::read_to_string(&old).unwrap(), "old");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
 }
