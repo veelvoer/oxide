@@ -80,6 +80,8 @@ pub struct Agent {
     pub context: u64,
     /// tasks that came up while another request ran
     later: std::collections::VecDeque<String>,
+    /// the shell is gone: end after what is running
+    quit: bool,
     /// dollars spent by background learning, added to the total at the next request
     pub bg_usd: Arc<std::sync::Mutex<f64>>,
     learning: Option<std::thread::JoinHandle<()>>,
@@ -87,7 +89,7 @@ pub struct Agent {
 
 impl Agent {
     fn new(rx: Receiver<Incoming>, cancel: Arc<AtomicBool>) -> Self {
-        Self { cfg: AiConfig::load(), rx, cancel, messages: vec![], next_id: 1, turn_usd: 0.0, total_usd: 0.0, trace: vec![], no_cache: false, no_web: false, no_effort: false, no_thinking: false, tainted: false, trusted: false, allowed: Default::default(), unattended: false, context: 0, later: Default::default(), bg_usd: Arc::new(std::sync::Mutex::new(0.0)), learning: None }
+        Self { cfg: AiConfig::load(), rx, cancel, messages: vec![], next_id: 1, turn_usd: 0.0, total_usd: 0.0, trace: vec![], no_cache: false, no_web: false, no_effort: false, no_thinking: false, tainted: false, trusted: false, allowed: Default::default(), unattended: false, context: 0, later: Default::default(), quit: false, bg_usd: Arc::new(std::sync::Mutex::new(0.0)), learning: None }
     }
 
     pub fn id(&mut self) -> u64 {
@@ -139,6 +141,11 @@ impl Agent {
                     match m {
                         Incoming::Reset => {
                             self.messages.clear();
+                            return Err(true);
+                        }
+                        // the shell is gone: nobody will answer, and the main loop must hear of it too
+                        Incoming::Quit => {
+                            self.quit = true;
                             return Err(true);
                         }
                         // not lost: done after this request
@@ -334,7 +341,8 @@ fn main() {
                 return;
             }
         }
-        // the shell is gone
+        // the shell is gone: stop what is running, then end
+        cancel2.store(true, Ordering::SeqCst);
         let _ = tx.send(Incoming::Quit);
     });
     watch_the_clock(tx2);
@@ -353,7 +361,7 @@ fn main() {
         }
         api::repair(&mut agent.messages);
     }
-    loop {
+    while !agent.quit {
         let msg = match agent.later.pop_front() {
             Some(t) => Incoming::Task(t),
             None => match agent.rx.recv() {

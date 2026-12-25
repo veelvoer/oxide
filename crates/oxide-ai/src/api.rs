@@ -1108,6 +1108,7 @@ mod tests {
             unattended: false,
             context: 0,
             later: Default::default(),
+            quit: false,
             bg_usd: Default::default(),
             learning: None,
         }
