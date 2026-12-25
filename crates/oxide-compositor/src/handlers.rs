@@ -273,14 +273,55 @@ impl XdgShellHandler for Oxide {
         }
     }
 
-    fn fullscreen_request(&mut self, surface: ToplevelSurface, _output: Option<wl_output::WlOutput>) {
+    fn fullscreen_request(&mut self, surface: ToplevelSurface, output: Option<wl_output::WlOutput>) {
+        // the screen the program asks for: the workspace that is shown there
+        let ws = output.as_ref().and_then(Output::from_resource).and_then(|o| self.monitors.iter().find(|m| m.output == o)).map(|m| m.ws);
         if let Some(i) = self.window_for_surface(surface.wl_surface()).and_then(|w| self.win_idx(&w)) {
+            if let Some(ws) = ws.filter(|_| self.wins[i].ws < oxide_config::SPECIAL_WS) {
+                self.wins[i].ws = ws;
+            }
             self.wins[i].fullscreen = true;
             self.arrange();
+        } else {
+            // asked before the window is there (many games): it opens fullscreen
+            self.early_fullscreen.retain(|(s, _)| s.is_alive() && s != surface.wl_surface());
+            self.early_fullscreen.push((surface.wl_surface().clone(), ws));
+        }
+    }
+
+    fn move_request(&mut self, surface: ToplevelSurface, _seat: wl_seat::WlSeat, serial: Serial) {
+        if let Some(w) = self.window_for_surface(surface.wl_surface()) {
+            self.client_drag(w, Some(serial), None);
+        }
+    }
+
+    fn resize_request(&mut self, surface: ToplevelSurface, _seat: wl_seat::WlSeat, serial: Serial, edges: smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::ResizeEdge) {
+        use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::ResizeEdge as E;
+        // 1 left, 2 right, 4 top, 8 bottom
+        let e = match edges {
+            E::Top => 4,
+            E::Bottom => 8,
+            E::Left => 1,
+            E::Right => 2,
+            E::TopLeft => 5,
+            E::TopRight => 6,
+            E::BottomLeft => 9,
+            E::BottomRight => 10,
+            _ => return,
+        };
+        if let Some(w) = self.window_for_surface(surface.wl_surface()) {
+            self.client_drag(w, Some(serial), Some(e));
+        }
+    }
+
+    fn minimize_request(&mut self, surface: ToplevelSurface) {
+        if let Some(i) = self.window_for_surface(surface.wl_surface()).and_then(|w| self.win_idx(&w)) {
+            let _ = self.window_op(self.wins[i].uid, "minimize", None, None);
         }
     }
 
     fn unfullscreen_request(&mut self, surface: ToplevelSurface) {
+        self.early_fullscreen.retain(|(s, _)| s != surface.wl_surface());
         if let Some(i) = self.window_for_surface(surface.wl_surface()).and_then(|w| self.win_idx(&w)) {
             self.wins[i].fullscreen = false;
             self.arrange();
@@ -288,11 +329,18 @@ impl XdgShellHandler for Oxide {
     }
 
     fn maximize_request(&mut self, surface: ToplevelSurface) {
-        // tiling: ignore, but answer with a configure so the client does not hang
+        // a floating window fills the screen; tiled ones have their place already (and many programs ask for this at every start).
+        // Answered with a configure either way, or the client hangs
+        if let Some(i) = self.window_for_surface(surface.wl_surface()).and_then(|w| self.win_idx(&w)) {
+            self.set_maximized(i, true);
+        }
         surface.send_pending_configure();
     }
 
     fn unmaximize_request(&mut self, surface: ToplevelSurface) {
+        if let Some(i) = self.window_for_surface(surface.wl_surface()).and_then(|w| self.win_idx(&w)) {
+            self.set_maximized(i, false);
+        }
         surface.send_pending_configure();
     }
 }
@@ -300,7 +348,20 @@ impl XdgShellHandler for Oxide {
 impl Oxide {
     fn unconstrain_popup(&self, popup: &PopupSurface) {
         let Ok(root) = find_popup_root_surface(&PopupKind::Xdg(popup.clone())) else { return };
-        let Some(window) = self.window_for_surface(&root) else { return };
+        let Some(window) = self.window_for_surface(&root) else {
+            // a menu of a panel: kept on the panel's screen
+            for m in &self.monitors {
+                let map = layer_map_for_output(&m.output);
+                let Some(g) = map.layer_for_surface(&root, WindowSurfaceType::TOPLEVEL).and_then(|l| map.layer_geometry(l)) else { continue };
+                let Some(size) = self.space.output_geometry(&m.output).map(|g| g.size) else { return };
+                let mut target = smithay::utils::Rectangle::new((0, 0).into(), size);
+                target.loc -= smithay::desktop::get_popup_toplevel_coords(&PopupKind::Xdg(popup.clone()));
+                target.loc -= g.loc;
+                popup.with_pending_state(|state| state.geometry = state.positioner.get_unconstrained_geometry(target));
+                return;
+            }
+            return;
+        };
         let Some(out) = self.monitors.get(self.focused_mon).map(|m| m.output.clone()) else { return };
         let Some(out_geo) = self.space.output_geometry(&out) else { return };
         let Some(win_geo) = self.space.element_geometry(&window) else { return };
@@ -425,6 +486,25 @@ impl SeatHandler for Oxide {
 
 impl SelectionHandler for Oxide {
     type SelectionUserData = ();
+
+    /// A Wayland program copied something: X11 programs are offered it too.
+    fn new_selection(&mut self, ty: smithay::wayland::selection::SelectionTarget, source: Option<smithay::wayland::selection::SelectionSource>, _seat: Seat<Self>) {
+        if let Some(xwm) = self.xwm.as_mut() {
+            if let Err(e) = xwm.new_selection(ty, source.map(|s| s.mime_types())) {
+                tracing::warn!("clipboard to X11: {e}");
+            }
+        }
+    }
+
+    /// A Wayland program pastes what an X11 program copied.
+    fn send_selection(&mut self, ty: smithay::wayland::selection::SelectionTarget, mime_type: String, fd: OwnedFd, _seat: Seat<Self>, _data: &()) {
+        let handle = self.loop_handle.clone();
+        if let Some(xwm) = self.xwm.as_mut() {
+            if let Err(e) = xwm.send_selection(ty, mime_type, fd, handle) {
+                tracing::warn!("clipboard from X11: {e}");
+            }
+        }
+    }
 }
 
 impl DataDeviceHandler for Oxide {
@@ -432,7 +512,16 @@ impl DataDeviceHandler for Oxide {
         &self.data_device_state
     }
 }
-impl ClientDndGrabHandler for Oxide {}
+impl ClientDndGrabHandler for Oxide {
+    fn started(&mut self, _source: Option<smithay::reexports::wayland_server::protocol::wl_data_source::WlDataSource>, icon: Option<WlSurface>, _seat: Seat<Self>) {
+        self.dnd_icon = icon;
+        self.dirty = true;
+    }
+    fn dropped(&mut self, _target: Option<WlSurface>, _validated: bool, _seat: Seat<Self>) {
+        self.dnd_icon = None;
+        self.dirty = true;
+    }
+}
 impl ServerDndGrabHandler for Oxide {
     fn send(&mut self, _mime_type: String, _fd: OwnedFd, _seat: Seat<Self>) {}
 }

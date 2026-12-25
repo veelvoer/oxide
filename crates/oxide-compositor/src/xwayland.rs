@@ -179,8 +179,21 @@ impl XwmHandler for Oxide {
         }
     }
 
-    fn maximize_request(&mut self, _xwm: XwmId, _window: X11Surface) {}
-    fn unmaximize_request(&mut self, _xwm: XwmId, _window: X11Surface) {}
+    fn maximize_request(&mut self, _xwm: XwmId, window: X11Surface) {
+        if let Some(i) = self.x11_win_idx(&window) {
+            self.set_maximized(i, true);
+        }
+    }
+    fn unmaximize_request(&mut self, _xwm: XwmId, window: X11Surface) {
+        if let Some(i) = self.x11_win_idx(&window) {
+            self.set_maximized(i, false);
+        }
+    }
+    fn minimize_request(&mut self, _xwm: XwmId, window: X11Surface) {
+        if let Some(i) = self.x11_win_idx(&window) {
+            let _ = self.window_op(self.wins[i].uid, "minimize", None, None);
+        }
+    }
 
     fn fullscreen_request(&mut self, _xwm: XwmId, window: X11Surface) {
         if let Some(i) = self.x11_win_idx(&window) {
@@ -196,8 +209,26 @@ impl XwmHandler for Oxide {
         }
     }
 
-    fn resize_request(&mut self, _xwm: XwmId, _window: X11Surface, _button: u32, _edges: ResizeEdge) {}
-    fn move_request(&mut self, _xwm: XwmId, _window: X11Surface, _button: u32) {}
+    fn resize_request(&mut self, _xwm: XwmId, window: X11Surface, _button: u32, edges: ResizeEdge) {
+        let e = match edges {
+            ResizeEdge::Top => 4,
+            ResizeEdge::Bottom => 8,
+            ResizeEdge::Left => 1,
+            ResizeEdge::Right => 2,
+            ResizeEdge::TopLeft => 5,
+            ResizeEdge::TopRight => 6,
+            ResizeEdge::BottomLeft => 9,
+            ResizeEdge::BottomRight => 10,
+        };
+        if let Some(i) = self.x11_win_idx(&window) {
+            self.client_drag(self.wins[i].window.clone(), None, Some(e));
+        }
+    }
+    fn move_request(&mut self, _xwm: XwmId, window: X11Surface, _button: u32) {
+        if let Some(i) = self.x11_win_idx(&window) {
+            self.client_drag(self.wins[i].window.clone(), None, None);
+        }
+    }
 
     fn allow_selection_access(&mut self, xwm: XwmId, _selection: SelectionTarget) -> bool {
         self.focus

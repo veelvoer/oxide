@@ -106,6 +106,17 @@ impl IdleInhibitHandler for Oxide {
 delegate_idle_inhibit!(Oxide);
 
 impl Oxide {
+    /// Does a visible window (or a panel) keep the PC awake? Hidden ones do not count, the protocol says so.
+    pub fn idle_inhibited(&self) -> bool {
+        self.idle_inhibitors.iter().filter(|s| s.is_alive()).any(|s| {
+            let mut root = s.clone();
+            while let Some(p) = smithay::wayland::compositor::get_parent(&root) {
+                root = p;
+            }
+            self.window_for_surface(&root).is_none_or(|w| self.win_idx(&w).is_some_and(|i| self.wins[i].visible))
+        })
+    }
+
     pub fn locked(&self) -> bool {
         self.lock.active
     }

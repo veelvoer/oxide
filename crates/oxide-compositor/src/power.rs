@@ -250,8 +250,10 @@ impl Oxide {
         let ac = on_ac();
         let (lock_min, susp_min) = if ac { (p.idle_lock_ac, p.idle_suspend_ac) } else { (p.idle_lock_battery, p.idle_suspend_battery) };
         let idle = self.last_input.elapsed();
+        // a program says it is being watched (a video, a presentation) and can be seen
+        let inhibited = self.idle_inhibited();
         let fullscreen = p.idle_inhibit_fullscreen && self.wins.iter().any(|w| w.fullscreen && w.visible);
-        if fullscreen || std::env::var_os("OXIDE_TEST").is_some() {
+        if fullscreen || inhibited || std::env::var_os("OXIDE_TEST").is_some() {
             return;
         }
         if susp_min > 0 && idle >= Duration::from_secs(susp_min as u64 * 60) && self.idle_suspended_at.is_none_or(|t| t.elapsed() > Duration::from_secs(60)) {

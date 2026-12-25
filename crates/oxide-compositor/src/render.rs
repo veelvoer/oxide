@@ -444,6 +444,16 @@ impl Oxide {
             }
         }
         let rel = pos - geo.loc.to_f64();
+        self.cursor_only(renderer, output, scale, rel, out);
+        // what is being dragged, under the pointer's arrow
+        if let Some(icon) = self.dnd_icon.as_ref().filter(|s| s.alive()) {
+            let loc = rel.to_physical(scale).to_i32_round();
+            let els: Vec<Surf> = render_elements_from_surface_tree(renderer, icon, loc, scale, 1.0, Kind::Unspecified);
+            out.extend(els.into_iter().map(OxideElement::from));
+        }
+    }
+
+    fn cursor_only(&mut self, renderer: &mut GlesRenderer, output: &Output, scale: Scale<f64>, rel: Point<f64, Logical>, out: &mut Vec<OxideElement>) {
         match &self.cursor_status {
             CursorImageStatus::Hidden => {}
             CursorImageStatus::Named(icon) => {

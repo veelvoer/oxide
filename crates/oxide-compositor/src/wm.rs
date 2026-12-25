@@ -228,6 +228,13 @@ impl Oxide {
         info!(app_id, title, ws, floating, "mapping window");
         self.next_uid += 1;
         let now = std::time::Instant::now();
+        let early = window.toplevel().and_then(|t| {
+            let i = self.early_fullscreen.iter().position(|(s, _)| s == t.wl_surface())?;
+            Some(self.early_fullscreen.swap_remove(i).1)
+        });
+        if let Some(Some(n)) = early {
+            ws = n;
+        }
         // the program the console just started: its first window, and what follows shortly after (a launcher, then the game).
         // Steam's own windows are not the game.
         let launch = self.console_launch.filter(|l| now < l.until && !(l.game && app_id.eq_ignore_ascii_case("steam")));
@@ -241,11 +248,12 @@ impl Oxide {
         self.wins.push(Win {
             from_console,
             pad_drives,
+            max_from: None,
             uid: self.next_uid,
             window: window.clone(),
             ws,
             floating,
-            fullscreen: from_console || recalled_full,
+            fullscreen: from_console || recalled_full || early.is_some(),
             float_geo: popup_geo.or(recalled_geo.map(|g| Rectangle::new((g[0], g[1]).into(), (g[2], g[3]).into()))),
             free: false,
             snap: None,
@@ -897,7 +905,7 @@ impl Oxide {
         let outer = win.rect;
         let inner_loc: Point<i32, Logical> = (outer.loc.x + b, outer.loc.y + b).into();
         let inner_size: Size<i32, Logical> = ((outer.size.w - 2 * b).max(1), (outer.size.h - 2 * b).max(1)).into();
-        let (tiled, fullscreen) = (win.tiled, win.fullscreen);
+        let (tiled, fullscreen, maximized) = (win.tiled, win.fullscreen, win.max_from.is_some());
         if let Some(x) = win.window.x11_surface() {
             let _ = x.set_fullscreen(fullscreen);
             let _ = x.configure(Rectangle::new(inner_loc, inner_size));
@@ -937,6 +945,11 @@ impl Oxide {
                     } else {
                         st.states.unset(s);
                     }
+                }
+                if maximized {
+                    st.states.set(TState::Maximized);
+                } else {
+                    st.states.unset(TState::Maximized);
                 }
                 if fullscreen {
                     st.states.set(TState::Fullscreen);
@@ -1425,6 +1438,30 @@ impl Oxide {
 
     /// One window, by uid (the assistant's hands): focus, close, float, tile, fullscreen, unfullscreen, maximize, minimize,
     /// restore, move_to_workspace, move, resize, place.
+    /// The maximize button of a floating window: it fills the usable area of its screen, again puts it back.
+    pub fn set_maximized(&mut self, i: usize, on: bool) {
+        if !self.wins[i].floating || self.wins[i].fullscreen || self.wins[i].max_from.is_some() == on {
+            return;
+        }
+        if on {
+            let Some(area) = self.shown_on(self.wins[i].ws).and_then(|mi| self.monitors.get(mi)).and_then(|m| {
+                let og = self.space.output_geometry(&m.output)?;
+                let zone = smithay::desktop::layer_map_for_output(&m.output).non_exclusive_zone();
+                Some(Rectangle::<i32, Logical>::new(og.loc + zone.loc, zone.size))
+            }) else { return };
+            self.wins[i].max_from = Some(self.wins[i].float_geo.or(Some(self.wins[i].rect)));
+            self.wins[i].float_geo = Some(area);
+        } else if let Some(before) = self.wins[i].max_from.take() {
+            self.wins[i].float_geo = before;
+        }
+        if self.config.general.floating_mode {
+            self.wins[i].free = true;
+        }
+        self.arrange();
+        let w = self.wins[i].window.clone();
+        self.space.raise_element(&w, true);
+    }
+
     pub fn window_op(&mut self, uid: u64, op: &str, workspace: Option<u32>, rect: Option<[i32; 4]>) -> Result<(), String> {
         let Some(i) = self.wins.iter().position(|w| w.uid == uid) else { return Err(format!("no window {uid} (it may have closed); ask oxide_state again")) };
         let win = self.wins[i].window.clone();

@@ -62,6 +62,8 @@ pub struct Win {
     pub from_console: bool,
     /// started from the console as an app, not a game: the controller drives it as keyboard and pointer
     pub pad_drives: bool,
+    /// maximized: where it was before
+    pub max_from: Option<Option<Rectangle<i32, Logical>>>,
     /// Lasts as long as the window does (see `WindowInfo::uid`).
     pub uid: u64,
     /// when it was mapped (an app that has just opened may take the focus; an old one may not)
@@ -280,6 +282,12 @@ pub struct Oxide {
     pub redraw_retry: bool,
     /// a timer that sends waiting state to busy subscribers is running (see ipc.rs)
     pub flush_armed: bool,
+    /// the picture that follows the pointer while something is dragged from one program to another
+    pub dnd_icon: Option<WlSurface>,
+    /// windows that asked for fullscreen before they were there, and the workspace of the screen they want
+    pub early_fullscreen: Vec<(WlSurface, Option<u32>)>,
+    /// the workspace each screen showed when it went away (unplugged, switched off): it comes back with it
+    pub monitor_ws: std::collections::HashMap<String, u32>,
     /// the Super overlay (bar, workspaces, hints) was asked for with a button and shows until then
     pub overlay_until: Option<std::time::Instant>,
     pub desk_hidden: Vec<(smithay::desktop::Window, u32)>,
@@ -544,6 +552,9 @@ impl Oxide {
             console_launch: None,
             redraw_retry: false,
             flush_armed: false,
+            dnd_icon: None,
+            early_fullscreen: vec![],
+            monitor_ws: Default::default(),
             overlay_until: None,
             desk_hidden: vec![],
             cycle: None,
@@ -864,7 +875,8 @@ impl Oxide {
             }
         }
         let used: Vec<u32> = self.monitors.iter().map(|m| m.ws).collect();
-        let ws = (1..).find(|n| !used.contains(n)).unwrap_or(1);
+        let before = self.monitor_ws.remove(&output.name()).filter(|w| !used.contains(w));
+        let ws = before.or_else(|| (1..).find(|n| !used.contains(n))).unwrap_or(1);
         self.monitors.push(Monitor { output, ws, prev_ws: ws, overlay: None, zoom: 1.0, zoom_anim: None });
     }
 
@@ -1014,6 +1026,9 @@ impl Oxide {
             if self.focused_mon > gone {
                 self.focused_mon -= 1;
             }
+        }
+        if let Some(m) = self.monitors.iter().find(|m| &m.output == output) {
+            self.monitor_ws.insert(output.name(), m.ws);
         }
         self.monitors.retain(|m| &m.output != output);
         if self.focused_mon >= self.monitors.len() {
