@@ -158,8 +158,12 @@ pings every 10 s and reconnects by itself (1, 2, 4, 8, 16, 30 s) when the link d
 
 While the PC is locked, `run` and compositor actions are refused unless this phone may unlock it (otherwise `run`
 could start `oxide-ctl unlock`). Permissions are checked on every message, so a change counts at once. A watch
-(through the phone) can only send pointer, keys, media and a few safe actions; never commands, the clipboard,
-unlocking or the screen.
+(through the phone) can only send pointer, keys, media and a few safe actions; never the clipboard, unlocking or the
+screen, and it cannot ask for a command to be run.
+
+*Control* is as much as sitting at the PC: who can press keys and click can also open a terminal and type a command in
+it. Turning *Run commands* off stops the direct way, not that one. For a phone or watch you do not fully trust, turn
+*Control* off too.
 
 **Forget** (*Settings → Phone → Paired phones*) deletes the phone's key and closes its open sessions at once. The PC
 keeps the keys in `~/.config/oxide/remote.json`, created readable only by you.

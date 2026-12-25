@@ -69,15 +69,31 @@ pub enum Need {
     Clipboard,
 }
 
-/// Compositor actions (`dispatch`, JSON `{"type": ...}`) that start programs.
-fn dispatch_need(json: Option<&str>) -> Need {
-    let t = json.and_then(|j| serde_json::from_str::<serde_json::Value>(j).ok()).and_then(|v| v["type"].as_str().map(str::to_string)).unwrap_or_default();
-    match t.as_str() {
+/// Window actions (`dispatch`, JSON `{"type": ...}`) that need no more than controlling the PC. A list of what is known to be
+/// harmless: everything else, also actions added later, needs the permission to run commands.
+const WINDOW_ACTIONS: &[&str] = &[
+    "close", "toggle_floating", "toggle_fullscreen", "toggle_pin", "focus_urgent", "toggle_above", "show_overlay", "console", "show_desktop", "focus_dir",
+    "move_dir", "workspace", "move_to_workspace", "workspace_rel", "workspace_existing", "move_to_workspace_rel", "toggle_special", "move_to_special",
+    "cycle_windows", "toggle_window_mode", "snap_window", "focus_monitor", "move_to_monitor", "cycle_layout", "grow_master", "shrink_master", "toggle_overview",
+    "set_profile", "show_shortcuts", "focus_window", "cycle_app_windows", "exit_mode", "toggle_group", "move_into_group", "group_next", "group_prev",
+    "leave_group", "zoom_in", "zoom_out", "zoom_reset",
+];
+
+/// The permission one action needs. A `chain` is only as harmless as each action in it.
+fn action_need(v: &serde_json::Value) -> Need {
+    match v["type"].as_str().unwrap_or("") {
         "lock" | "quit" => Need::Power,
-        // anything unknown or that runs something
-        "" | "exec" | "toggle_scratchpad" => Need::Run,
-        _ => Need::Input,
+        "chain" => match v["arg"].as_array() {
+            Some(list) if list.iter().all(|a| action_need(a) == Need::Input) => Need::Input,
+            _ => Need::Run,
+        },
+        t if WINDOW_ACTIONS.contains(&t) => Need::Input,
+        _ => Need::Run,
     }
+}
+
+fn dispatch_need(json: Option<&str>) -> Need {
+    json.and_then(|j| serde_json::from_str(j).ok()).map_or(Need::Run, |v| action_need(&v))
 }
 
 pub fn need(msg: &ToPc) -> Need {
@@ -177,6 +193,24 @@ mod tests {
         assert!(check(&p, &act("dispatch", Some(r#"{"type":"toggle_overview"}"#)), || false, || false).is_ok());
         assert!(check(&p, &act("open_url", Some("file:///etc/passwd")), || false, || false).is_err());
         assert!(check(&p, &act("open_url", Some("https://example.org")), || false, || false).is_ok());
+    }
+
+    #[test]
+    fn a_chain_hides_nothing() {
+        let p = Permissions::default();
+        for bad in [
+            r#"{"type":"chain","arg":[{"type":"exec","arg":"x"}]}"#,
+            r#"{"type":"chain","arg":[{"type":"workspace","arg":2},{"type":"chain","arg":[{"type":"exec","arg":"x"}]}]}"#,
+            r#"{"type":"chain","arg":[{"type":"quit"}]}"#,
+            r#"{"type":"chain"}"#,
+            r#"{"type":"enter_mode","arg":"x"}"#,
+            r#"{"type":"something_new"}"#,
+            r#"[{"type":"exec","arg":"x"}]"#,
+        ] {
+            assert!(check(&p, &act("dispatch", Some(bad)), || false, || true).is_err(), "{bad}");
+            assert!(!watch_allowed(&act("dispatch", Some(bad))), "{bad}");
+        }
+        assert!(check(&p, &act("dispatch", Some(r#"{"type":"chain","arg":[{"type":"workspace","arg":2},{"type":"close"}]}"#)), || false, || false).is_ok());
     }
 
     #[test]
