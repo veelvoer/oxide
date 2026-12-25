@@ -67,6 +67,8 @@ ShellRoot {
     Wallpaper { }
     LockScreen { id: lockScreen }
     LockEditor { id: lockEditor }
+    // (loaded apart: a Quickshell built without polkit has no such module, the shell must start all the same)
+    Loader { source: "Polkit.qml" }
     Switcher {}
     Notifications { id: notifs; centerOpen: root.notifShown; onOpenCenter: root.toggleNotifications(true) }
     ScreenCapture { id: shots; notifications: notifs }

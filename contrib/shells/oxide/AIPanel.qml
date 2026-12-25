@@ -99,6 +99,9 @@ Dock {
                 required property string output
                 required property string summary
                 required property string risk
+                required property bool all
+                required property string options
+                required property bool secret
                 width: chat.width
                 height: loader.item ? loader.item.implicitHeight : 0
                 opacity: 0
@@ -170,8 +173,8 @@ Dock {
                         property bool open: false
                         implicitHeight: cardCol.implicitHeight + 20
                         radius: Theme.rBox
-                        color: msg.status === "confirm" ? Theme.alpha(Theme.warn, 0.12) : Theme.alpha(Theme.text, 0.05)
-                        border.color: msg.status === "confirm" ? Theme.alpha(Theme.warn, 0.5) : Theme.alpha(Theme.warn, 0)
+                        color: msg.status === "ask" ? Theme.alpha(Theme.accent, 0.12) : msg.status === "confirm" ? Theme.alpha(Theme.warn, 0.12) : Theme.alpha(Theme.text, 0.05)
+                        border.color: msg.status === "ask" ? Theme.alpha(Theme.accent, 0.5) : msg.status === "confirm" ? Theme.alpha(Theme.warn, 0.5) : Theme.alpha(Theme.warn, 0)
                         Behavior on color { ColorAnimation { duration: Theme.fast } }
                         Column {
                             id: cardCol
@@ -187,7 +190,7 @@ Dock {
                                         anchors.centerIn: parent
                                         size: 16
                                         color: msg.status === "failed" || msg.status === "denied" ? Theme.bad : Theme.accent
-                                        name: msg.name === "shell" ? "console-line" : msg.name === "screenshot" ? "monitor-screenshot" : msg.name === "input" ? "cursor-default-click-outline" : msg.name === "oxide_config" ? "tune-variant" : "view-grid-outline"
+                                        name: msg.name === "shell" || msg.name === "job" ? "console-line" : msg.name === "browser" || msg.name === "fetch_url" || msg.name === "web_search" ? "web" : msg.name === "ask" ? "help-circle-outline" : msg.name === "schedule" ? "clock-outline" : msg.name === "screenshot" ? "monitor-screenshot" : msg.name === "input" ? "cursor-default-click-outline" : msg.name === "oxide_config" ? "tune-variant" : "view-grid-outline"
                                     }
                                 }
                                 Column {
@@ -196,12 +199,12 @@ Dock {
                                     Txt {
                                         width: parent.width
                                         elide: Text.ElideRight
-                                        text: msg.name === "shell" ? (JSON.parse(msg.input).command || "") : msg.name === "oxide_dispatch" ? "Oxide: " + JSON.stringify(JSON.parse(msg.input).action) : msg.name === "screenshot" ? "Looking at the screen" : msg.name === "oxide_state" ? "Checking windows" : msg.name === "oxide_config" ? "Oxide settings" : msg.name
+                                        text: root.ai.label(msg.name, msg.input)
                                         color: Theme.text
-                                        font { pixelSize: Theme.textLabel; family: msg.name === "shell" ? "monospace" : "" }
+                                        font { pixelSize: Theme.textLabel; family: msg.name === "shell" || msg.name === "job" ? Theme.mono : Theme.sans }
                                     }
                                     Txt {
-                                        text: msg.status === "running" ? "Working..." : msg.status === "ok" ? "Done" : msg.status === "failed" ? "Failed" : msg.status === "denied" ? "Not allowed" : "Needs your OK"
+                                        text: msg.status === "running" ? "Working..." : msg.status === "ok" ? (msg.name === "ask" && msg.output !== "" ? msg.output : "Done") : msg.status === "failed" ? "Failed" : msg.status === "denied" ? (msg.name === "ask" ? "Skipped" : "Not allowed") : msg.status === "ask" ? "Waiting for your answer" : "Needs your OK"
                                         color: msg.status === "confirm" ? Theme.warn : Theme.muted
                                         font.pixelSize: Theme.textSmall
                                     }
@@ -216,6 +219,18 @@ Dock {
                                         color: Theme.accent
                                         SequentialAnimation on opacity { running: msg.status === "running"; loops: Animation.Infinite; NumberAnimation { to: 0.2; duration: 500 } NumberAnimation { to: 1; duration: 500 } }
                                     }
+                                }
+                            }
+                            // a question in the middle of the work
+                            Txt { visible: msg.status === "ask"; width: parent.width; wrapMode: Text.Wrap; text: msg.summary; color: Theme.text; font.pixelSize: Theme.textBody }
+                            Loader {
+                                active: msg.status === "ask"
+                                visible: active
+                                width: parent.width
+                                sourceComponent: AIAsk {
+                                    options: msg.options; secret: msg.secret
+                                    onAnswered: t => root.ai.answer(msg.tid, t)
+                                    onSkipped: root.ai.answer(msg.tid, null)
                                 }
                             }
                             // permission question
@@ -254,6 +269,13 @@ Dock {
                                         color: allow.containsMouse ? Theme.accentSoft : Theme.accent
                                         Txt { id: allowTxt; anchors.centerIn: parent; text: msg.risk === "high" ? "Allow (risky)" : "Allow"; color: Theme.ink; font { pixelSize: Theme.textLabel; weight: Font.DemiBold } }
                                         PressArea { id: allow; onActivated: root.ai.confirm(msg.tid, true) }
+                                    }
+                                    Rectangle {
+                                        visible: msg.all
+                                        width: allTxt.implicitWidth + 28; height: Theme.fit(32); radius: Theme.rControl
+                                        color: allowAll.containsMouse ? Theme.raised : Theme.alpha(Theme.accent, 0.18)
+                                        Txt { id: allTxt; anchors.centerIn: parent; text: "Allow all for this request"; color: Theme.text; font.pixelSize: Theme.textLabel }
+                                        PressArea { id: allowAll; tip: "It goes on without asking until this request is done. What is risky is still asked."; onActivated: root.ai.confirm(msg.tid, true, true) }
                                     }
                                     Rectangle {
                                         width: Theme.fit(72); height: Theme.fit(32); radius: Theme.rControl

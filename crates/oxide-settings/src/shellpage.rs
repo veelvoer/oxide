@@ -440,10 +440,10 @@ pub fn assistant(app: &mut App, ui: &mut Ui) {
         slider_row(ui, "Conversation memory", "How many of your last requests it keeps in mind. Fewer is cheaper.", false, &mut turns, 1..=20, "");
         st.cfg.history_turns = turns as u32;
         let mut cap = st.cfg.cost_cap;
-        slider_row(ui, "Cost limit per request", "It stops when one request has cost this much.", false, &mut cap, 0.05..=5.0, " $");
+        slider_row(ui, "Cost limit per request", "When one request has cost this much it asks whether to go on.", false, &mut cap, 0.05..=5.0, " $");
         st.cfg.cost_cap = (cap * 100.0).round() / 100.0;
         toggle_row(ui, "Learn about me", "Remembers lasting facts, like the apps you prefer. They live in ~/.config/oxide/ai-memory.json.", false, &mut st.cfg.learn);
-        toggle_row(ui, "Web search", "Lets it look things up online.", true, &mut st.cfg.allow_web);
+        toggle_row(ui, "Web", "Lets it look things up online and use websites in its own browser window.", true, &mut st.cfg.allow_web);
     });
 
     card(ui, "Advanced", |ui| {
