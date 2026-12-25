@@ -13,7 +13,9 @@ of this once Oxide is installed.
 | **Quickshell** (0.3 or newer) | bar, launcher, quick settings, notifications, lock screen | Arch: `quickshell` · Fedora: `quickshell` (COPR `errornointernet/quickshell`) · others: build from source, see quickshell.org |
 | a **terminal** | `Super+Q` | kitty (best integrated), foot, alacritty, wezterm, ghostty, gnome-terminal, konsole, xterm |
 | `xwayland` | X11 apps | `xwayland` / `xorg-x11-server-Xwayland` / `xorg-xwayland` |
-| `grim`, `slurp` | screenshots (`Print`) | same names everywhere |
+| `grim`, `slurp` | screenshots (`Print`, `Shift+Print`) | same names everywhere |
+| `wf-recorder` | recording the screen (`Shift+Print`) | same name everywhere |
+| `satty` or `swappy` | drawing on a screenshot (`Shift+Print`, *Annotate*) | same names everywhere |
 | `wl-clipboard` | clipboard history | `wl-clipboard` |
 | PipeWire + WirePlumber (`wpctl`) | volume keys, Sound page, sound rows in quick settings | `pipewire wireplumber` (plus `pipewire-pulse` for `pactl`) |
 | `brightnessctl` | brightness keys, Displays page | `brightnessctl` |
