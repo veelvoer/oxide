@@ -10,6 +10,7 @@
 mod actions;
 mod assistant;
 mod capture;
+mod clipsync;
 mod reach;
 mod server;
 mod stats;

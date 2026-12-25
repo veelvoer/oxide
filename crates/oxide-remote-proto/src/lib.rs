@@ -18,6 +18,7 @@
 //!   Plain hello messages before the session are at most [`MAX_HELLO`] bytes.
 pub mod cpace;
 pub mod handshake;
+pub mod held;
 pub mod perms;
 pub mod sender;
 pub mod watch;

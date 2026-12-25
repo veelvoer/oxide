@@ -154,7 +154,8 @@ fn session(mut c: TcpStream, sh: Shared, phone_id: String, mut from_phone: Ciphe
     // where to find this PC away from home, for next time
     let r = sh.reach.lock().map(|r| r.clone()).unwrap_or_default();
     let _ = sender.json(&ToPhone::Whereabouts(r.whereabouts()));
-    let streaming = Arc::new(AtomicBool::new(false));
+    let mut streaming = oxide_remote_proto::held::StreamSwitch::default();
+    let mut held = oxide_remote_proto::held::HeldButtons::default();
     let acked = Arc::new(AtomicU64::new(0));
     let mut watching = false;
     let result = (|| -> std::io::Result<()> {
@@ -211,11 +212,9 @@ fn session(mut c: TcpStream, sh: Shared, phone_id: String, mut from_phone: Ciphe
                     reply(ToPhone::Stats(st))?
                 }
                 ToPc::ScreenStart { max_w, quality, fps, .. } => {
-                    if !streaming.swap(true, Ordering::SeqCst) {
-                        stream_screen(sender.clone(), streaming.clone(), acked.clone(), max_w, quality, fps);
-                    }
+                    stream_screen(sender.clone(), streaming.start(), acked.clone(), max_w, quality, fps);
                 }
-                ToPc::ScreenStop => streaming.store(false, Ordering::SeqCst),
+                ToPc::ScreenStop => streaming.stop(),
                 ToPc::FrameAck { seq } => {
                     acked.fetch_max(seq, Ordering::SeqCst);
                 }
@@ -225,7 +224,12 @@ fn session(mut c: TcpStream, sh: Shared, phone_id: String, mut from_phone: Ciphe
                     plat::button(&button, true);
                     plat::button(&button, false);
                 }
-                ToPc::ButtonState { button, pressed } => plat::button(&button, pressed),
+                ToPc::ButtonState { button, pressed } => {
+                    held.note(&button, pressed);
+                    // during a drag a silent link is noticed (and the button released) sooner
+                    let _ = c.set_read_timeout(Some(Duration::from_secs(if held.any() { 25 } else { 60 })));
+                    plat::button(&button, pressed)
+                }
                 ToPc::Scroll { dx, dy } => plat::scroll(dx, dy),
                 ToPc::Key { name, mods } => done(plat::key(&name, &mods))?,
                 ToPc::Text { text } => done(plat::text(&text))?,
@@ -237,7 +241,11 @@ fn session(mut c: TcpStream, sh: Shared, phone_id: String, mut from_phone: Ciphe
             }
         }
     })();
-    streaming.store(false, Ordering::SeqCst);
+    streaming.stop();
+    // the link dropped during a drag: the button must not stay down
+    for b in held.take() {
+        plat::button(&b, false);
+    }
     if watching {
         sh.sampler.watchers.fetch_sub(1, Ordering::Relaxed);
     }
