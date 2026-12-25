@@ -4,6 +4,7 @@
 //!
 //!   oxide-ctl phone          show the phone (again: hide it)
 //!   oxide-ctl phone setup    with the phone on USB once: from then on it works over Wi-Fi
+//!   oxide-ctl phone send [--to NAME] FILE...   files into the Downloads of the connected phone
 //!
 //! The phone is found over USB, or over Wi-Fi through Android's wireless debugging (Android 11+: encrypted, only
 //! for computers the phone trusts, off again on another network), which announces itself on the network (mDNS).
@@ -259,8 +260,54 @@ pub fn pair(name: &str, password: &str) -> ! {
     std::process::exit(1)
 }
 
+/// `phone send [--to NAME] FILE...`: into the Downloads of the phone that has Oxide Remote open and connected. The phone
+/// service (oxide-remoted) sends them; this shows how far it is.
+fn send(args: &[String]) -> ! {
+    use std::io::{BufRead, BufReader, IsTerminal, Write};
+    let fail = |e: &str| -> ! {
+        eprintln!("oxide-ctl: {e}");
+        std::process::exit(1)
+    };
+    let (to, files) = match args {
+        [f, name, rest @ ..] if f == "--to" => (Some(name.clone()), rest),
+        _ => (None, args),
+    };
+    if files.is_empty() {
+        fail("usage: oxide-ctl phone send [--to NAME] FILE...");
+    }
+    let mut paths = vec![];
+    for f in files {
+        // the service has another working folder
+        match std::fs::canonicalize(f).map(|p| p.into_os_string().into_string()) {
+            Ok(Ok(p)) => paths.push(p),
+            Ok(Err(_)) => fail(&format!("{f}: the name is not UTF-8")),
+            Err(e) => fail(&format!("{f}: {e}")),
+        }
+    }
+    let Ok(mut s) = std::os::unix::net::UnixStream::connect(runtime().join("oxide-remote.sock")) else {
+        fail("The phone service is not running. Turn on \"Let my phone connect\" in Settings > Phone.")
+    };
+    let _ = writeln!(s, "send {}", serde_json::json!({ "files": paths, "to": to }));
+    let tty = std::io::stderr().is_terminal();
+    for line in BufReader::new(s).lines().map_while(Result::ok) {
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(&line) else { continue };
+        if let Some(e) = v["error"].as_str() {
+            fail(&if e == "unknown command" { "The phone service is older than this program: log out and in again.".to_string() } else { e.to_string() });
+        }
+        if let Some(name) = v["saved"].as_str() {
+            println!("{}sent {name}", if tty { "\r\x1b[K" } else { "" });
+        } else if let (true, Some(sent), Some(size)) = (tty, v["sent"].as_u64(), v["size"].as_u64()) {
+            eprint!("\r\x1b[K{} {} %", v["name"].as_str().unwrap_or(""), (sent * 100).checked_div(size).unwrap_or(0));
+        } else if v["ok"].as_bool() == Some(true) {
+            std::process::exit(0);
+        }
+    }
+    fail("The phone service stopped before it was finished.")
+}
+
 pub fn cmd(args: &[String]) -> ! {
     match args.first().map(String::as_str) {
+        Some("send") => send(&args[1..]),
         Some("setup") => setup(),
         Some("unlock") => unlock(),
         Some("pair") if args.len() >= 3 => pair(&args[1], &args[2]),
