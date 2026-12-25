@@ -7,6 +7,7 @@
 //   ControlCenter    quick settings         Calendar     month view
 //   Notifications    toasts + history       Launcher     app launcher
 //   LockScreen       lock screen (Super+N)
+//   Screenshot       screenshot panel; ScreenCapture takes the picture or records
 //   Clipboard        clipboard history       Wallpaper    desktop background
 //   assistant.qml       the AI assistant (AIClient + AIPanel): its own program, started next to the shell, so it survives reloads
 //
@@ -27,6 +28,7 @@ ShellRoot {
     property bool clipboardShown: false
     property bool notifShown: false
     property bool shortcutsShown: false
+    property bool screenshotShown: false
     // the console: the full-screen interface for a controller (the Guide button opens it)
     // "Oxide Console" session: the console is the whole desktop (no bar, programs open fullscreen)
     readonly property bool consoleSession: Quickshell.env("OXIDE_CONSOLE") === "1"
@@ -41,7 +43,7 @@ ShellRoot {
     readonly property var recentNotifications: notifs.history.slice(0, 3)
     readonly property var allNotifications: notifs.history
 
-    function closeMenus() { windowShown = false; controlShown = false; calendarShown = false; launcherShown = false; clipboardShown = false; notifShown = false; shortcutsShown = false; }
+    function closeMenus() { windowShown = false; controlShown = false; calendarShown = false; launcherShown = false; clipboardShown = false; notifShown = false; shortcutsShown = false; screenshotShown = false; }
     function toggleControl(mouse) { const v = !controlShown; closeMenus(); controlShown = v; openedByMouse = mouse === true; }
     function toggleCalendar(mouse) { const v = !calendarShown; closeMenus(); calendarShown = v; openedByMouse = mouse === true; }
     readonly property bool consoleHasWindows: OxideState.windows.some(w => w.workspace < 100 && w.app_id !== "" && w.app_id !== "oxide-console")
@@ -57,6 +59,8 @@ ShellRoot {
     function toggleClipboard() { const v = !clipboardShown; closeMenus(); clipboardShown = v; }
     // the shortcut sheet (Super+/): every bind, searchable
     function toggleShortcuts() { const v = !shortcutsShown; closeMenus(); shortcutsShown = v; }
+    // screenshots and recording (Shift+Print); while a delayed one counts down, the key cancels it
+    function toggleScreenshot() { if (shots.countdown > 0) { shots.cancel(); return; } const v = !screenshotShown; closeMenus(); screenshotShown = v; }
     function clearNotifications() { notifs.clear(); }
     function dismissNotification(uid) { notifs.remove(uid); }
 
@@ -65,6 +69,7 @@ ShellRoot {
     LockEditor { id: lockEditor }
     Switcher {}
     Notifications { id: notifs; centerOpen: root.notifShown; onOpenCenter: root.toggleNotifications(true) }
+    ScreenCapture { id: shots; notifications: notifs }
     // remembers what you copy, for the clipboard panel (stops with the shell)
     Process { running: true; command: ["oxide-ctl", "clip", "watch"] }
 
@@ -93,6 +98,7 @@ ShellRoot {
     ModHost {}
     PopLoader { want: root.windowShown; component: Component { WindowOptions { shown: root.windowShown; onDismissed: root.windowShown = false } } }
     PopLoader { want: root.clipboardShown; component: Component { Clipboard { shown: root.clipboardShown; onDismissed: root.clipboardShown = false } } }
+    PopLoader { want: root.screenshotShown; component: Component { Screenshot { capture: shots; shown: root.screenshotShown; onDismissed: root.screenshotShown = false } } }
     PopLoader { want: root.shortcutsShown; component: Component { Cheatsheet { shown: root.shortcutsShown; onDismissed: root.shortcutsShown = false } } }
 
     // `quickshell ipc call shell toggleControl` etc.
@@ -115,6 +121,7 @@ ShellRoot {
         function toggleClipboard(): void { root.toggleClipboard(); }
         function toggleShortcuts(): void { root.toggleShortcuts(); }
         function toggleWindow(): void { root.toggleWindow(); }
+        function toggleScreenshot(): void { root.toggleScreenshot(); }
         function toggleNotifications(): void { root.toggleNotifications(); }
         function closeMenus(): void { root.closeMenus(); }
         function openConsole(): void { root.openConsole(); }

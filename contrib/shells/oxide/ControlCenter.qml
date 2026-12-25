@@ -264,6 +264,13 @@ Pop {
                 }
                 Tile {
                     order: 3
+                    icon: "monitor-screenshot"
+                    title: "Screenshot"
+                    sub: "Picture or video"
+                    onClicked: root.shell.toggleScreenshot()
+                }
+                Tile {
+                    order: 3
                     icon: "cog-outline"
                     title: "Settings"
                     sub: "Oxide"
