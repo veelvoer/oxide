@@ -7,10 +7,10 @@ use serde_json::{json, Value};
 
 use crate::tools::ToolOutput;
 
-fn ok(t: impl Into<String>) -> ToolOutput {
+pub fn ok(t: impl Into<String>) -> ToolOutput {
     ToolOutput { ok: true, text: t.into(), image_b64: None, mime: String::new() }
 }
-fn err(t: impl Into<String>) -> ToolOutput {
+pub fn err(t: impl Into<String>) -> ToolOutput {
     ToolOutput { ok: false, text: t.into(), image_b64: None, mime: String::new() }
 }
 

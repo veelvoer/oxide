@@ -28,6 +28,8 @@ It acts through tools, not words. The assistant sees a `[desktop]` block with ev
 * Memory: `remember`/`forget`, plus what it learned from its own mistakes.
 * Drawing: `show` puts panels next to the character: a live `dashboard` (processor, graphics, memory, temperature, storage, network, battery and the busiest programs), a `chart` (line or bar), your `tasks` (tap to tick), a `menu` of choices, `text`, a `diagram` of nodes and arrows, a `timer`. Panels can be dragged and closed; the assistant updates one by giving it the same id.
 * Body: `companion` sets its mood, shows a few words in a bubble (and speaks them when voice is on) or moves it to a corner or to the focused window.
+* Drawing: `draw` gives it a pen. It walks to a board (or draws straight on the screen, `on: "screen"`) and draws by hand while it
+  explains: text, lines, arrows, waves, circles, boxes, dots, curves and any SVG path, in steps of words and shapes. See below.
 
 Scenes work because the pieces compose: "prepare for gaming, close what I do not need, switch to my gaming workspace, set the sound and start the game" is a list of tool calls (state, open, wait for the window, arrange, volume, profile) that it plans and checks one by one.
 
@@ -35,6 +37,19 @@ Scenes work because the pieces compose: "prepare for gaming, close what I do not
 
 Looking, moving windows, arranging, settings of the shell, notifications and tasks happen at once (they can be undone). It asks first before closing a window, deleting files for good, overwriting a file that exists, changing compositor settings, running commands that are not read-only, and anything with `sudo`-like power (which it cannot do at all). The permission mode in Settings > Assistant (ask / safe / full) still applies; in the default *safe* mode the table in
 [ASSISTANT.md](ASSISTANT.md) is what runs without asking, and everything else asks. Each question shows in the bubble with Allow and No.
+
+## The drawing board
+
+Ask it to explain something ("how does a quantum computer work?") or to draw something ("draw a cat", "circle the button I need").
+
+* Every step is a sentence or two and the shapes that belong to it. The words stand under the drawing, and it says them when voice is on.
+* The buttons: back, pause, next, show this step again, read aloud, **Ask**. A question stops the lesson; the answer is drawn after the
+  step you were at, and then the lesson goes on where it was. The arrow in the top corner saves the page as a picture in `Pictures`.
+* The board can be moved by its top. The windows around it stay usable.
+* From a script: `oxide-ctl ipc companion draw '{"title": "Hi", "steps": [{"say": "A house.", "draw": [{"kind": "box", "x": 400, "y": 300, "w": 200, "h": 160}, {"kind": "path", "d": "M380 300 L500 200 L620 300"}]}]}'`
+  and `oxide-ctl ipc companion board next|back|pause|again|close`. The page is 1000 x 600.
+* The code: `Sketch.qml` (the board, the lesson), `Pen.js` (shapes to strokes), `PenFont.js` (letters as pen strokes),
+  `crates/oxide-ai/src/draw.rs` (the tool).
 
 ## Voice
 

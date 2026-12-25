@@ -240,7 +240,7 @@ Scope {
     Connections {
         target: root.ai.messages
         function onRowsInserted(parent, first, last) {
-            for (let i = first; i <= last; i++) { const m = root.ai.messages.get(i); if (m && m.kind === "tool") root.demo(m.name); }
+            for (let i = first; i <= last; i++) { const m = root.ai.messages.get(i); if (m && m.kind === "tool" && !sketch.open) root.demo(m.name); if (m && m.kind === "user") root.asked(); }
         }
     }
     // when nothing is going on it takes a stroll: onto a window's edge, into a corner, back, with a small gesture
@@ -250,7 +250,7 @@ Scope {
         running: root.shown && root.cfg.wander !== false && !root.sleepy && !root.dyn && Theme.motionScale > 0
         onTriggered: {
             interval = 25000 + Math.random() * 50000;
-            if (root.ai.busy || root.listening || input.open || root.bubbleText !== "" || root.spotOn || root.grabPart !== 0 || root.panelIds.length > 0 || Date.now() - root.lastActivity < 15000) return;
+            if (root.ai.busy || root.listening || input.open || root.bubbleText !== "" || root.spotOn || sketch.open || root.grabPart !== 0 || root.panelIds.length > 0 || Date.now() - root.lastActivity < 15000) return;
             root.wander();
         }
     }
@@ -382,14 +382,16 @@ Scope {
         dt = Math.min(dt, 0.033);
         const dx = px - wx, dy = py - wy, dist = Math.hypot(dx, dy);
         // it speeds up, walks at a pace that fits the distance, and slows down smoothly so it stops where it meant to
-        const want = Math.min(dist > 320 ? 700 : 480, dist * 5.2);
-        const a = 1 - Math.exp(-dt * 9);
+        // (behind the pen it is quick on its feet)
+        const pen = sketch.open && sketch.drawing;
+        const want = pen ? Math.min(1500, dist * 13) : Math.min(dist > 320 ? 700 : 480, dist * 5.2);
+        const a = 1 - Math.exp(-dt * (pen ? 26 : 9));
         wvx += ((dist > 0.01 ? dx / dist * want : 0) - wvx) * a;
         wvy += ((dist > 0.01 ? dy / dist * want : 0) - wvy) * a;
         wx += wvx * dt; wy += wvy * dt;
         const speed = Math.hypot(wvx, wvy);
         stepAcc += speed * dt;
-        if (speed > 60 && stepAcc > 36) { stepAcc = 0; body.stepOnce(speed); }
+        if (speed > 60 && stepAcc > 36) { stepAcc = 0; if (!pen) body.stepOnce(speed); }
         leanV = Math.max(-1, Math.min(1, wvx / 480));
         if (dist < 0.8 && speed < 10) {
             wx = px; wy = py; wvx = 0; wvy = 0; leanV = 0;
@@ -410,7 +412,7 @@ Scope {
             if (f && screenObj) { const g = f.geometry; place((g[0] + g[2] - screenObj.x - 40) / win.width, (g[1] - screenObj.y + g[3] * 0.0 + 120) / win.height); }
         }
     }
-    onShownChanged: { if (shown) { sleepy = false; place(homeX, homeY, true); entrance.restart(); input.open = false; } }
+    onShownChanged: { if (shown) { sleepy = false; place(homeX, homeY, true); entrance.restart(); input.open = false; } else if (sketch.open) sketch.close(); }
     Connections { target: win; function onWidthChanged() { if (root.shown) root.place(root.homeX, root.homeY, true); } function onHeightChanged() { if (root.shown) root.place(root.homeX, root.homeY, true); } }
     // the character follows the screen you are working on
     onScreenObjChanged: if (shown) place(homeX, homeY, true)
@@ -427,11 +429,13 @@ Scope {
         WlrLayershell.namespace: "oxide-companion"
         WlrLayershell.keyboardFocus: root.shown && (input.open) ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
         // only the character, its bubble and its menus take clicks; the desktop below stays yours
-        mask: Region { item: bubbleHit; regions: [Region { item: inputHit }, Region { item: menuHit }, Region { item: charHit }] }
+        mask: Region { item: bubbleHit; regions: [Region { item: inputHit }, Region { item: menuHit }, Region { item: charHit }, Region { item: boardHit }, Region { item: boardBarHit }] }
         // what takes clicks: the shape of each part while it is shown, nothing while it is not
         Item { id: bubbleHit; x: bubble.x; y: bubble.y; width: bubble.visible && bubble.opacity > 0.3 ? bubble.width : 0; height: bubble.visible && bubble.opacity > 0.3 ? bubble.height : 0 }
         Item { id: inputHit; x: input.x; y: input.y; width: input.open ? input.width : 0; height: input.open ? input.height : 0 }
         Item { id: charHit; x: root.wx - 60 * root.unit; y: root.wy - 50 * root.unit; width: root.shown ? 240 * root.unit : 0; height: root.shown ? 230 * root.unit : 0 }
+        Item { id: boardHit; x: sketch.cardItem.x; y: sketch.cardItem.y; width: sketch.open && !sketch.onScreen ? sketch.cardItem.width : 0; height: sketch.open && !sketch.onScreen ? sketch.cardItem.height : 0 }
+        Item { id: boardBarHit; x: sketch.barItem.x; y: sketch.barItem.y; width: sketch.open && sketch.onScreen ? sketch.barItem.width : 0; height: sketch.open && sketch.onScreen ? sketch.barItem.height : 0 }
         Item { id: menuHit; x: menu.x; y: menu.y; width: menu.open ? menu.width : 0; height: menu.open ? menu.height : 0 }
 
         // ---- what it points at: an outline that pulses around the thing (and optionally the rest of the screen dimmed)
@@ -460,6 +464,28 @@ Scope {
                 color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.07)
                 border.width: 3; border.color: Theme.accent
             }
+        }
+
+        // ---- its drawing board: it stands at it and draws while it explains
+        Sketch {
+            id: sketch
+            anchors.fill: parent
+            voice: root.voiceReplies
+            speaking: root.speaking
+            status: root.ai.busy && !playing && note === "" ? (root.statusText !== "" ? root.statusText : "Thinking…") : ""
+            lag: drawing ? Math.hypot(root.px - root.wx, root.py - root.wy) / (90 * root.unit) : 0
+            held: root.dyn || root.grabPart !== 0 || root.toBoard
+            onStepStarted: s => root.teach(s)
+            onStepDrawn: s => root.explain(s)
+            onEnded: { body.play("nod"); if (root.lastWords !== "") { note = root.lastWords; root.lastWords = ""; } }
+            onTipXChanged: root.followPen()
+            onTipYChanged: root.followPen()
+            onHeldChanged: root.followPen()
+            onLagChanged: if (lag < 1.2) root.toBoard = false
+            onPlayingChanged: if (!playing) root.stopSpeaking()
+            onOpenChanged: if (!open) { root.stopSpeaking(); root.toBoard = false; root.bubbleText = ""; root.lastWords = ""; root.stopPointing(); }
+            onAskRequested: { playing = false; menu.open = false; input.open = true; input.focusField(); }
+            onVoiceToggled: { const on = !root.voiceReplies; root.saveCfg({ voiceReplies: on }); if (on && playing && step && step.say) root.speak(step.say); else root.stopSpeaking(); }
         }
 
         // ---- the character
@@ -548,7 +574,7 @@ Scope {
             readonly property string line: root.bubbleText
             readonly property real maxW: Math.min(640, Math.max(360, win.width * 0.38))
             visible: root.shown && opacity > 0.01
-            opacity: (root.bubbleText !== "" || root.confirming || root.statusText !== "") ? 1 : 0
+            opacity: root.confirming || (!sketch.open && (root.bubbleText !== "" || root.statusText !== "")) ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: Theme.normal; easing.type: Easing.OutCubic } }
             // as wide as the text wants on one line, up to a wide cap (a hidden copy without wrapping measures it)
             width: Math.min(maxW, Math.max(140, Math.max(probe.implicitWidth, probeStatus.implicitWidth * 0.8, root.confirming ? 300 : 0) + 40))
@@ -705,7 +731,7 @@ Scope {
     SequentialAnimation { id: entrance
         ScriptAction { script: { body.play("wave"); } }
         PauseAnimation { duration: 1100 * Theme.motionScale }
-        ScriptAction { script: { body.blinkNow(); input.open = true; input.focusField(); } }
+        ScriptAction { script: { body.blinkNow(); if (!sketch.open) { input.open = true; input.focusField(); } } }
     }
 
     // ------------------------------------------------------------------ talking and listening
@@ -729,7 +755,8 @@ Scope {
         case "wait_window": return "Waiting for " + (v.match || "the window") + "…";
         case "shell": return "Running a command…";
         case "files": return "Working with files…";
-        case "show": return "Drawing something…";
+        case "show": return "Making a panel…";
+        case "draw": return "Getting the pen…";
         case "volume": return "Setting the volume…";
         case "oxide_config": return "Changing a setting…";
         case "screenshot": return "Looking at the screen…";
@@ -747,20 +774,30 @@ Scope {
     Connections {
         target: root.ai
         function onTurnDone(reply, byVoice) {
+            if (sketch.open) {
+                // at the board its words stand under the drawing: now, or after the last step
+                sketch.questionDone();
+                if (reply === "") return;
+                if (root.drew && !sketch.finished) { root.lastWords = reply; return; }
+                sketch.note = reply;
+                if (root.voiceReplies) root.speak(reply);
+                return;
+            }
             root.bubbleText = reply;
             if (reply !== "") { root.setCue("happy", 1500); hideBubble.stop(); }
             if (reply !== "" && root.voiceReplies && (byVoice || root.cfg.voiceAlways)) root.speak(reply);
         }
-        function onFailed(message) { root.setCue("confused", 3000); body.play("shrug"); root.bubbleText = message; hideBubble.stop(); }
+        function onSketch(spec) { root.takeBoard(spec); }
+        function onFailed(message) { if (sketch.open) { sketch.questionDone(); sketch.playing = false; sketch.note = message; } root.setCue("confused", 3000); body.play("shrug"); root.bubbleText = message; hideBubble.stop(); }
         function onPanel(spec) { root.showPanel(spec); }
         function onCompanionCue(c) {
             if (!root.shown) root.shown = true;
             if (c.mood) root.setCue(c.mood, c.mood === "sleeping" ? 4000 : 3500);
             if (c.say) { root.bubbleText = c.say; hideBubble.stop(); if (root.voiceReplies) root.speak(c.say); }
-            if (c.go) root.goTo(c.go);
+            if (c.go && !sketch.open) root.goTo(c.go);
             if (c.gesture) body.play(c.gesture);
-            if (c.point) root.pointTarget(c.point);
-            if (c.point === false) root.stopPointing();
+            if (c.point && !sketch.open) root.pointTarget(c.point);
+            if (c.point === false && !sketch.open) root.stopPointing();
         }
         function onTasksChanged(items) { root.tasks = items; }
     }
@@ -791,6 +828,49 @@ Scope {
     }
     function listen() { poke(); stopSpeaking(); input.open = false; if (!listener.running) { bubbleText = ""; listener.running = true; } }
     function stopListening() { listener.running = false; listening = false; }
+
+    // ------------------------------------------------------------------ at the drawing board (Sketch.qml): the teacher
+    property bool drew: false              // this request put something on the board
+    property bool toBoard: false           // on its way to where the pen starts
+    property string lastWords: ""          // its answer, for when the drawing is done
+    Timer { id: toBoardMax; interval: 2500; onTriggered: root.toBoard = false }
+    Binding { target: root.ai; property: "boardNote"; value: !sketch.open ? "" : "your drawing" + (sketch.title !== "" ? " \"" + sketch.title + "\"" : "") + " is open " + (sketch.onScreen ? "on the screen" : "on the board") + ", step " + (sketch.index + 1) + " of " + sketch.steps.length + (sketch.finished ? " (all shown)" : "") + (sketch.step && sketch.step.say ? ": \"" + sketch.step.say.slice(0, 200) + "\"" : "") }
+    function asked() { drew = false; lastWords = ""; if (sketch.open) sketch.question(); }
+    function takeBoard(spec) {
+        if (!shown) shown = true;
+        poke();
+        if (spec.close) { sketch.close(); return; }
+        drew = true; input.open = false; menu.open = false; bubbleText = ""; bubbleActions = [];
+        unpoint.stop(); spotOn = false;
+        sketch.load(spec);
+    }
+    // a step begins: walk to where the pen starts, say the words
+    function teach(s) {
+        poke(); cue = "";
+        if (sketch.drawing) { followPen(); toBoard = Math.hypot(px - wx, py - wy) > 110 * unit && Theme.motionScale > 0; if (toBoard) toBoardMax.restart(); }
+        if (s.say && voiceReplies) speak(s.say); else stopSpeaking();
+    }
+    // it stands to the right of the pen, so that what it writes stays in view
+    function followPen() {
+        if (!sketch.open || !sketch.drawing || dyn || grabPart !== 0) return;
+        onArrive = null;
+        placeAt(sketch.tipX + 16 * unit, sketch.tipY - 40 * unit, false);
+        holdPen();
+    }
+    onWxChanged: holdPen()
+    onWyChanged: holdPen()
+    function holdPen() {
+        if (!sketch.open || !sketch.drawing || dyn || grabPart !== 0) return;
+        body.drawAt((sketch.tipX + 15 - wx) / unit, (sketch.tipY - 19 - wy) / unit);
+    }
+    // the drawing of a step is there: out of the way, and a hand towards what it is about
+    function explain(s) {
+        body.stopPoint();
+        const r = sketch.boardRect, st = sketch.onScreen ? [wx + 40 * unit, wy + 20 * unit] : standSpot({ x: r.x, y: r.y, w: r.width, h: r.height });
+        const b = typeof s.point === "string" ? sketch.boxOf(s.point) : null, p = b ? { x: b.x + b.w / 2, y: b.y + b.h / 2 } : s.point && s.point.x !== undefined ? sketch.toWindow(s.point.x, s.point.y) : null;
+        placeAt(st[0], st[1], false);
+        onArrive = () => { if (sketch.drawing) return; if (p) body.pointAt((p.x - wx) / unit, (p.y - wy) / unit); else if (s.gesture) body.play(s.gesture); };
+    }
 
     // ------------------------------------------------------------------ panels (their own small windows)
     property var tasks: []
@@ -893,7 +973,7 @@ Scope {
     function quiet() {
         // never while something is fullscreen, while it is busy, or too soon after the last thing it said
         const full = OxideState.windows.some(w => w.focused && w.fullscreen);
-        return full || ai.busy || listening || input.open || (Date.now() - lastBubble < 180000) || bubbleText !== "";
+        return full || ai.busy || listening || input.open || sketch.open || (Date.now() - lastBubble < 180000) || bubbleText !== "";
     }
     function suggest(kind, text, actions, cool) {
         if (!proactiveOn || quiet()) return;
@@ -991,6 +1071,8 @@ Scope {
         function gesture(name: string): void { root.shown = true; body.play(name); }
         function point(x: real, y: real): void { root.shown = true; root.pointTarget({ x: x, y: y }); }
         function outline(x: real, y: real, w: real, h: real): void { root.shown = true; root.pointTarget({ x: x, y: y, w: w, h: h, dim: true }); }
+        function draw(spec: string): void { let v; try { v = JSON.parse(spec); } catch (e) { return; } root.takeBoard(v); }
+        function board(what: string): void { if (what === "next") sketch.next(); else if (what === "back") sketch.back(); else if (what === "pause") sketch.toggle(); else if (what === "again") sketch.again(); else if (what === "close") sketch.close(); }
         function unpoint(): void { root.stopPointing(); }
         function mood(name: string): void { root.shown = true; if (name === "idle") root.cue = ""; else root.setCue(name, 60000); }
     }
