@@ -387,7 +387,7 @@ pub fn page(app: &mut App, ui: &mut Ui) {
             let perms = &p["perms"];
             ui.horizontal_wrapped(|ui| {
                 ui.add_space(40.0);
-                for (key, label) in [("input", "Control"), ("media", "Media"), ("power", "Power"), ("clipboard", "Clipboard"), ("unlock", "Unlock"), ("run", "Run commands")] {
+                for (key, label) in [("input", "Control"), ("media", "Media"), ("power", "Power"), ("clipboard", "Clipboard"), ("files", "Send files"), ("unlock", "Unlock"), ("run", "Run commands")] {
                     let mut on = perms[key].as_bool().unwrap_or(false);
                     if ui.checkbox(&mut on, label).changed() {
                         act(st, &ctx, "permission", vec!["perm".into(), id.clone(), key.into(), if on { "on" } else { "off" }.into()]);

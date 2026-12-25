@@ -2,10 +2,10 @@
 //! every request is checked against them before the PC acts on it.
 use serde::{Deserialize, Serialize};
 
-use crate::ToPc;
+use crate::{files::FileMsg, ToPc};
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(default)]
+#[serde(from = "Stored")]
 pub struct Permissions {
     /// see the screen, move the pointer, type, workspaces and other window actions
     pub input: bool,
@@ -19,16 +19,48 @@ pub struct Permissions {
     pub unlock: bool,
     /// read and set the clipboard (and clipboard sync)
     pub clipboard: bool,
+    /// send files to the PC (they land in the Downloads folder). Phones stored before this existed: as `input`
+    pub files: bool,
+}
+
+/// The permissions as they are in remote.json: what is missing there gets its default, and `files` the one of `input` (a phone
+/// that may not control the PC does not get a new permission by an update).
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct Stored {
+    input: Option<bool>,
+    media: Option<bool>,
+    power: Option<bool>,
+    run: Option<bool>,
+    unlock: Option<bool>,
+    clipboard: Option<bool>,
+    files: Option<bool>,
+}
+
+impl From<Stored> for Permissions {
+    fn from(s: Stored) -> Self {
+        let d = Self::default();
+        let input = s.input.unwrap_or(d.input);
+        Self {
+            input,
+            media: s.media.unwrap_or(d.media),
+            power: s.power.unwrap_or(d.power),
+            run: s.run.unwrap_or(d.run),
+            unlock: s.unlock.unwrap_or(d.unlock),
+            clipboard: s.clipboard.unwrap_or(d.clipboard),
+            files: s.files.unwrap_or(input),
+        }
+    }
 }
 
 impl Default for Permissions {
     fn default() -> Self {
-        Self { input: true, media: true, power: true, run: false, unlock: true, clipboard: true }
+        Self { input: true, media: true, power: true, run: false, unlock: true, clipboard: true, files: true }
     }
 }
 
 impl Permissions {
-    pub const NAMES: [&'static str; 6] = ["input", "media", "power", "run", "unlock", "clipboard"];
+    pub const NAMES: [&'static str; 7] = ["input", "media", "power", "run", "unlock", "clipboard", "files"];
 
     pub fn get(&self, name: &str) -> Option<bool> {
         Some(match name {
@@ -38,6 +70,7 @@ impl Permissions {
             "run" => self.run,
             "unlock" => self.unlock,
             "clipboard" => self.clipboard,
+            "files" => self.files,
             _ => return None,
         })
     }
@@ -50,6 +83,7 @@ impl Permissions {
             "run" => &mut self.run,
             "unlock" => &mut self.unlock,
             "clipboard" => &mut self.clipboard,
+            "files" => &mut self.files,
             _ => return false,
         };
         *f = on;
@@ -67,6 +101,7 @@ pub enum Need {
     Run,
     Unlock,
     Clipboard,
+    Files,
 }
 
 /// Window actions (`dispatch`, JSON `{"type": ...}`) that need no more than controlling the PC. A list of what is known to be
@@ -98,7 +133,10 @@ fn dispatch_need(json: Option<&str>) -> Need {
 
 pub fn need(msg: &ToPc) -> Need {
     match msg {
-        ToPc::Ping | ToPc::Info | ToPc::Stats | ToPc::FrameAck { .. } | ToPc::ScreenStop | ToPc::AskCancel | ToPc::AskReset => Need::Nothing,
+        ToPc::Ping | ToPc::Info | ToPc::Stats | ToPc::FrameAck { .. } | ToPc::ScreenStop | ToPc::AskCancel | ToPc::AskReset | ToPc::Features { .. } => Need::Nothing,
+        // answers to a file this PC sends
+        ToPc::File(FileMsg::Ack { .. } | FileMsg::Done { .. }) => Need::Nothing,
+        ToPc::File(_) => Need::Files,
         ToPc::ScreenStart { .. } | ToPc::PointerTo { .. } | ToPc::PointerBy { .. } | ToPc::Click { .. } | ToPc::ButtonState { .. } | ToPc::Scroll { .. } | ToPc::Key { .. } | ToPc::Text { .. } => Need::Input,
         ToPc::ClipboardGet => Need::Clipboard,
         // the assistant can run commands on the PC
@@ -135,6 +173,7 @@ pub fn check(p: &Permissions, msg: &ToPc, locked: impl FnOnce() -> bool, unlock_
         Need::Run => p.run,
         Need::Unlock => p.unlock,
         Need::Clipboard => p.clipboard,
+        Need::Files => p.files,
     };
     if !ok {
         let what = match n {
@@ -144,6 +183,7 @@ pub fn check(p: &Permissions, msg: &ToPc, locked: impl FnOnce() -> bool, unlock_
             Need::Run => "run commands",
             Need::Unlock => "unlock this PC",
             Need::Clipboard => "use the clipboard",
+            Need::Files => "send files",
             Need::Nothing => "",
         };
         return Err(format!("This phone may not {what}. Allow it on the PC in Settings > Phone."));
@@ -223,6 +263,33 @@ mod tests {
         assert!(check(&p, &act("unlock", None), || true, || false).is_err());
         assert!(check(&Permissions { unlock: false, ..p }, &act("unlock", None), || true, || true).is_err());
         assert!(check(&p, &act("unlock", None), || true, || true).is_ok());
+    }
+
+    #[test]
+    fn files() {
+        let start = ToPc::File(FileMsg::Start { id: 1, name: "a".into(), size: None });
+        let p = Permissions::default();
+        // allowed by default, also on a locked PC; the PC asks for nothing else
+        assert!(check(&p, &start, || true, || false).is_ok());
+        let off = Permissions { files: false, ..p };
+        assert!(check(&off, &start, || false, || true).unwrap_err().contains("send files"));
+        // answers to a file the PC sends itself always pass
+        assert!(check(&off, &ToPc::File(FileMsg::Ack { id: 1, got: 5 }), || false, || false).is_ok());
+        // never from a watch
+        for m in [start, ToPc::File(FileMsg::End { id: 1 }), ToPc::File(FileMsg::Ack { id: 1, got: 5 }), ToPc::Features { list: vec![] }] {
+            assert!(!watch_allowed(&m), "{m:?}");
+        }
+        // phones stored before this permission existed: as control
+        let old = |j: &str| serde_json::from_str::<Permissions>(j).unwrap();
+        assert_eq!(old("{}"), Permissions::default());
+        assert!(old(r#"{"input":true,"media":false}"#).files);
+        assert!(!old(r#"{"input":false}"#).files);
+        assert!(old(r#"{"input":false,"files":true}"#).files);
+        assert_eq!(old(&serde_json::to_string(&off).unwrap()), off);
+        for n in Permissions::NAMES {
+            let mut p = Permissions::default();
+            assert!(p.set(n, false) && p.get(n) == Some(false));
+        }
     }
 
     #[test]

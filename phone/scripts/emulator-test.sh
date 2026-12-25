@@ -51,5 +51,48 @@ open_app; shot 4-reopened-bridge; check_open "start after close with bridge"; ch
 say "pairing link from the camera app"
 sh_ "am start -W -a android.intent.action.VIEW -d 'oxide-pair:2?h=192.168.1.20:47820&id=test&s=ABCDEFGHIJKLMNOPQRSTUVWXYZ' $PKG" >/dev/null; sleep 4
 shot 5-pair-link; check_open "pairing link"; check_log "pairing link"
+
+say "an update of the app: the watch connection comes back"
+close_app
+sh_ dumpsys activity services $PKG | grep -q BridgeService || bad "no watch service before the update"
+adb install -r -g "$APK" >/dev/null || bad "update failed"
+B=0; for _ in 1 2 3 4 5 6 7 8 9 10; do sleep 2; sh_ dumpsys activity services $PKG | grep -q BridgeService && { B=1; break; }; done
+[ $B = 1 ] || bad "the watch service did not come back after the update"
+check_log "update"
+
+say "shared by another app: text, a photo, several, and nonsense"
+SEND="am start -W -n $PKG/.OxideActivity"
+sh_ "$SEND -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT 'A page https://example.org/x'" >/dev/null; sleep 4
+shot 6-share-text; check_open "share text"; check_log "share text"
+# while the app runs (onNewIntent); a picture in the media store
+adb push "$OUT/1-open.png" /sdcard/Pictures/oxide-share.png >/dev/null </dev/null
+sh_ "content call --uri content://media/ --method scan_file --arg /storage/emulated/0/Pictures/oxide-share.png" >/dev/null; sleep 3
+ID=$(sh_ "content query --uri content://media/external/images/media --projection _id" | grep -oE "_id=[0-9]+" | tail -1 | cut -d= -f2)
+echo "picture in the media store: ${ID:-none}"
+U=content://media/external/images/media/${ID:-1}
+sh_ "$SEND -a android.intent.action.SEND -t image/png --grant-read-uri-permission --eu android.intent.extra.STREAM $U" >/dev/null; sleep 4
+shot 7-share-photo; check_open "share a photo"; check_log "share a photo"
+# from a cold start, a file that is not there and one that is a path (never taken)
+close_app
+sh_ "$SEND -a android.intent.action.SEND -t '*/*' --eu android.intent.extra.STREAM content://nobody/1" >/dev/null; sleep 6
+shot 8-share-gone; check_open "share something that is gone"; check_log "share something that is gone"
+sh_ "$SEND -a android.intent.action.SEND -t '*/*' --eu android.intent.extra.STREAM file:///data/data/$PKG/files/pcs.json" >/dev/null; sleep 3
+shot 9-share-path; check_open "share a path"
+sh_ "$SEND -a android.intent.action.SEND_MULTIPLE -t '*/*'" >/dev/null; sleep 3
+check_open "share nothing"; check_log "share nonsense"
+# Android finds the app for the share sheet
+for T in text/plain image/jpeg application/pdf; do
+  sh_ "cmd package query-activities --brief -a android.intent.action.SEND -t $T" | grep -q "$PKG/.OxideActivity" || bad "not in the share sheet for $T"
+done
+
+say "the clipboard to the PC, without the app"
+sh_ "am start -W -n $PKG/.ClipShareActivity -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT hello" >/dev/null; sleep 3
+shot 10-clip-share; [ -n "$(sh_ pidof $PKG:clip)" ] || bad "no clipboard process"
+sh_ input keyevent KEYCODE_BACK; sleep 1
+sh_ "am start -W -n $PKG/.ClipActivity" >/dev/null; sleep 4
+shot 11-clip-tile; case "$(top)" in *ClipActivity*) bad "the clipboard activity stays in front";; esac
+sh_ "cmd statusbar add-tile $PKG/.ClipTileService"; sleep 1
+sh_ "cmd statusbar click-tile $PKG/.ClipTileService"; sleep 4
+shot 12-tile; check_log "clipboard"
 [ $FAIL = 0 ] && say "all good"
 exit $FAIL

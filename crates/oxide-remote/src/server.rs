@@ -14,7 +14,11 @@ use oxide_remote_proto::*;
 use crate::{actions, capture, stats::Sampler, store::{self, Phone, Store}};
 
 pub use oxide_remote_proto::handshake::Pairing;
-use oxide_remote_proto::handshake::{self as hs, Opened, PcHost};
+use oxide_remote_proto::{
+    files::{self, FileMsg},
+    handshake::{self as hs, Opened, PcHost},
+    held::{HeldButtons, StreamSwitch},
+};
 
 #[derive(Clone)]
 pub struct Shared {
@@ -26,6 +30,8 @@ pub struct Shared {
     pub local_handshakes: hs::Slots,
     /// the sessions open now
     pub live: oxide_remote_proto::sender::Live,
+    /// the same sessions, for sending files to a phone
+    pub peers: crate::files::Peers,
     pub remote_handshakes: hs::Slots,
 }
 
@@ -88,7 +94,7 @@ impl PcHost for Host<'_> {
             st.phones.push(Phone { id: phone_id.into(), name: phone_name.into(), ltk: hex(&ltk), paired: store::now(), last_seen: store::now(), ip, ..Default::default() });
             st.save();
         }
-        let _ = std::process::Command::new("notify-send").args(["-a", "Oxide Remote", "Phone paired", &format!("{phone_name} can now see and control this PC.")]).spawn();
+        let _ = actions::spawn("notify-send", &["-a", "Oxide Remote", "Phone paired", &format!("{phone_name} can now see and control this PC.")]);
     }
 }
 
@@ -113,6 +119,11 @@ fn handle(mut c: TcpStream, sh: Shared) -> std::io::Result<()> {
 /// Sends encrypted messages; shared by the request loop and the screen threads (see `oxide_remote_proto::sender`).
 pub use oxide_remote_proto::sender::Sender;
 
+/// A session ends when nothing arrives for this long.
+const IDLE_TIMEOUT: Duration = Duration::from_secs(60);
+/// The same while the phone holds a mouse button down.
+const DRAG_TIMEOUT: Duration = Duration::from_secs(25);
+
 /// TCP keepalive: a phone that vanished (Wi-Fi gone) is noticed even while nothing is sent.
 fn set_keepalive(c: &TcpStream) -> std::io::Result<()> {
     rustix::net::sockopt::set_socket_keepalive(c, true).map_err(std::io::Error::from)
@@ -131,7 +142,7 @@ fn session(mut c: TcpStream, sh: Shared, phone_id: String, mut from_phone: Ciphe
         }
         st.save();
     }
-    c.set_read_timeout(Some(Duration::from_secs(60)))?;
+    c.set_read_timeout(Some(IDLE_TIMEOUT))?;
     let _ = set_keepalive(&c);
     let sender = Sender::start(c.try_clone()?, to_phone)?;
     // listed while it is open: Settings shows it as connected, Forget closes it
@@ -139,7 +150,13 @@ fn session(mut c: TcpStream, sh: Shared, phone_id: String, mut from_phone: Ciphe
     // where to find this PC away from home, for next time
     let r = sh.reach.lock().map(|r| r.clone()).unwrap_or_default();
     let _ = sender.json(&ToPhone::Whereabouts(r.whereabouts()));
-    let streaming = Arc::new(AtomicBool::new(false));
+    let mut streaming = StreamSwitch::default();
+    let mut held = HeldButtons::default();
+    // files: from the phone, and to it (`oxide-ctl phone send`)
+    let mut incoming: Option<files::Receiver> = None;
+    let peer_name = s.phone(&phone_id).map(|p| p.name.clone()).unwrap_or_else(|| "Phone".into());
+    let peer = sh.peers.add(&phone_id, &peer_name, sender.clone());
+    let peer = &peer.1;
     let acked = Arc::new(AtomicU64::new(0));
     let mut screen_output: Option<String> = None;
     let mut watching = false;
@@ -149,34 +166,9 @@ fn session(mut c: TcpStream, sh: Shared, phone_id: String, mut from_phone: Ciphe
     let clip_last = Arc::new(Mutex::new(actions::clipboard()));
     let clip_stop = Arc::new(AtomicBool::new(false));
     {
-        let (last, stop, sender, store, id) = (clip_last.clone(), clip_stop.clone(), sender.clone(), sh.store.clone(), phone_id.clone());
-        std::thread::spawn(move || {
-            while !stop.load(std::sync::atomic::Ordering::Relaxed) {
-                std::thread::sleep(Duration::from_millis(1000));
-                if !oxide_config::Config::load().map(|c| c.remote.clipboard_sync).unwrap_or(false) {
-                    continue;
-                }
-                // only to a phone that may use the clipboard
-                if !store.lock().ok().and_then(|s| s.phone(&id).map(|p| p.perms.clipboard)).unwrap_or(false) {
-                    continue;
-                }
-                if actions::clipboard_is_secret() {
-                    continue;
-                }
-                let t = actions::clipboard();
-                let changed = {
-                    let mut l = last.lock().unwrap();
-                    let c = !t.is_empty() && t.len() < 1_000_000 && *l != t;
-                    if c {
-                        *l = t.clone();
-                    }
-                    c
-                };
-                if changed && sender.json(&ToPhone::Clipboard { text: t, auto: true }).is_err() {
-                    break;
-                }
-            }
-        });
+        let (store, id) = (sh.store.clone(), phone_id.clone());
+        let allowed = move || store.lock().ok().and_then(|s| s.phone(&id).map(|p| p.perms.clipboard)).unwrap_or(false);
+        crate::clipsync::run(sender.clone(), clip_last.clone(), clip_stop.clone(), allowed);
     }
     let result = (|| -> std::io::Result<()> {
         loop {
@@ -187,17 +179,38 @@ fn session(mut c: TcpStream, sh: Shared, phone_id: String, mut from_phone: Ciphe
                     from_phone.open(&sealed).ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData, "bad frame (wrong key?)"))?
                 }
             };
-            if body.first() != Some(&KIND_JSON) {
-                continue;
-            }
-            let Ok(msg) = serde_json::from_slice::<ToPc>(&body[1..]) else { continue };
             // checked on every message: a change in Settings > Phone (or Forget) counts at once
             let Some(perms) = sh.store.lock().ok().and_then(|st| st.phone(&phone_id).map(|p| p.perms)) else {
                 return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "the phone was forgotten"));
             };
+            if let Some(r) = incoming.as_mut().filter(|_| !perms.files) {
+                for a in r.abort("This phone may not send files any more.") {
+                    sender.json(&ToPhone::File(a))?;
+                }
+            }
+            if body.first() == Some(&files::KIND_FILE) {
+                // written here, before the next frame is read: the phone is never ahead of the disk
+                if let Some(a) = incoming.as_mut().and_then(|r| r.chunk(&body)) {
+                    sender.json(&ToPhone::File(a))?;
+                }
+                continue;
+            }
+            if body.first() != Some(&KIND_JSON) {
+                continue;
+            }
+            let Ok(msg) = serde_json::from_slice::<ToPc>(&body[1..]) else { continue };
             if let Err(e) = oxide_remote_proto::perms::check(&perms, &msg, crate::actions::pc_locked, || oxide_config::Config::load().map(|c| c.remote.phone_unlock).unwrap_or(false)) {
                 if matches!(msg, ToPc::Action { .. } | ToPc::Key { .. } | ToPc::Text { .. } | ToPc::Ask { .. } | ToPc::ClipboardGet | ToPc::ScreenStart { .. }) {
-                    sender.json(&ToPhone::Done { ok: false, message: e })?;
+                    sender.json(&ToPhone::Done { ok: false, message: e.clone() })?;
+                }
+                if let ToPc::File(FileMsg::Start { id, .. }) = msg {
+                    sender.json(&ToPhone::File(FileMsg::Done { id, ok: false, message: e.clone() }))?;
+                }
+                // control was switched off during a drag: its release is refused too, so let go here
+                if !perms.input {
+                    for button in held.take() {
+                        let _ = actions::input(InputCmd::Button { button, pressed: false });
+                    }
                 }
                 continue;
             }
@@ -230,6 +243,7 @@ fn session(mut c: TcpStream, sh: Shared, phone_id: String, mut from_phone: Ciphe
                             let p = oxide_config::theme::palette(&oxide_config::Config::load().unwrap_or_default().theme);
                             vec![p.bg, p.surface, p.text, p.muted, p.accent, p.ink]
                         },
+                        features: vec![files::FEATURE.into()],
                     }))?
                 }
                 ToPc::Stats => {
@@ -242,15 +256,14 @@ fn session(mut c: TcpStream, sh: Shared, phone_id: String, mut from_phone: Ciphe
                 }
                 ToPc::ScreenStart { max_w, quality, fps, output, video } => {
                     screen_output = output.clone();
-                    if !streaming.swap(true, Ordering::SeqCst) {
-                        if video && oxide_remote_proto::video::available() {
-                            stream_video(sender.clone(), streaming.clone(), output, max_w, fps);
-                        } else {
-                            stream_screen(sender.clone(), streaming.clone(), acked.clone(), output, max_w, quality, fps);
-                        }
+                    let on = streaming.start();
+                    if video && oxide_remote_proto::video::available() {
+                        stream_video(sender.clone(), on, output, max_w, fps);
+                    } else {
+                        stream_screen(sender.clone(), on, acked.clone(), output, max_w, quality, fps);
                     }
                 }
-                ToPc::ScreenStop => streaming.store(false, Ordering::SeqCst),
+                ToPc::ScreenStop => streaming.stop(),
                 ToPc::FrameAck { seq } => {
                     acked.fetch_max(seq, Ordering::SeqCst);
                 }
@@ -267,6 +280,9 @@ fn session(mut c: TcpStream, sh: Shared, phone_id: String, mut from_phone: Ciphe
                     let _ = actions::input(InputCmd::Button { button, pressed: false });
                 }
                 ToPc::ButtonState { button, pressed } => {
+                    held.note(&button, pressed);
+                    // the phone pings every 10 s: during a drag a silent link is noticed (and the button released) sooner
+                    let _ = c.set_read_timeout(Some(if held.any() { DRAG_TIMEOUT } else { IDLE_TIMEOUT }));
                     let _ = actions::input(InputCmd::Button { button, pressed });
                 }
                 ToPc::Scroll { dx, dy } => {
@@ -280,7 +296,10 @@ fn session(mut c: TcpStream, sh: Shared, phone_id: String, mut from_phone: Ciphe
                     }
                     done(actions::action(&name, arg.as_deref()))?
                 }
-                ToPc::ClipboardGet => reply(ToPhone::Clipboard { text: actions::clipboard(), auto: false })?,
+                ToPc::ClipboardGet => match actions::clipboard_to_share() {
+                    Ok(text) => reply(ToPhone::Clipboard { text, auto: false })?,
+                    Err(e) => done(Err(e))?,
+                },
                 ToPc::Ask { text } => {
                     if let Err(e) = assistant.send(&sender, serde_json::json!({"type": "user", "text": text})) {
                         done(Err(e))?
@@ -292,14 +311,28 @@ fn session(mut c: TcpStream, sh: Shared, phone_id: String, mut from_phone: Ciphe
                 ToPc::AskCancel => {
                     let _ = assistant.send(&sender, serde_json::json!({"type": "cancel"}));
                 }
+                ToPc::Features { list } => peer.takes_files.store(list.iter().any(|f| f == files::FEATURE), Ordering::SeqCst),
+                ToPc::File(m @ (FileMsg::Ack { .. } | FileMsg::Done { .. })) => peer.acks.msg(&m),
+                ToPc::File(m) => {
+                    if let Some(a) = incoming.get_or_insert_with(crate::files::receiver).msg(&m) {
+                        reply(ToPhone::File(a))?
+                    }
+                }
                 ToPc::AskReset => {
                     let _ = assistant.send(&sender, serde_json::json!({"type": "reset"}));
                 }
             }
         }
     })();
-    streaming.store(false, Ordering::SeqCst);
+    streaming.stop();
+    // the link dropped during a drag: the button must not stay down
+    for button in held.take() {
+        let _ = actions::input(InputCmd::Button { button, pressed: false });
+    }
     clip_stop.store(true, Ordering::Relaxed);
+    if let Some(r) = incoming {
+        crate::files::notify(&peer.name, r.saved);
+    }
     assistant.stop();
     if watching {
         sh.sampler.watchers.fetch_sub(1, Ordering::Relaxed);
@@ -481,3 +514,7 @@ fn stream_video(sender: Arc<Sender>, on: Arc<AtomicBool>, output: Option<String>
         drop(enc);
     });
 }
+
+#[cfg(test)]
+#[path = "server_tests.rs"]
+mod tests;

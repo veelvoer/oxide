@@ -133,6 +133,16 @@ fn set_keepalive(_c: &TcpStream) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Files from the phone go to the Downloads folder.
+fn receiver() -> files::Receiver {
+    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(std::path::PathBuf::from).unwrap_or_else(std::env::temp_dir);
+    let free = |dir: &std::path::Path| {
+        let disks = sysinfo::Disks::new_with_refreshed_list().ok()?;
+        disks.iter().filter(|d| dir.starts_with(d.mount_point())).max_by_key(|d| d.mount_point().as_os_str().len()).map(|d| d.available_space())
+    };
+    files::Receiver::new(Arc::new(files::Folder { dir: home.join("Downloads"), free }), files::MAX_SIZE)
+}
+
 fn session(mut c: TcpStream, sh: Shared, phone_id: String, mut from_phone: Cipher, to_phone: Cipher, mut first: Option<Vec<u8>>) -> std::io::Result<()> {
     let s = sh.store.lock().map(|s| s.clone()).unwrap_or_default();
     if let Ok(mut st) = sh.store.lock() {
@@ -154,7 +164,9 @@ fn session(mut c: TcpStream, sh: Shared, phone_id: String, mut from_phone: Ciphe
     // where to find this PC away from home, for next time
     let r = sh.reach.lock().map(|r| r.clone()).unwrap_or_default();
     let _ = sender.json(&ToPhone::Whereabouts(r.whereabouts()));
-    let streaming = Arc::new(AtomicBool::new(false));
+    let mut streaming = oxide_remote_proto::held::StreamSwitch::default();
+    let mut held = oxide_remote_proto::held::HeldButtons::default();
+    let mut incoming: Option<files::Receiver> = None;
     let acked = Arc::new(AtomicU64::new(0));
     let mut watching = false;
     let result = (|| -> std::io::Result<()> {
@@ -166,15 +178,29 @@ fn session(mut c: TcpStream, sh: Shared, phone_id: String, mut from_phone: Ciphe
                     from_phone.open(&sealed).ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData, "bad frame (wrong key?)"))?
                 }
             };
-            if body.first() != Some(&KIND_JSON) {
-                continue;
-            }
-            let Ok(msg) = serde_json::from_slice::<ToPc>(&body[1..]) else { continue };
             // checked on every message: a change in Settings > Phone (or Forget) counts at once
             let Some(perms) = sh.store.lock().ok().and_then(|st| st.phone(&phone_id).map(|p| p.perms)) else {
                 return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "the phone was forgotten"));
             };
+            if let Some(r) = incoming.as_mut().filter(|_| !perms.files) {
+                for a in r.abort("This phone may not send files any more.") {
+                    sender.json(&ToPhone::File(a))?;
+                }
+            }
+            if body.first() == Some(&files::KIND_FILE) {
+                if let Some(a) = incoming.as_mut().and_then(|r| r.chunk(&body)) {
+                    sender.json(&ToPhone::File(a))?;
+                }
+                continue;
+            }
+            if body.first() != Some(&KIND_JSON) {
+                continue;
+            }
+            let Ok(msg) = serde_json::from_slice::<ToPc>(&body[1..]) else { continue };
             if let Err(e) = oxide_remote_proto::perms::check(&perms, &msg, || false, || false) {
+                if let ToPc::File(files::FileMsg::Start { id, .. }) = msg {
+                    sender.json(&ToPhone::File(files::FileMsg::Done { id, ok: false, message: e.clone() }))?;
+                }
                 if matches!(msg, ToPc::Action { .. } | ToPc::Key { .. } | ToPc::Text { .. } | ToPc::Ask { .. } | ToPc::ClipboardGet | ToPc::ScreenStart { .. }) {
                     sender.json(&ToPhone::Done { ok: false, message: e })?;
                 }
@@ -200,6 +226,7 @@ fn session(mut c: TcpStream, sh: Shared, phone_id: String, mut from_phone: Ciphe
                         outputs: vec!["Screen".into()],
                         oxide: false,
                         palette: vec![],
+                        features: vec![files::FEATURE.into()],
                     }))?
                 }
                 ToPc::Stats => {
@@ -211,11 +238,9 @@ fn session(mut c: TcpStream, sh: Shared, phone_id: String, mut from_phone: Ciphe
                     reply(ToPhone::Stats(st))?
                 }
                 ToPc::ScreenStart { max_w, quality, fps, .. } => {
-                    if !streaming.swap(true, Ordering::SeqCst) {
-                        stream_screen(sender.clone(), streaming.clone(), acked.clone(), max_w, quality, fps);
-                    }
+                    stream_screen(sender.clone(), streaming.start(), acked.clone(), max_w, quality, fps);
                 }
-                ToPc::ScreenStop => streaming.store(false, Ordering::SeqCst),
+                ToPc::ScreenStop => streaming.stop(),
                 ToPc::FrameAck { seq } => {
                     acked.fetch_max(seq, Ordering::SeqCst);
                 }
@@ -225,7 +250,12 @@ fn session(mut c: TcpStream, sh: Shared, phone_id: String, mut from_phone: Ciphe
                     plat::button(&button, true);
                     plat::button(&button, false);
                 }
-                ToPc::ButtonState { button, pressed } => plat::button(&button, pressed),
+                ToPc::ButtonState { button, pressed } => {
+                    held.note(&button, pressed);
+                    // during a drag a silent link is noticed (and the button released) sooner
+                    let _ = c.set_read_timeout(Some(Duration::from_secs(if held.any() { 25 } else { 60 })));
+                    plat::button(&button, pressed)
+                }
                 ToPc::Scroll { dx, dy } => plat::scroll(dx, dy),
                 ToPc::Key { name, mods } => done(plat::key(&name, &mods))?,
                 ToPc::Text { text } => done(plat::text(&text))?,
@@ -233,11 +263,20 @@ fn session(mut c: TcpStream, sh: Shared, phone_id: String, mut from_phone: Ciphe
                 ToPc::ClipboardGet => reply(ToPhone::Clipboard { text: arboard::Clipboard::new().and_then(|mut c| c.get_text()).unwrap_or_default(), auto: false })?,
                 // the assistant lives on the Linux desktop
                 ToPc::Ask { .. } => done(Err("The assistant is only available on Oxide (Linux) PCs.".into()))?,
-                ToPc::AskConfirm { .. } | ToPc::AskCancel | ToPc::AskReset => {}
+                ToPc::AskConfirm { .. } | ToPc::AskCancel | ToPc::AskReset | ToPc::Features { .. } => {}
+                ToPc::File(m) => {
+                    if let Some(a) = incoming.get_or_insert_with(receiver).msg(&m) {
+                        reply(ToPhone::File(a))?
+                    }
+                }
             }
         }
     })();
-    streaming.store(false, Ordering::SeqCst);
+    streaming.stop();
+    // the link dropped during a drag: the button must not stay down
+    for b in held.take() {
+        plat::button(&b, false);
+    }
     if watching {
         sh.sampler.watchers.fetch_sub(1, Ordering::Relaxed);
     }

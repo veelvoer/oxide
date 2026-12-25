@@ -84,7 +84,10 @@ public class OxideActivity extends NativeActivity {
         lightBars(!isDark());
         handleInstallIntent(getIntent());
         // a restored activity gets its old intent again: that link was handled already
-        if (state == null) handlePairLink(getIntent());
+        if (state == null) {
+            handlePairLink(getIntent());
+            handleShare(getIntent());
+        }
         if (getSharedPreferences("bridge", MODE_PRIVATE).getBoolean("on", false)) applyBridge();
     }
 
@@ -93,6 +96,7 @@ public class OxideActivity extends NativeActivity {
         super.onNewIntent(intent);
         handleInstallIntent(intent);
         handlePairLink(intent);
+        handleShare(intent);
     }
 
     /**
@@ -123,6 +127,145 @@ public class OxideActivity extends NativeActivity {
         String l = pairLink;
         pairLink = "";
         return l;
+    }
+
+    // ------------------------------------------------------------------ shared by another app (files, photos, text)
+
+    /** What was shared, as JSON for Rust (share.rs); "wait" while the names are looked up. */
+    private String share = "";
+
+    private synchronized void setShare(String s) {
+        share = s;
+    }
+
+    private void handleShare(Intent intent) {
+        if (intent == null) return;
+        String act = intent.getAction();
+        if (!Intent.ACTION_SEND.equals(act) && !Intent.ACTION_SEND_MULTIPLE.equals(act)) return;
+        java.util.ArrayList<Uri> uris = new java.util.ArrayList<>();
+        String text = "";
+        try {
+            if (Intent.ACTION_SEND_MULTIPLE.equals(act)) {
+                java.util.ArrayList<Uri> l = intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
+                if (l != null) uris.addAll(l);
+            } else {
+                Uri u = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+                if (u != null) uris.add(u);
+            }
+            CharSequence t = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
+            if (t != null) text = t.toString();
+        } catch (Exception e) {
+            // an intent made to break this
+            uris.clear();
+        }
+        final String shared = text;
+        setShare("wait");
+        // asking the other app for names can take a while (a cloud drive)
+        new Thread(() -> {
+            String out = "{}";
+            try {
+                org.json.JSONArray files = new org.json.JSONArray();
+                for (Uri u : uris) {
+                    // only what another app offers; never a path, that could be one of this app's own files
+                    if (u == null || !"content".equals(u.getScheme())) continue;
+                    files.put(describe(u));
+                }
+                org.json.JSONObject o = new org.json.JSONObject().put("files", files);
+                if (uris.isEmpty()) o.put("text", shared);
+                out = o.toString();
+            } catch (Throwable ignored) {
+            }
+            setShare(out);
+        }, "oxide-share").start();
+    }
+
+    private org.json.JSONObject describe(Uri u) throws org.json.JSONException {
+        String name = null;
+        long size = 0;
+        String[] want = {android.provider.OpenableColumns.DISPLAY_NAME, android.provider.OpenableColumns.SIZE};
+        try (android.database.Cursor c = getContentResolver().query(u, want, null, null, null)) {
+            if (c != null && c.moveToFirst()) {
+                int n = c.getColumnIndex(want[0]), s = c.getColumnIndex(want[1]);
+                if (n >= 0 && !c.isNull(n)) name = c.getString(n);
+                if (s >= 0 && !c.isNull(s)) size = Math.max(0, c.getLong(s));
+            }
+        } catch (Exception ignored) {
+        }
+        if (name == null || name.isEmpty()) {
+            name = "file";
+            try {
+                String ext = android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(getContentResolver().getType(u));
+                if (ext != null) name += "." + ext;
+            } catch (Exception ignored) {
+            }
+        }
+        return new org.json.JSONObject().put("name", name).put("uri", u.toString()).put("size", size);
+    }
+
+    /** What was shared, once ("" = nothing; "wait" = ask again). */
+    public synchronized String takeShare() {
+        String s = share;
+        if (!s.equals("wait")) share = "";
+        return s;
+    }
+
+    /** Open a shared file: "fd\nsize" (no size when it is not certain), or "!why not". Rust closes the fd. */
+    public String openShared(String uri, long unused) {
+        try (android.os.ParcelFileDescriptor p = getContentResolver().openFileDescriptor(Uri.parse(uri), "r")) {
+            if (p == null) return "!the app that shared it does not give it any more";
+            long size = p.getStatSize();
+            return p.detachFd() + "\n" + (size >= 0 ? String.valueOf(size) : "");
+        } catch (Exception e) {
+            return "!the app that shared it does not give it any more";
+        }
+    }
+
+    // ------------------------------------------------------------------ files from the PC, into Downloads
+
+    /** Begin a file in Downloads: "fd\nuri", or "!why not". It is not shown before saveEnd. */
+    public String saveBegin(String name, long size) {
+        if (Build.VERSION.SDK_INT < 29) return "!This phone needs Android 10 or newer for files from the PC.";
+        Uri uri = null;
+        try {
+            long free = new android.os.StatFs(android.os.Environment.getExternalStorageDirectory().getPath()).getAvailableBytes();
+            if (free < Math.max(size, 0) + 100L * 1024 * 1024) return "!Not enough space on the phone.";
+            int dot = name.lastIndexOf('.');
+            String type = dot < 0 ? null : android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substring(dot + 1).toLowerCase(java.util.Locale.ROOT));
+            android.content.ContentValues v = new android.content.ContentValues();
+            v.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name);
+            v.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, type == null ? "application/octet-stream" : type);
+            v.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1);
+            uri = getContentResolver().insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+            if (uri == null) return "!Android did not make the file.";
+            try (android.os.ParcelFileDescriptor p = getContentResolver().openFileDescriptor(uri, "w")) {
+                return p.detachFd() + "\n" + uri;
+            }
+        } catch (Exception e) {
+            if (uri != null) saveEnd(uri.toString(), false);
+            return "!Android did not make the file (" + e.getMessage() + ").";
+        }
+    }
+
+    /** Show the finished file (its name; "" when that failed), or throw it away. */
+    public String saveEnd(String uri, boolean keep) {
+        Uri u = Uri.parse(uri);
+        try {
+            if (keep) {
+                android.content.ContentValues v = new android.content.ContentValues();
+                v.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0);
+                getContentResolver().update(u, v, null, null);
+                try (android.database.Cursor c = getContentResolver().query(u, new String[] {android.provider.MediaStore.MediaColumns.DISPLAY_NAME}, null, null, null)) {
+                    if (c != null && c.moveToFirst()) return c.getString(0);
+                }
+                return "";
+            }
+        } catch (Exception ignored) {
+        }
+        try {
+            getContentResolver().delete(u, null, null);
+        } catch (Exception ignored) {
+        }
+        return "";
     }
 
     /** Back on the first screen: to the home screen, the app stays ready in the background. */
