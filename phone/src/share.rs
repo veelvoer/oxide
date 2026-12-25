@@ -17,7 +17,7 @@ use serde::Deserialize;
 
 use crate::{
     net::{self, Reached, Writer},
-    platform,
+    platform::{self, Source},
     store::{Pc, Store},
     theme::*,
     ui::{self, ic, tap, Kind},
@@ -27,15 +27,6 @@ use crate::{
 const MAX_TEXT: usize = 1_000_000;
 
 // ------------------------------------------------------------------ sending
-
-/// One file to send.
-pub struct Source {
-    pub read: Box<dyn Read + Send>,
-    /// its size, when that is certain
-    pub exact: Option<u64>,
-    /// its size as the app that shared it says (0: unknown)
-    pub about: u64,
-}
 
 /// Reads at least `left` more bytes or fails: an app that stops halfway while it hands over a file (a cloud download that
 /// broke off) looks like the end of the file otherwise.
@@ -55,6 +46,7 @@ impl Read for AtLeast {
     }
 }
 
+/// One file to send.
 pub struct Item {
     pub name: String,
     pub open: Box<dyn FnOnce() -> Result<Source, String> + Send>,
