@@ -160,12 +160,17 @@ PanelWindow {
     }
     readonly property var currentGame: current && current.kind === "game" ? current : null
     property bool quick: false
+    // opened over a program that is running (a game): only the quick menu, over the picture of the game; B or the Guide button
+    // goes back to the game, "Console home" opens the console itself
+    property bool over: false
+    property real fullT: over ? 0 : 1
+    Behavior on fullT { NumberAnimation { duration: 220 * Theme.motionScale } }
     property real introT: 1
     NumberAnimation { id: intro; target: win; property: "introT"; from: 0; to: 1; duration: 800 * Theme.motionScale + 1; easing.type: Easing.OutCubic }
     property var launching: null     // { title, cover, id }
     property real launchedAt: 0
 
-    function goPage(n) { const k = (n + pages.length) % pages.length; if (k === page) return; page = k; pageSwap.restart(); play("message-new-instant"); }
+    function goPage(n) { over = false; const k = (n + pages.length) % pages.length; if (k === page) return; page = k; pageSwap.restart(); play("message-new-instant"); }
     // the compositor opens the next program fullscreen and comes back here when it closes; in an "app" the controller is the
     // keyboard and the pointer
     function tell(action) { Quickshell.execDetached(["oxide-ctl", "dispatch", JSON.stringify(action)]); }
@@ -197,7 +202,7 @@ PanelWindow {
         const old = Date.now() - launchedAt > 4000;
         return OxideState.windows.some(w => !knownWindows[w.uid] && w.app_id !== "" && !(l.kind === "game" && w.app_id.toLowerCase() === "steam") && (w.fullscreen || old && l.kind === "app"));
     }
-    function openSettings(args) { quick = false; begin({ title: "Settings" }, "app", () => Quickshell.execDetached(["oxide-settings"].concat(args))); }
+    function openSettings(args) { quick = false; over = false; begin({ title: "Settings" }, "app", () => Quickshell.execDetached(["oxide-settings"].concat(args))); }
     function closeWindow(uid) { Quickshell.execDetached(["oxide-ctl", "window", String(uid), "close"]); }
     // X on the Running page
     function closeRunning() {
@@ -226,6 +231,7 @@ PanelWindow {
     }
     function back() {
         if (launching) { stopWaiting(""); return; }
+        if (over) { win.dismissed(); return; }
         if (quick) { quick = false; return; }
         if (page === 6 && musicPage.back()) return;
         if (page !== 0) { goPage(0); return; }
@@ -244,7 +250,7 @@ PanelWindow {
     }
 
     onShownChanged: if (shown) {
-        page = 0; homeList.currentIndex = 0; quick = false; launching = null; slow = false; refreshRunning(); keys.forceActiveFocus(); play("service-login"); intro.restart();
+        over = !!behind; page = 0; homeList.currentIndex = 0; quick = over; quickList.currentIndex = 0; launching = null; slow = false; refreshRunning(); keys.forceActiveFocus(); play("service-login"); intro.restart();
     }
     // a launched game's window showed up: get out of its way
     Connections {
@@ -281,7 +287,7 @@ PanelWindow {
     ]
     // what is open behind the console: the last program started from here, or any fullscreen window
     readonly property var behind: OxideState.windows.find(w => w.workspace < 100 && w.fullscreen) || null
-    readonly property var quickRows: (behind ? [{ key: "resume", title: "Back to " + (behind.title || behind.app_id), icon: "play" }, { key: "closebehind", title: "Close it", icon: "close" }] : []).concat([{ key: "music", title: "Music", icon: "music" }, { key: "musiclib", title: "Choose music", icon: "playlist-music" }])
+    readonly property var quickRows: (behind ? [{ key: "resume", title: "Back to " + (behind.title || behind.app_id), icon: "play" }, { key: "home", title: "Console home", icon: "home" }, { key: "closebehind", title: "Close it", icon: "close" }] : []).concat([{ key: "music", title: "Music", icon: "music" }, { key: "musiclib", title: "Choose music", icon: "playlist-music" }])
         .concat(settingRows.slice(0, 5)).concat([{ key: "close", title: "Close the console", icon: "close" }])
 
     property int brightness: -1
@@ -307,11 +313,12 @@ PanelWindow {
     function rowAct(key) {
         switch (key) {
         case "resume": if (behind) { tell({ "type": "focus_window", "arg": behind.uid }); win.dismissed(); } break;
+        case "home": quick = false; over = false; goPage(0); break;
         case "closebehind":
             if (armed !== "closebehind") { armed = "closebehind"; disarm.restart(); play("dialog-warning"); return; }
             armed = "";
             if (behind) closeWindow(behind.uid);
-            quick = false;
+            quick = false; over = false;
             break;
         case "music": if (Music.cardActive) Music.toggle(); else { quick = false; goPage(6); } break;
         case "musiclib": quick = false; goPage(6); break;
@@ -365,13 +372,15 @@ PanelWindow {
     readonly property color tint3: currentGame ? Qt.hsla((tint.hslHue + 0.12) % 1, 0.7, 0.45, 1) : deep(Theme.accentSoft)
     Behavior on tint { ColorAnimation { duration: 600 * Theme.motionScale } }
 
-    Rectangle { anchors.fill: parent; color: win.base; opacity: win.t }
+    Rectangle { anchors.fill: parent; color: win.base; opacity: win.t * win.fullT }
+    // over a game: its picture stays, a little darker
+    Rectangle { anchors.fill: parent; color: "#000000"; opacity: win.t * (1 - win.fullT) * 0.45 }
 
     // soft drifting colour blobs (they carry the look when a game has no artwork)
     Item {
         id: orbs
         anchors.fill: parent
-        opacity: win.t * 0.9
+        opacity: win.t * 0.9 * win.fullT
         layer.enabled: win.visible
         layer.effect: MultiEffect { blurEnabled: true; blur: 1.0; blurMax: 96 }
         component Orb: Rectangle {
@@ -401,7 +410,7 @@ PanelWindow {
     Item {
         id: hero
         anchors.fill: parent
-        opacity: win.t
+        opacity: win.t * win.fullT
         property string src: win.page <= 1 && win.currentGame ? win.currentGame.hero : ""
         property string a: ""
         property string b: ""
@@ -427,7 +436,7 @@ PanelWindow {
     // keeps the text readable: dark on the left and at the bottom
     Rectangle {
         anchors.fill: parent
-        opacity: win.t
+        opacity: win.t * win.fullT
         gradient: Gradient {
             orientation: Gradient.Horizontal
             GradientStop { position: 0.0; color: win.shade(0.86) }
@@ -437,7 +446,7 @@ PanelWindow {
     }
     Rectangle {
         anchors.fill: parent
-        opacity: win.t
+        opacity: win.t * win.fullT
         gradient: Gradient {
             GradientStop { position: 0.0; color: win.shade(0.55) }
             GradientStop { position: 0.35; color: win.shade(0) }
@@ -451,7 +460,7 @@ PanelWindow {
         id: keys
         anchors.fill: parent
         focus: true
-        opacity: win.t
+        opacity: win.t * win.fullT
         transform: Translate { y: (1 - win.t) * 30 * win.u }
 
         Keys.onPressed: event => {
@@ -461,15 +470,15 @@ PanelWindow {
             case Qt.Key_Right: win.move(1, 0); break;
             case Qt.Key_Up: win.move(0, -1); break;
             case Qt.Key_Down: win.move(0, 1); break;
-            case Qt.Key_PageUp: win.quick = false; win.stepPage(-1); break;
-            case Qt.Key_PageDown: win.quick = false; win.stepPage(1); break;
+            case Qt.Key_PageUp: win.over = false; win.quick = false; win.stepPage(-1); break;
+            case Qt.Key_PageDown: win.over = false; win.quick = false; win.stepPage(1); break;
             case Qt.Key_Return: case Qt.Key_Enter: win.activate(); break;
             case Qt.Key_F1: if (win.page === 3 && !win.quick) win.closeRunning(); else Music.toggle(); break;
             case Qt.Key_F2: if (win.page <= 2 && !win.quick && win.pinKey(win.current) !== "") win.togglePin(win.current); else Music.next(); break;
             case Qt.Key_Backspace: if (win.page === 6 && musicPage.typing) musicPage.erase(); break;
-            case Qt.Key_F9: win.quick = false; win.goPage(0); break;
-            case Qt.Key_F10: win.quick = false; win.goPage(4); break;
-            case Qt.Key_F12: win.quick = !win.quick; if (win.quick) { quickList.currentIndex = 0; win.play("device-added"); } break;
+            case Qt.Key_F9: win.over = false; win.quick = false; win.goPage(0); break;
+            case Qt.Key_F10: win.over = false; win.quick = false; win.goPage(4); break;
+            case Qt.Key_F12: if (win.over) { win.dismissed(); break; } win.quick = !win.quick; if (win.quick) { quickList.currentIndex = 0; win.play("device-added"); } break;
             case Qt.Key_Escape: win.back(); break;
             default:
                 if (win.page === 6 && !win.quick && musicPage.typing && event.text.length === 1 && event.text >= " ") musicPage.type(event.text);

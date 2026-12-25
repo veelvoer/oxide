@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.44.2
+
+### Console over a game
+
+* **The Guide button over a game shows the quick menu over the picture of the game**, not the console's home page. *Back to the game*
+  is the first row; B or the Guide button again goes back to the game too; *Console home* opens the console itself.
+* **The pointer disappears the moment you use the controller** (a button, the d-pad, a stick) and comes back when the mouse moves. It
+  stays while the controller moves the pointer in an app you started from the console.
+* **The game that you see has the focus.** When the console closes, the game (what fills the screen) gets the keyboard focus at once,
+  also when other things closed in a different order. Steam and the games choose the controller layout by that focus: a game that
+  was seen but not focused got the desktop layout, where every button does something else.
+
+**How much of this was tried.** It builds and the controller tests pass. Not tried: a real controller with a real game (the quick
+menu over a game, the focus after it, Steam's layout): I could not do that without taking over your screen while you play.
+
 ## 0.44.1
 
 * **The mascot no longer crashes when it draws.** The drawing used a canvas that brought the assistant down on some Qt builds; it now

@@ -435,7 +435,7 @@ impl Oxide {
         out: &mut Vec<OxideElement>,
     ) {
         let pos = self.pointer.current_location();
-        if self.hide_cursor || !geo.to_f64().contains(pos) {
+        if self.hide_cursor || self.pad_cursor_hidden || !geo.to_f64().contains(pos) {
             return;
         }
         if let CursorImageStatus::Surface(s) = &self.cursor_status {

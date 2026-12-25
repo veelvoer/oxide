@@ -394,6 +394,33 @@ impl Oxide {
         self.focus_window(next);
     }
 
+    /// What fills the screen (a fullscreen program, a game) has the keyboard: Steam and the games decide by that focus which controller
+    /// layout is on, so a game that is seen but not focused gets the desktop layout (every button a different one).
+    pub fn focus_visible_game(&mut self) {
+        if self.locked() || self.layer_focus.is_some() || self.exclusive_layer().is_some() {
+            return;
+        }
+        let ws = self.cur_ws();
+        let target = self
+            .wins
+            .iter()
+            .rev()
+            .find(|w| {
+                if w.ws != ws || self.tabs.hidden(w.uid) {
+                    return false;
+                }
+                let (app, _) = window_info(&w.window);
+                let app = app.to_lowercase();
+                w.fullscreen || app.starts_with("steam_app_") || app.starts_with("gamescope") || app.ends_with(".exe")
+            })
+            .map(|w| w.window.clone());
+        if let Some(t) = target {
+            if self.focus.as_ref() != Some(&t) {
+                self.focus_window(Some(t));
+            }
+        }
+    }
+
     pub fn focus_window(&mut self, window: Option<Window>) {
         if self.locked() {
             self.focus_lock();
@@ -476,7 +503,7 @@ impl Oxide {
 
     /// Focus a layer-shell surface (launcher, lock screen, ...).
     /// The topmost layer surface that wants the keyboard exclusively.
-    fn exclusive_layer(&self) -> Option<WlSurface> {
+    pub(crate) fn exclusive_layer(&self) -> Option<WlSurface> {
         use smithay::wayland::shell::wlr_layer::{KeyboardInteractivity, LayerSurfaceCachedState};
         self.kb_layers.iter().rev().find(|s| {
             smithay::reexports::wayland_server::Resource::is_alive(*s)
@@ -1674,6 +1701,7 @@ impl Oxide {
             Action::ConsoleOpen(on) => {
                 // the shell closed (or opened) it by itself: only the state follows, the shell is not told again
                 self.console_open = *on;
+                self.console_closed_at = (!*on).then(std::time::Instant::now);
                 self.pad.release();
             }
             Action::ShowOverlay => {
