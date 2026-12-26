@@ -191,6 +191,41 @@ pub fn show(input: &Value) -> ToolOutput {
     ok(format!("shown on the desktop as \"{id}\" (show it again with the same id to update it, kind=close to remove it)"))
 }
 
+/// The free moves of `companion`: each one checked and its numbers kept in range (the shell clamps them again).
+fn moves(v: &Value, gestures: &[&str]) -> Result<Value, String> {
+    const DO: &[&str] = &["flip", "spin", "jump", "hop", "rotate", "shake", "pose", "walk", "gesture", "say", "mood", "grow", "burst", "wait"];
+    let Some(list) = v.as_array() else { return Ok(json!([])) };
+    if list.len() > 30 {
+        return Err("30 moves at most".into());
+    }
+    let mut out = vec![];
+    for (i, m) in list.iter().enumerate() {
+        let d = m["do"].as_str().unwrap_or("");
+        if !DO.contains(&d) {
+            return Err(format!("move {}: `do` must be one of {}", i + 1, DO.join(", ")));
+        }
+        let mut m = m.clone();
+        if let Some(o) = m.as_object_mut() {
+            for (k, val) in o.iter_mut() {
+                // numbers may arrive as text
+                if let Some(t) = val.as_str().filter(|_| !matches!(k.as_str(), "do" | "text" | "name" | "mood" | "dir" | "to" | "kind" | "height")) {
+                    if let Ok(n) = t.trim().parse::<f64>() {
+                        *val = json!(n);
+                    }
+                }
+            }
+        }
+        if d == "gesture" && !m["name"].as_str().is_some_and(|n| gestures.contains(&n)) {
+            return Err(format!("move {}: gesture must be one of {}", i + 1, gestures.join(", ")));
+        }
+        if d == "say" && m["text"].as_str().is_none_or(|t| t.trim().is_empty()) {
+            return Err(format!("move {}: say needs text", i + 1));
+        }
+        out.push(m);
+    }
+    Ok(json!(out))
+}
+
 /// `companion`: the character's mood, a few words, or where it goes.
 pub fn companion(input: &Value) -> ToolOutput {
     let moods = ["idle", "thinking", "listening", "working", "happy", "confused", "sleeping"];
@@ -209,7 +244,11 @@ pub fn companion(input: &Value) -> ToolOutput {
     }
     // pointing: {x, y} as fractions of the screen (0..1), or {window: uid}, optional {hold: seconds}; `false` lowers the hand
     let point = if input["stop_pointing"].as_bool() == Some(true) { json!(false) } else { input["point"].clone() };
-    crate::emit(json!({"type": "companion", "mood": input["mood"], "say": input["say"], "go": input["go"], "gesture": input["gesture"], "point": point}));
+    let moves = match moves(&input["moves"], GESTURES) {
+        Ok(m) => m,
+        Err(e) => return err(e),
+    };
+    crate::emit(json!({"type": "companion", "mood": input["mood"], "say": input["say"], "go": input["go"], "gesture": input["gesture"], "point": point, "moves": moves}));
     ok("done")
 }
 

@@ -287,7 +287,7 @@ PanelWindow {
     ]
     // what is open behind the console: the last program started from here, or any fullscreen window
     readonly property var behind: OxideState.windows.find(w => w.workspace < 100 && w.fullscreen) || null
-    readonly property var quickRows: (behind ? [{ key: "resume", title: "Back to " + (behind.title || behind.app_id), icon: "play" }, { key: "home", title: "Console home", icon: "home" }, { key: "closebehind", title: "Close it", icon: "close" }] : []).concat([{ key: "music", title: "Music", icon: "music" }, { key: "musiclib", title: "Choose music", icon: "playlist-music" }])
+    readonly property var quickRows: (behind ? [{ key: "resume", title: "Back to " + (behind.title || behind.app_id), icon: "play" }, { key: "home", title: "Console home", icon: "home" }, { key: "closebehind", title: "Close it", icon: "close" }] : []).concat([{ key: "music", title: "Music", icon: "music" }, { key: "shuffle", title: "Shuffle", icon: "shuffle" }, { key: "musiclib", title: "Choose music", icon: "playlist-music" }])
         .concat(settingRows.slice(0, 5)).concat([{ key: "close", title: "Close the console", icon: "close" }])
 
     property int brightness: -1
@@ -302,6 +302,7 @@ PanelWindow {
         case "mute": return Sys.muted ? "On" : "Off";
         case "bright": return brightness < 0 ? "not available" : brightness + "%";
         case "dnd": return win.shell && win.shell.dnd ? "On" : "Off";
+        case "shuffle": return Music.shuffleOn ? "On" : "Off";
         case "closebehind": return armed === "closebehind" ? "Press A again: unsaved progress is lost" : "";
         case "sounds": return soundsOn ? "On" : "Off";
         case "session": return armed === "session" ? "Press A again: this closes your programs" : session ? "Switch to the desktop" : "Restart as a console";
@@ -322,6 +323,7 @@ PanelWindow {
             break;
         case "music": if (Music.cardActive) Music.toggle(); else { quick = false; goPage(6); } break;
         case "musiclib": quick = false; goPage(6); break;
+        case "shuffle": Music.setShuffle(!Music.shuffleOn); play("device-added"); break;
         case "mute": Sys.toggleMute(); break;
         case "dnd": if (win.shell) win.shell.dnd = !win.shell.dnd; break;
         case "sounds": soundsOn = !soundsOn; savePrefs(); break;
@@ -782,7 +784,7 @@ PanelWindow {
             Hint { pad: "B"; what: win.page === 0 && !win.quick ? "Back to the desktop" : "Back" }
             Hint { visible: win.page <= 2 && !win.quick && win.pinKey(win.current) !== ""; pad: "Y"; what: win.pinned(win.current) ? "Unpin" : "Pin to Home" }
             Hint { visible: win.page === 3 && win.running.length > 0; pad: "X"; what: "Close" }
-            Hint { visible: win.page === 6 && Music.cardActive; pad: "X"; what: Music.cardPlaying ? "Pause" : "Play" }
+            Hint { visible: win.page === 6 && Music.cardActive; pad: "X"; what: Music.cardPlaying ? "Pause" : Music.player.active ? "Play" : "Continue" }
             Hint { visible: win.page === 6 && Music.cardActive; pad: "Y"; what: "Next song" }
             Hint { pad: "LB RB"; what: "Pages" }
             Hint { pad: "Xbox"; what: win.quick ? "Close quick menu" : "Quick menu" }
@@ -805,6 +807,14 @@ PanelWindow {
         color: Theme.alpha(win.panel, 0.94)
         border { width: 1; color: win.layer(0.1) }
         Label { x: 36 * win.u; y: 30 * win.u; text: "Quick menu"; font.pixelSize: 34 * win.ts; font.weight: Font.Bold }
+        // the time (over a game there is no other clock)
+        property date now: new Date()
+        Timer { running: win.shown; repeat: true; interval: 5000; triggeredOnStart: true; onTriggered: quickPanel.now = new Date() }
+        Column {
+            anchors { right: parent.right; rightMargin: 36 * win.u; top: parent.top; topMargin: 22 * win.u }
+            Label { anchors.right: parent.right; text: Qt.formatTime(quickPanel.now, "HH:mm"); font.pixelSize: 44 * win.ts; font.weight: Font.Bold }
+            Label { anchors.right: parent.right; text: Qt.formatDate(quickPanel.now, "ddd d MMM"); font.pixelSize: 20 * win.ts; color: win.fgSoft }
+        }
         ListView {
             id: quickList
             anchors { fill: parent; topMargin: 100 * win.u; leftMargin: 24 * win.u; rightMargin: 24 * win.u; bottomMargin: 24 * win.u }

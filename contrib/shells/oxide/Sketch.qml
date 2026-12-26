@@ -257,10 +257,12 @@ Item {
             id: ink
             property real wiped: 0
             property var live: null            // the stroke the pen is on: {q, pts, a, b}
-            Item { id: haloLayer; width: 1000; height: 1000; scale: page.k; transformOrigin: Item.TopLeft }
-            Item { id: underLayer; width: 1000; height: 1000; scale: page.k; transformOrigin: Item.TopLeft }
-            Item { id: inkLayer; width: 1000; height: 1000; scale: page.k; transformOrigin: Item.TopLeft }
-            Item { id: fadeLayer; width: 1000; height: 1000; scale: page.k; transformOrigin: Item.TopLeft; opacity: 1 - ink.wiped }
+            // (plain scaled layers: a layer with its own picture (and multisampling) made some Qt builds stall)
+            component Layer: Item { width: 1000; height: 1000; scale: page.k; transformOrigin: Item.TopLeft }
+            Layer { id: haloLayer }
+            Layer { id: underLayer }
+            Layer { id: inkLayer }
+            Layer { id: fadeLayer; opacity: 1 - ink.wiped }
             Component {
                 id: strokeC
                 Shape {
@@ -268,7 +270,6 @@ Item {
                     required property var q
                     property var pts: []
                     property bool halo: false
-                    preferredRendererType: Shape.CurveRenderer
                     ShapePath {
                         strokeColor: { root.colorKey; return sh.halo ? root.paper : root.penColor(sh.q.c, sh.q.marker ? 0.34 : sh.q.soft ? 0.5 : 0); }
                         // a line is not the same width all along: on average a little thinner than the pen

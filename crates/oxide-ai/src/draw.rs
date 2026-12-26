@@ -101,6 +101,11 @@ fn shape(s: &mut Value, ids: &mut Vec<String>) -> Result<(), String> {
             if d.trim().is_empty() || d.len() > 12_000 || !d.trim_start().starts_with(['M', 'm']) {
                 return Err("path needs `d`: SVG path data that starts with M (12000 signs at most)".into());
             }
+            // every number inside the page (a runaway one would only be cut off; better to say so)
+            let far = d.split(|c: char| !(c.is_ascii_digit() || matches!(c, '.' | '-' | 'e' | 'E' | '+'))).filter_map(|t| t.parse::<f64>().ok()).any(|n| !n.is_finite() || n.abs() > 6000.0);
+            if far {
+                return Err("path has a number far outside the page (0 to 1000 across, 0 to 600 down); keep the numbers small".into());
+            }
         }
         "highlight" | "underline" | "ring" if !has("on") && !(has("x") && has("y") && has("w") && has("h")) => return Err(format!("{kind} needs `on` (an id) or x, y, w, h")),
         _ => {}
@@ -214,6 +219,7 @@ mod tests {
             json!({"kind": "box", "x": 1, "y": 1, "w": 0, "h": 5}),
             json!({"kind": "arrow", "x": 1, "y": 1}),
             json!({"kind": "path", "d": "alert(1)"}),
+            json!({"kind": "path", "d": "M0 0 L1e9 1e9"}),
             json!({"kind": "curve", "points": [[1, 2], ["a", 3]]}),
             json!({"kind": "dot", "x": 1e9, "y": 1}),
         ] {

@@ -188,14 +188,14 @@ Item {
     // ---- what plays now
     Rectangle {
         id: bar
-        readonly property bool on: Music.player.active || !!Music.errors.player
+        readonly property bool on: Music.player.active || !!Music.errors.player || !!Music.resumeSong
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: 120 * page.u; rightMargin: 120 * page.u }
         height: on ? 112 * page.u : 0
         visible: on
         radius: 30 * page.u
         color: page.con.layer(0.09)
         clip: true
-        Label { visible: !Music.player.active; anchors.centerIn: parent; text: Music.errors.player || ""; color: page.con.fgSoft; font.pixelSize: 24 * page.ts }
+        Label { visible: !Music.player.active; anchors.centerIn: parent; elide: Text.ElideRight; width: parent.width - 60 * page.u; horizontalAlignment: Text.AlignHCenter; text: Music.errors.player || (Music.resumeSong ? "Continue: " + Music.resumeSong.title + "  (X)" : ""); color: page.con.fgSoft; font.pixelSize: 24 * page.ts }
         Item {
             visible: Music.player.active
             anchors { fill: parent; margins: 14 * page.u }
@@ -206,6 +206,7 @@ Item {
                 Label { width: parent.width; elide: Text.ElideRight; text: Music.song ? Music.song.title : ""; font.pixelSize: 26 * page.ts; font.weight: Font.Bold }
                 Label { width: parent.width; elide: Text.ElideRight; text: Music.errors.player ? Music.errors.player : Music.song ? Music.song.sub : ""; font.pixelSize: 19 * page.ts; color: page.con.fgSoft }
             }
+            Icon { visible: Music.shuffleOn; anchors { right: state.left; rightMargin: 18 * page.u; verticalCenter: parent.verticalCenter } name: "shuffle"; size: 30 * page.u; color: page.con.accent }
             Icon { id: state; anchors { right: track.left; rightMargin: 24 * page.u; verticalCenter: parent.verticalCenter } name: Music.playing ? "pause" : "play"; size: 40 * page.u; color: page.con.fg; opacity: Music.player.loading ? 0.4 : 1 }
             Item {
                 id: track

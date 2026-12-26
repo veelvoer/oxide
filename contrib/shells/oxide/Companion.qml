@@ -499,7 +499,7 @@ Scope {
             property real appear: root.shown ? 1 : 0
             Behavior on appear { NumberAnimation { duration: root.shown ? Theme.spatial : Theme.normal; easing.type: root.shown ? Theme.spatialType : Easing.OutCubic; easing.overshoot: 1.2 } }
             transform: [
-                Scale { origin.x: figure.width / 2; origin.y: figure.height; xScale: 0.6 + 0.4 * figure.appear; yScale: 0.6 + 0.4 * figure.appear },
+                Scale { origin.x: figure.width / 2; origin.y: figure.height; xScale: (0.6 + 0.4 * figure.appear) * root.stuntScale; yScale: (0.6 + 0.4 * figure.appear) * root.stuntScale },
                 Rotation { origin.x: 60 * root.unit; origin.y: 81 * root.unit; angle: root.ang * 180 / Math.PI }
             ]
 
@@ -798,6 +798,7 @@ Scope {
             if (c.gesture) body.play(c.gesture);
             if (c.point && !sketch.open) root.pointTarget(c.point);
             if (c.point === false && !sketch.open) root.stopPointing();
+            if (c.moves && c.moves.length > 0) root.perform(c.moves);
         }
         function onTasksChanged(items) { root.tasks = items; }
     }
@@ -828,6 +829,52 @@ Scope {
     }
     function listen() { poke(); stopSpeaking(); input.open = false; if (!listener.running) { bubbleText = ""; listener.running = true; } }
     function stopListening() { listener.running = false; listening = false; }
+
+    // ------------------------------------------------------------------ free moves: the assistant puts a performance together (the `companion` tool's `moves`)
+    property var moveQueue: []
+    property real stuntScale: 1
+    Behavior on stuntScale { NumberAnimation { duration: 260 * Theme.motionScale; easing.type: Easing.OutBack } }
+    Timer { id: moveTimer; onTriggered: root.nextMove() }
+    function perform(list) {
+        if (!shown) shown = true;
+        poke(); input.open = false; menu.open = false;
+        if (spotOn) stopPointing();
+        moveQueue = list.slice(0, 30);
+        nextMove();
+    }
+    function nextMove() {
+        if (moveQueue.length === 0) { stuntScale = 1; return; }
+        const m = moveQueue[0];
+        moveQueue = moveQueue.slice(1);
+        let ms = 300;
+        try { ms = doMove(m) || 300; } catch (e) { console.warn("move: " + e); }
+        moveTimer.interval = Math.max(30, Math.min(10000, ms));
+        moveTimer.restart();
+    }
+    function doMove(m) {
+        const n = v => (typeof v === "number" && isFinite(v) ? v : 0);
+        switch (m.do) {
+        case "flip": case "spin": case "jump": case "hop": case "rotate": case "shake": case "pose": return body.stunt(m);
+        case "gesture": body.play(String(m.name)); return n(m.ms) || 1800;
+        case "say": {
+            const t = String(m.text || "").slice(0, 300);
+            bubbleText = t; hideBubble.stop();
+            if (voiceReplies && t !== "") speak(t);
+            return 500 + t.length * 45;
+        }
+        case "mood": { const ms = Math.max(300, Math.min(8000, n(m.ms) || 2500)); setCue(String(m.mood), ms); return ms; }
+        case "wait": return Math.max(0, Math.min(8000, n(m.ms)));
+        case "walk": {
+            if (typeof m.to === "string") goTo(m.to);
+            else if (typeof m.x === "number" && typeof m.y === "number") place(Math.max(0.03, Math.min(0.97, m.x)), Math.max(0.1, Math.min(0.97, m.y)));
+            else placeAt(px + n(m.dx), py + n(m.dy), false);
+            return Math.hypot(px - wx, py - wy) / 420 * 1000 + 300;
+        }
+        case "grow": stuntScale = Math.max(0.4, Math.min(2.5, n(m.scale) || 1)); return Math.max(300, Math.min(6000, n(m.ms) || 800));
+        case "burst": body.fx(["spark", "heart", "note", "puff", "flake", "drop"].indexOf(m.kind) >= 0 ? m.kind : "spark", Math.max(1, Math.min(30, Math.round(n(m.count) || 8))), 60, 50); return 600;
+        }
+        return 100;
+    }
 
     // ------------------------------------------------------------------ at the drawing board (Sketch.qml): the teacher
     property bool drew: false              // this request put something on the board
