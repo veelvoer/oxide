@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.44.3
+
+* **The mascot drawing: found a real way to take the desktop down.** A path with a runaway number (or a huge path) became a line the size
+  of a street, and painting it used gigabytes of memory in a test. Everything a drawing makes is now kept near the page, paths have a
+  size limit, and the assistant is told when a number is far outside the page. The lines are plain Shape items again (no canvas, no
+  special renderer).
+* **Music: shuffle, and it remembers.** Quick menu (Guide button) > *Shuffle*. What plays, in which order and how far into the song is
+  written down every few seconds (`~/.local/state/oxide/music.json`): after a restart of the PC the music card says *Continue*, and A
+  or X carries on with the same songs, in the same order, from the same second.
+* **The quick menu over a game shows the time and the date.**
+* **The mascot can do anything physical:** "do a double backflip", "three spins and a bow", "run to the corner", "lie down", "get huge".
+  The assistant puts moves together from flips (any number of turns, either way), spins, jumps, hops, rotations, shakes, poses of the
+  hands, walking, gestures, words, moods, growing and bursts of hearts or sparks, instead of only the fixed gestures.
+
+**How much of this was tried.** The drawing and the moves in a test window (no real GPU), shuffle and resume against a stand-in for the
+player (the order, the saved file, the reload). Not tried: a real GPU, a real YouTube Music queue after a restart, the quick menu over a
+real game, and how well a real model composes moves.
+
 ## 0.44.2
 
 ### Console over a game

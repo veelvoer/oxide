@@ -769,6 +769,64 @@ Item {
     NumberAnimation { id: spinAnim; target: root; property: "turn"; from: 0; to: 360; duration: 400 * Theme.motionScale; easing.type: Easing.InOutCubic; onFinished: root.turn = 0 }
     property real flipAngle: 0
     NumberAnimation { id: flipAnim; target: root; property: "flipAngle"; from: 0; to: -360; duration: 540 * Theme.motionScale; easing.type: Easing.InOutCubic; onFinished: root.flipAngle = 0 }
+    // the whole body turns by some degrees, stays like that for a while, and comes back (lying down, a handstand, a lean to the side)
+    property real rotTo: 0
+    property int rotMs: 500
+    property int rotHold: 0
+    SequentialAnimation { id: rotSeq
+        NumberAnimation { target: root; property: "flipAngle"; to: root.rotTo; duration: root.rotMs * Theme.motionScale; easing.type: Easing.InOutCubic }
+        PauseAnimation { duration: root.rotHold }
+        NumberAnimation { target: root; property: "flipAngle"; to: 0; duration: root.rotMs * Theme.motionScale; easing.type: Easing.InOutCubic }
+    }
+    // ------------------------------------------------------------------ free moves: what the assistant puts together (a double backflip, three spins, a hop hop hop)
+    // m: {do: flip|spin|jump|hop|rotate|shake|pose, ...}; it returns how many ms the move takes
+    function stunt(m) {
+        const n = v => (typeof v === "number" && isFinite(v) ? v : 0);
+        const turns = Math.max(0.25, Math.min(6, n(m.turns) || 1));
+        const R = (x, y, t, s) => handR(x, y, t, s), L = (x, y, t, s) => handL(x, y, t, s);
+        pointing = false; aim = 0; rotSeq.stop(); flipAnim.stop(); spinAnim.stop();
+        switch (m.do) {
+        case "flip": case "spin": {
+            // the longer the turn, the longer the air: a body in the air for `air` seconds needs a push of 1650 x air
+            const spin = m.do === "spin", air = Math.min(1.6, spin ? Math.max(0.45, 0.4 + 0.3 * (turns - 1)) : Math.max(0.5, 0.45 + 0.42 * (turns - 1))), v = 1650 * air;
+            const sign = m.dir === "front" || m.dir === "right" ? 1 : -1;
+            run([[0, () => { tsq = -0.22; R(36, 18); L(-36, 18); }],
+                 [150, () => { tsq = 0.08; jump(v); if (spin) { spinAnim.to = 360 * turns * (sign > 0 ? 1 : -1); spinAnim.duration = air * 800 * Theme.motionScale; spinAnim.restart(); } else { flipAnim.to = sign * 360 * turns; flipAnim.duration = air * 920 * Theme.motionScale; flipAnim.restart(); } R(34, -10, -60, 1); L(-34, -10, 60, 1); }],
+                 [150 + air * 1000, () => { tsq = 0; }], [150 + air * 1000 + 350, () => {}]], "stunt");
+            return 150 + air * 1000 + 450;
+        }
+        case "jump": case "hop": {
+            const high = typeof m.height === "number" ? m.height : ({ low: 350, high: 900, huge: 1500 })[m.height] || 560, count = m.do === "hop" ? Math.max(1, Math.min(12, Math.round(n(m.times) || 3))) : 1, gap = 2 * Math.min(2000, high) / 3300 * 1000 + 160;
+            const steps = [[0, () => { tsq = -0.16; R(40, 14); L(-40, 14); }]];
+            for (let i = 0; i < count; i++) steps.push([150 + i * gap, () => { tsq = 0; jump(Math.min(2000, high)); R(48, -26, -30, 1.08); L(-48, -26, 30, 1.08); }]);
+            steps.push([150 + count * gap + 250, () => {}]);
+            run(steps, "stunt");
+            return 150 + count * gap + 350;
+        }
+        case "rotate": {
+            const deg = Math.max(-360, Math.min(360, n(m.deg))), ms = Math.max(150, Math.min(1500, n(m.ms) || 500)), hold = Math.max(0, Math.min(6000, n(m.hold)));
+            rotTo = deg; rotMs = ms; rotHold = hold; rotSeq.restart();
+            run([[0, () => { R(40, -10, -30); L(-40, -10, 30); }], [2 * ms + hold + 200, () => {}]], "stunt");
+            return 2 * ms + hold + 300;
+        }
+        case "shake": {
+            const amp = Math.max(2, Math.min(20, n(m.amount) || 8)), count = Math.max(2, Math.min(24, Math.round(n(m.times) || 8)));
+            const steps = [];
+            for (let i = 0; i < count; i++) steps.push([i * 110, () => { ttilt = (i % 2 ? -1 : 1) * amp; R(44, 2 * (i % 2 ? 1 : -1)); L(-44, 2 * (i % 2 ? -1 : 1)); }]);
+            steps.push([count * 110 + 150, () => {}]);
+            run(steps, "stunt");
+            return count * 110 + 250;
+        }
+        case "pose": {
+            // the hands (and the lean) where it says; held for `ms`
+            const p = (h, f) => { if (h && h.length >= 2) f(Math.max(-90, Math.min(90, n(h[0]))), Math.max(-70, Math.min(70, n(h[1]))), n(h[2]), 1); };
+            const ms = Math.max(200, Math.min(8000, n(m.ms) || 1500));
+            run([[0, () => { p(m.right, R); p(m.left, L); if (typeof m.lean === "number") ttilt = Math.max(-40, Math.min(40, m.lean)); }], [ms, () => {}]], "stunt");
+            return ms + 100;
+        }
+        }
+        return 200;
+    }
     property real wink: 0
     SequentialAnimation { id: winkAnim
         NumberAnimation { target: root; property: "wink"; to: 1; duration: 110 * Theme.motionScale }

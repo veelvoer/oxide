@@ -5,14 +5,16 @@ It uses your Google login (cmd "login" opens a browser window to sign in, see yt
 (~/.config/ytmusic-tui/browser.json); the cookie is sent to music.youtube.com and to yt-dlp (for the best sound), nowhere else.
 Without a login the home page and search still work, the library does not. mpv (with yt-dlp) plays the sound.
 
-commands: {"cmd":"login"|"logout"|"status"} {"cmd":"home"|"library"|"liked"} {"cmd":"search","q":..} {"cmd":"open","id":..,"title":..}
+commands: {"cmd":"shuffle","on":true|false} {"cmd":"resume"} {"cmd":"login"|"logout"|"status"} {"cmd":"home"|"library"|"liked"} {"cmd":"search","q":..} {"cmd":"open","id":..,"title":..}
           {"cmd":"play","items":[..],"index":0} {"cmd":"toggle"|"next"|"prev"|"stop"} {"cmd":"seek","by":10}
 events:   {"ev":"login","state":"in"|"out"|"waiting"|"failed","text":..} {"ev":"list","key":..,"title":..,"items":[{kind,id,title,sub,art}]} {"ev":"state",..} {"ev":"error","key":..,"text":..}
 """
 import hashlib
 import json
 import os
+import random
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -209,6 +211,44 @@ def fetch(key: str, title: str, endpoint: str, body: Json, login: bool = False) 
         emit(ev="error", key=key, text=why)
 
 
+# ---------------------------------------------------------------- what plays is remembered (also across a restart of the PC)
+
+
+def state_file() -> str:
+    base = os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
+    return os.path.join(base, "oxide", "music.json")
+
+
+def keep_song(s: Json) -> Json:
+    return {k: s[k] for k in ("kind", "id", "title", "sub", "art") if k in s and isinstance(s[k], str)}
+
+
+def read_saved() -> Json:
+    try:
+        with open(state_file(), encoding="utf-8") as f:
+            d = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return d if isinstance(d, dict) else {}
+
+
+def write_saved(d: Json) -> None:
+    path = state_file()
+    try:
+        os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+        tmp = f"{path}.{os.getpid()}.tmp"
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(d, f)
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
+
+def clean_songs(items: list[Json]) -> list[Json]:
+    return [keep_song(i) for i in items if isinstance(i, dict) and i.get("kind") == "song" and isinstance(i.get("id"), str) and i["id"].replace("-", "").replace("_", "").isalnum()]
+
+
 # ---------------------------------------------------------------- mpv
 
 
@@ -217,7 +257,14 @@ class Player:
         self.lock = threading.RLock()
         self.proc: subprocess.Popen[bytes] | None = None
         self.sock: socket.socket | None = None
-        self.queue: list[Json] = []
+        self.queue: list[Json] = []        # in the order it plays
+        self.base: list[Json] = []         # in the order of the list it came from (shuffle off)
+        saved = read_saved()
+        self.shuffle = bool(saved.get("shuffle"))
+        self.title = ""
+        self.seek_to = 0.0                 # after a resume: where in the song
+        self.saved_at = 0.0
+        self.saved_index = -1
         self.st: Json = {"pos": 0.0, "dur": 0.0, "paused": False, "index": -1, "idle": True, "loading": False}
         self.path = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}", f"oxide-music-{os.getpid()}.sock")
 
@@ -275,6 +322,9 @@ class Player:
                 emit(ev="error", key="player", text=f"{name} cannot be played.")
                 continue
             if m.get("event") == "file-loaded":
+                if self.seek_to > 0:
+                    self.send("seek", self.seek_to, "absolute")
+                    self.seek_to = 0.0
                 self.st["loading"] = False
                 self.state()
                 continue
@@ -311,7 +361,28 @@ class Player:
         i = self.st["index"]
         song = self.queue[i] if 0 <= i < len(self.queue) and not self.st["idle"] else None
         emit(ev="state", active=bool(song), song=song, pos=self.st["pos"], dur=self.st["dur"], paused=self.st["paused"],
-             loading=self.st["loading"], index=i, count=len(self.queue))
+             loading=self.st["loading"], index=i, count=len(self.queue), shuffle=self.shuffle)
+        if song:
+            self.save(False)
+
+    def save(self, force: bool = True) -> None:
+        """What plays, in what order and how far, in a file: after a restart the music goes on from there."""
+        i = self.st["index"]
+        if not (0 <= i < len(self.queue)) or self.st["idle"]:
+            return
+        now = time.monotonic()
+        if not force and i == self.saved_index and now - self.saved_at < 5:
+            return
+        self.saved_at = now
+        self.saved_index = i
+        write_saved({"v": 1, "shuffle": self.shuffle, "queue": [keep_song(x) for x in self.queue], "base": [keep_song(x) for x in self.base],
+                     "index": i, "pos": self.st["pos"], "dur": self.st["dur"], "title": self.title, "time": int(time.time())})
+
+    def announce(self) -> None:
+        d = read_saved()
+        q, i = d.get("queue"), d.get("index")
+        song = q[i] if isinstance(q, list) and isinstance(i, int) and 0 <= i < len(q) and isinstance(q[i], dict) else None
+        emit(ev="saved", song=song, pos=d.get("pos", 0), dur=d.get("dur", 0), shuffle=bool(d.get("shuffle", self.shuffle)))
 
     def play(self, items: list[Json], index: int) -> None:
         songs = [i for i in items if i.get("kind") == "song" and isinstance(i.get("id"), str) and i["id"].replace("-", "").replace("_", "").isalnum()]
@@ -320,6 +391,12 @@ class Player:
         wanted = items[index].get("id") if 0 <= index < len(items) else None
         index = next((n for n, s in enumerate(songs) if s["id"] == wanted), 0)
         self.send("stop")
+        self.base = songs
+        if self.shuffle:
+            first = songs[index]
+            rest = songs[:index] + songs[index + 1:]
+            random.shuffle(rest)
+            songs, index = [first] + rest, 0
         self.queue = songs
         # added without playing, then the wanted one starts: mpv would load the first one for nothing
         for s in songs:
@@ -327,7 +404,59 @@ class Player:
         self.send("set_property", "pause", False)
         self.send("playlist-play-index", index)
 
+    def set_shuffle(self, on: bool) -> None:
+        """Shuffle on or off. What plays goes on; the songs after it are put in a new order."""
+        self.shuffle = on
+        i = self.st["index"]
+        if self.sock and 0 <= i < len(self.queue) and not self.st["idle"]:
+            now = self.queue[i]
+            ids = {now["id"]}
+            if on:
+                rest = [s for s in self.queue[i + 1:] if s["id"] not in ids]
+                rest += [s for s in self.queue[:i] if s["id"] not in ids]
+                random.shuffle(rest)
+            else:
+                pos = next((n for n, s in enumerate(self.base) if s["id"] == now["id"]), -1)
+                rest = self.base[pos + 1:] + self.base[:pos] if pos >= 0 else [s for s in self.queue if s["id"] not in ids]
+            with self.lock:
+                self.queue = [now] + rest
+                self.send("playlist-clear")          # (what plays now stays)
+                for s in rest:
+                    self.send("loadfile", f"https://music.youtube.com/watch?v={s['id']}", "append")
+        d = read_saved()
+        if d:
+            d["shuffle"] = on
+            write_saved(d)
+        else:
+            write_saved({"v": 1, "shuffle": on})
+        self.save()
+        self.state()
+        self.announce()
+
+    def resume(self) -> None:
+        """After a restart: the same songs in the same order, from the song and the second where it stopped."""
+        d = read_saved()
+        q, i = d.get("queue"), d.get("index")
+        if not isinstance(q, list) or not isinstance(i, int):
+            emit(ev="error", key="player", text="There is nothing to continue.")
+            return
+        songs = clean_songs(q)
+        if not songs or not 0 <= i < len(songs) or not self.start():
+            return
+        self.base = clean_songs(d.get("base") or []) or songs
+        self.shuffle = bool(d.get("shuffle"))
+        self.title = str(d.get("title") or "")
+        pos, dur = d.get("pos"), d.get("dur")
+        self.seek_to = float(pos) if isinstance(pos, (int, float)) and isinstance(dur, (int, float)) and 3 < pos < dur - 8 else 0.0
+        self.send("stop")
+        self.queue = songs
+        for sg in songs:
+            self.send("loadfile", f"https://music.youtube.com/watch?v={sg['id']}", "append")
+        self.send("set_property", "pause", False)
+        self.send("playlist-play-index", i)
+
     def quit(self) -> None:
+        self.save()
         self.send("quit")
         if self.proc:
             try:
@@ -351,6 +480,7 @@ def login_state() -> None:
 def sign_in(player: Player) -> None:
     done = ytlogin.sign_in(lambda st, text: emit(ev="login", state=st, text=text))
     if done:
+        player.save()
         player.send("stop")     # the next song starts with the new login
         player.quit()
         player.proc = None
@@ -385,6 +515,10 @@ def handle(player: Player, m: Json) -> None:
         fetch("open", m.get("title", ""), "browse", {"browseId": m.get("id", "")})
     elif c == "play":
         player.play(m.get("items", []), m.get("index", 0))
+    elif c == "shuffle":
+        player.set_shuffle(bool(m.get("on")))
+    elif c == "resume":
+        player.resume()
     elif c == "toggle":
         player.send("cycle", "pause")
     elif c == "next":
@@ -400,7 +534,17 @@ def handle(player: Player, m: Json) -> None:
 
 def main() -> None:
     player = Player()
+
+    def goodbye(*_: Any) -> None:
+        player.save()
+        player.quit()
+        os._exit(0)
+
+    # the session ends: where the music was is written down first
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, goodbye)
     login_state()
+    player.announce()
     try:
         for line in sys.stdin:
             try:

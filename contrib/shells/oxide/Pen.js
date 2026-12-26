@@ -16,12 +16,12 @@ function noise(x, seed) {
 function lengthOf(p) { let l = 0; for (let i = 2; i < p.length; i += 2) l += Math.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1]); return l; }
 // small steps, and a slow drift away from the exact line
 function human(p, seed, amp) {
-    const len = lengthOf(p), a = amp !== undefined ? amp : Math.min(2.6, 0.5 + len * 0.006), out = [];
+    const len = lengthOf(p), a = amp !== undefined ? amp : Math.min(2.6, 0.5 + len * 0.006), out = [], step = Math.max(10, len / 500);
     let s = 0;
     const put = (x, y) => out.push(x + a * noise(s / 62, seed), y + a * noise(s / 62 + 40, seed + 9));
     put(p[0], p[1]);
     for (let i = 2; i < p.length; i += 2) {
-        const dx = p[i] - p[i - 2], dy = p[i + 1] - p[i - 1], d = Math.hypot(dx, dy), n = Math.max(1, Math.ceil(d / 10));
+        const dx = p[i] - p[i - 2], dy = p[i + 1] - p[i - 1], d = Math.hypot(dx, dy), n = Math.max(1, Math.min(60, Math.ceil(d / step)));
         for (let k = 1; k <= n; k++) { s += d / n; put(p[i - 2] + dx * k / n, p[i - 1] + dy * k / n); }
     }
     return out;
@@ -41,18 +41,27 @@ function smooth(pts) {
 }
 
 // ---------------------------------------------------------------- SVG path data -> lines
+// nothing a drawing needs is further away than this, and no path needs more points than this (a runaway number or a huge path must
+// not hold up the whole desktop)
+const LIMIT = 6000, MAXPTS = 5000;
 function pathLines(d) {
     const t = String(d).match(/[a-zA-Z]|-?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g) || [], out = [];
     let i = 0, c = "", x = 0, y = 0, sx = 0, sy = 0, px = 0, py = 0, last = "", cur = null;
-    const num = () => { const v = parseFloat(t[i++]); return isFinite(v) ? v : 0; };
-    const to = (nx, ny) => { if (!cur) { cur = [x, y]; out.push(cur); } cur.push(nx, ny); x = nx; y = ny; };
+    const num = () => { const v = parseFloat(t[i++]); return isFinite(v) ? Math.max(-LIMIT, Math.min(LIMIT, v)) : 0; };
+    let made = 0;
+    const to = (nx, ny) => {
+        nx = Math.max(-LIMIT, Math.min(LIMIT, nx)); ny = Math.max(-LIMIT, Math.min(LIMIT, ny));
+        if (!cur) { cur = [x, y]; out.push(cur); }
+        if (made++ < MAXPTS) cur.push(nx, ny);
+        x = nx; y = ny;
+    };
     const cubic = (x1, y1, x2, y2, x3, y3) => {
         const x0 = x, y0 = y, n = Math.max(4, Math.min(40, Math.ceil((Math.hypot(x1 - x0, y1 - y0) + Math.hypot(x2 - x1, y2 - y1) + Math.hypot(x3 - x2, y3 - y2)) / 9)));
         for (let k = 1; k <= n; k++) { const u = k / n, v = 1 - u; to(v * v * v * x0 + 3 * v * v * u * x1 + 3 * v * u * u * x2 + u * u * u * x3, v * v * v * y0 + 3 * v * v * u * y1 + 3 * v * u * u * y2 + u * u * u * y3); }
         px = x2; py = y2;
     };
     const arc = (rx, ry, rot, large, sweep, ex, ey) => {
-        rx = Math.abs(rx); ry = Math.abs(ry); if (!rx || !ry) { to(ex, ey); return; }
+        rx = Math.min(LIMIT, Math.abs(rx)); ry = Math.min(LIMIT, Math.abs(ry)); if (!rx || !ry) { to(ex, ey); return; }
         const f = rot * Math.PI / 180, cf = Math.cos(f), sf = Math.sin(f), dx = (x - ex) / 2, dy = (y - ey) / 2;
         const a = cf * dx + sf * dy, b = -sf * dx + cf * dy, l = a * a / (rx * rx) + b * b / (ry * ry);
         if (l > 1) { rx *= Math.sqrt(l); ry *= Math.sqrt(l); }
@@ -63,7 +72,7 @@ function pathLines(d) {
         const n = Math.max(4, Math.min(60, Math.ceil(Math.abs(dt) * Math.max(rx, ry) / 9)));
         for (let j = 1; j <= n; j++) { const th = t0 + dt * j / n; to(cf * rx * Math.cos(th) - sf * ry * Math.sin(th) + cx, sf * rx * Math.cos(th) + cf * ry * Math.sin(th) + cy); }
     };
-    while (i < t.length) {
+    while (i < t.length && made < MAXPTS + 50) {
         const from = i;
         if (/[a-zA-Z]/.test(t[i])) c = t[i++];
         const r = c === c.toLowerCase(), ox = r ? x : 0, oy = r ? y : 0, C = c.toUpperCase();
@@ -155,7 +164,10 @@ function labelIn(ctx, text, b, size, o, out, round) {
 }
 
 // ---------------------------------------------------------------- shapes
-function stroke(p, w, o, seed, more) { return Object.assign({ p: p, w: w, c: o.color || "ink", id: o.id || "", seed: seed, under: false }, more || {}); }
+// (nothing is drawn further than this from the page: a runaway number would make one line the size of a street, and the screen
+// would have to paint it)
+function keep(p) { for (let i = 0; i < p.length; i++) { const v = p[i]; p[i] = !isFinite(v) ? 0 : Math.max(-300, Math.min(1500, v)); } return p; }
+function stroke(p, w, o, seed, more) { return Object.assign({ p: keep(p), w: w, c: o.color || "ink", id: o.id || "", seed: seed, under: false }, more || {}); }
 function oval(x, y, rx, ry, seed) {
     const p = [], n = Math.max(20, Math.min(90, Math.ceil((rx + ry) * 0.6))), a0 = -1.9 + hash(seed) * 0.5, sq = 0.018;
     for (let i = 0; i <= n * 1.035; i++) { const t = a0 + 2 * Math.PI * i / n, f = 1 + sq * Math.sin(2 * t + seed) + 0.012 * i / n; p.push(x + rx * f * Math.cos(t), y + ry * f * Math.sin(t)); }
@@ -266,5 +278,5 @@ function shape(ctx, s, out) {
     }
     }
 }
-function compile(ctx, shapes) { const out = []; for (const s of shapes || []) { try { shape(ctx, s, out); } catch (e) { console.warn("pen: " + e); } } return out; }
+function compile(ctx, shapes) { const out = []; for (const s of shapes || []) { if (out.length > 1500) break; try { shape(ctx, s, out); } catch (e) { console.warn("pen: " + e); } } return out; }
 function forget(ctx, ids) { for (const id of ids) delete ctx.shapes[id]; ctx.texts = ctx.texts.filter(t => !t.id || ids.indexOf(t.id) < 0); }

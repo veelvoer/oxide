@@ -17,6 +17,19 @@ Singleton {
     readonly property var song: player.song
     readonly property bool playing: player.active && !player.paused
     property var queue: []           // sent before the helper runs
+    // what played last (also before a restart of the PC): ytmusic.py writes it, and it is read here without the helper
+    property var saved: ({})
+    readonly property var resumeSong: !player.active && !other && saved && saved.queue && saved.index >= 0 && saved.index < saved.queue.length ? saved.queue[saved.index] : null
+    readonly property bool shuffleOn: player.active ? !!player.shuffle : !!(saved && saved.shuffle)
+    function setShuffle(on) { send({ cmd: "shuffle", on: on }); if (!player.active) saved = Object.assign({}, saved, { shuffle: on }); }
+    function resume() { if (resumeSong) { put("errors", "player", undefined); send({ cmd: "resume" }); } }
+    FileView {
+        path: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/oxide/music.json"
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: { try { root.saved = JSON.parse(text()); } catch (e) { root.saved = ({}); } }
+    }
     property string account: "out"   // in, out (signed in to Google or not), waiting (the sign-in window is open), failed
     property string accountText: ""
     readonly property bool needsLogin: account === "out" || account === "failed"
@@ -41,17 +54,17 @@ Singleton {
         put("errors", "player", undefined);
         send({ cmd: "play", items: items, index: index });
     }
-    function toggle() { if (player.active) send({ cmd: "toggle" }); else if (other) other.togglePlaying(); }
+    function toggle() { if (player.active) send({ cmd: "toggle" }); else if (other) other.togglePlaying(); else if (resumeSong) resume(); }
     function next() { if (player.active) send({ cmd: "next" }); else if (other && other.canGoNext) other.next(); }
     function prev() { if (player.active) send({ cmd: "prev" }); else if (other && other.canGoPrevious) other.previous(); }
 
     // one look at both players for the quick menu's card
-    readonly property bool cardActive: player.active || !!other
+    readonly property bool cardActive: player.active || !!other || !!resumeSong
     readonly property bool cardPlaying: player.active ? !player.paused : !!other && other.isPlaying
-    readonly property string cardTitle: song ? song.title : other ? (other.trackTitle || "Nothing playing") : "Music"
-    readonly property string cardSub: song ? song.sub : other ? (other.trackArtist || "") : "Press A to choose something"
-    readonly property string cardArt: song ? song.art : other ? (other.trackArtUrl || "") : ""
-    readonly property real cardAt: player.active ? (player.dur > 0 ? player.pos / player.dur : 0) : other && other.length > 0 ? other.position / other.length : 0
+    readonly property string cardTitle: song ? song.title : other ? (other.trackTitle || "Nothing playing") : resumeSong ? resumeSong.title : "Music"
+    readonly property string cardSub: song ? song.sub : other ? (other.trackArtist || "") : resumeSong ? "Press A to continue" : "Press A to choose something"
+    readonly property string cardArt: song ? song.art : other ? (other.trackArtUrl || "") : resumeSong ? (resumeSong.art || "") : ""
+    readonly property real cardAt: player.active ? (player.dur > 0 ? player.pos / player.dur : 0) : resumeSong ? (saved.dur > 0 ? saved.pos / saved.dur : 0) : other && other.length > 0 ? other.position / other.length : 0
     Timer { running: !root.player.active && !!root.other && root.other.isPlaying; interval: 1000; repeat: true; onTriggered: root.other.positionChanged() }
 
     Process {
