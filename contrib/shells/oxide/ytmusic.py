@@ -105,7 +105,11 @@ def call(endpoint: str, body: Json, login: bool = False) -> Json:
     req = urllib.request.Request(f"{ORIGIN}/youtubei/v1/{endpoint}?prettyPrint=false", json.dumps(body).encode(), headers)
     try:
         with OPENER.open(req, timeout=20) as r:
-            return json.load(r)
+            data = json.load(r)
+        # an old cookie is answered with 200 and a page that says "sign in": not signed in
+        if login and any(kv.get("key") == "logged_in" and kv.get("value") == "0" for p in data.get("responseContext", {}).get("serviceTrackingParams", []) for kv in p.get("params", [])):
+            raise NeedLogin
+        return data
     except urllib.error.HTTPError as e:
         if e.code in (401, 403) and login:
             raise NeedLogin from None

@@ -97,7 +97,8 @@ Singleton {
                     if (m.state === "in" || m.state === "out") { for (const k of ["library", "liked", "home"]) { root.put("lists", k, undefined); root.put("errors", k, undefined); } }
                     if (m.state === "in" && root.wanted) { root.load("home"); }
                 }
-                else if (m.ev === "error") { root.put("pending", m.key, undefined); root.put("errors", m.key, m.text); }
+                else if (m.ev === "error") {
+                    if (m.login) root.account = "out"; root.put("pending", m.key, undefined); root.put("errors", m.key, m.text); }
             }
         }
         onExited: {

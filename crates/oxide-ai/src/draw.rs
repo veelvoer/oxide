@@ -168,7 +168,16 @@ fn lesson(input: &Value, ids: &mut Vec<String>) -> Result<(Value, Vec<String>), 
                 break;
             }
             match shape(&mut s, ids) {
-                Ok(()) => good.push(s),
+                Ok(()) => {
+                    // the page is 1000 x 600 (on the screen 1000 x 1000): what is further out is cut off or not seen
+                    let (wy, wx) = (if on == "board" { 600.0 } else { 1000.0 }, 1000.0);
+                    let f = |k: &str| s[k].as_f64().unwrap_or(0.0);
+                    let (right, low) = (f("x").max(f("x2")) + f("w") + f("r"), f("y").max(f("y2")) + f("h") + f("r"));
+                    if low > wy + 5.0 || right > wx + 5.0 {
+                        left.push(format!("step {n}, shape {}: reaches to x {right:.0}, y {low:.0}, but the page is only {wx:.0} wide and {wy:.0} high: it is cut off. Draw it again smaller and higher up", j + 1));
+                    }
+                    good.push(s)
+                }
                 Err(e) => left.push(format!("step {n}, shape {}: {e}", j + 1)),
             }
         }
@@ -201,7 +210,7 @@ pub fn draw(input: &Value) -> ToolOutput {
             *ids = now;
             let n = spec["steps"].as_array().map_or(0, Vec::len);
             crate::emit(json!({"type": "draw", "spec": spec}));
-            let note = if left.is_empty() { String::new() } else { format!(" Left out: {}. Draw what matters of it again with more=true.", left.join("; ")) };
+            let note = if left.is_empty() { String::new() } else { format!(" Not right: {}. Draw what matters of it again with more=true.", left.join("; ")) };
             crate::desktop::ok(format!("{n} step(s) on their way; you draw and say them now, after what is already there.{note} Go on with more=true if it is not finished; otherwise end with one short line (do not repeat the explanation)."))
         }
         Err(e) => crate::desktop::err(e),
