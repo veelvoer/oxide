@@ -250,7 +250,7 @@ Scope {
         running: root.shown && root.cfg.wander !== false && !root.sleepy && !root.dyn && Theme.motionScale > 0
         onTriggered: {
             interval = 25000 + Math.random() * 50000;
-            if (root.ai.busy || root.listening || input.open || root.bubbleText !== "" || root.spotOn || sketch.open || root.grabPart !== 0 || root.panelIds.length > 0 || Date.now() - root.lastActivity < 15000) return;
+            if (root.ai.busy || root.listening || input.open || root.bubbleText !== "" || root.spotOn || sketch.open || moveTimer.running || root.grabPart !== 0 || root.panelIds.length > 0 || Date.now() - root.lastActivity < 15000) return;
             root.wander();
         }
     }
@@ -832,6 +832,7 @@ Scope {
 
     // ------------------------------------------------------------------ free moves: the assistant puts a performance together (the `companion` tool's `moves`)
     property var moveQueue: []
+    property int landing: 0
     property real stuntScale: 1
     Behavior on stuntScale { NumberAnimation { duration: 260 * Theme.motionScale; easing.type: Easing.OutBack } }
     Timer { id: moveTimer; onTriggered: root.nextMove() }
@@ -844,6 +845,9 @@ Scope {
     }
     function nextMove() {
         if (moveQueue.length === 0) { stuntScale = 1; return; }
+        // it lands before the next one
+        if (body.by > 3 && landing < 60) { landing += 1; moveTimer.interval = 50; moveTimer.restart(); return; }
+        landing = 0;
         const m = moveQueue[0];
         moveQueue = moveQueue.slice(1);
         let ms = 300;

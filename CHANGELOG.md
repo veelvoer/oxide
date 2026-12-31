@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.45.0
+
+### The assistant can do more, and trips less
+
+* **Websites also without Chrome.** With only Firefox installed, everything on websites failed. It now offers to get a browser of its own
+  (Google's Chrome for Testing, about 170 MB, in your home folder, no password needed; renewed every two weeks). It asks first.
+* **Tricks are really done.** In 0.44.3 a double backflip was cut off before it began: every change of its mood stopped the move, and the
+  mood changes with every answer. That also cut short waves and other gestures. It now finishes, and lands before the next move.
+* **Your music:** "play my gym playlist, shuffled", "play something by Daft Punk", "go on where I was yesterday": it works with your
+  YouTube Music login, playlists and liked songs, in the same player as the console.
+* **Clicks land where it looks.** It had to convert every position in a screenshot itself and often got that wrong. Now it says what it
+  sees and Oxide converts.
+* **It keeps thinking.** Many requests ran into an API error about its earlier thinking (your log was full of them); it then went on
+  without thinking for the rest of the session. That error can no longer happen.
+* **One wrong shape does not stop a drawing:** that shape is left out and the rest is drawn.
+* Notes it had made about shortcomings that are fixed now ("multiply by 1.25", "I can only do one flip") are ignored.
+
+**How much of this was tried.** With a scripted stand-in for the model, in a test session: the browser from nothing to a page, a double
+backflip and other moves, a cat with broken shapes in it, finding real songs (played by a stand-in player), the thinking setting against
+a test server. Not tried: a real model, your own playlists.
+
 ## 0.44.3
 
 * **The mascot drawing: found a real way to take the desktop down.** A path with a runaway number (or a huge path) became a line the size

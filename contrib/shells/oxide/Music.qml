@@ -58,6 +58,19 @@ Singleton {
     function next() { if (player.active) send({ cmd: "next" }); else if (other && other.canGoNext) other.next(); }
     function prev() { if (player.active) send({ cmd: "prev" }); else if (other && other.canGoPrevious) other.previous(); }
 
+    function command(m) {
+        switch (m.do) {
+        case "play": if (m.items && m.items.length > 0) play(m.items, m.index || 0); break;
+        case "shuffle": setShuffle(!!m.on); break;
+        case "pause": toggle(); break;
+        case "next": next(); break;
+        case "previous": prev(); break;
+        case "stop": if (player.active) send({ cmd: "stop" }); else if (other && other.canPause) other.pause(); break;
+        case "resume": if (player.active) { if (player.paused) toggle(); } else resume(); break;
+        case "login": login(); break;
+        }
+    }
+
     // one look at both players for the quick menu's card
     readonly property bool cardActive: player.active || !!other || !!resumeSong
     readonly property bool cardPlaying: player.active ? !player.paused : !!other && other.isPlaying

@@ -66,8 +66,9 @@ pub fn definitions(cfg: &AiConfig) -> Vec<Value> {
     t.push(small("arrange", "Arrange windows in a layout inside the usable screen area: grid, columns, rows, main_side (one big left, the rest stacked right), cascade, or custom with placements [{uid,x,y,w,h}] in permille (0-1000) of the area. Without `windows` every window of `workspace` (or all) is arranged; with `workspace` they are moved there first and it is shown. Returns where every window ended up.", json!({"layout": {"type": "string", "enum": ["grid", "columns", "rows", "main_side", "cascade", "custom"]}, "windows": {"type": "array", "items": {"type": "integer"}, "description": "uids, in order (the first gets the biggest place in main_side)"}, "workspace": {"type": "integer"}, "placements": {"type": "array", "items": {"type": "object"}}}), &[]));
     t.push(small("wait_window", "After open_app: wait until a window whose app id or title contains `match` exists and return its uid (up to 30 s). `ignore` lists uids that were already there.", json!({"match": {"type": "string"}, "seconds": {"type": "number"}, "ignore": {"type": "array", "items": {"type": "integer"}}}), &["match"]));
     t.push(small("show", "Draw something on the user's desktop next to you: kind dashboard (live CPU, GPU, memory, temperature, disk, network, battery; `metrics` picks which), chart (series [{name, values}], labels, type line|bar, unit), tasks (the to-do list, live), menu (options [{label, say}]: a tap sends `say` back to you), text (lines), diagram (nodes [{id,label}], edges [{from,to,label}]), timer (seconds, label), or close (id). Give an `id` to update a panel. `title` for all. Use it whenever a picture says more than words.", json!({"kind": {"type": "string", "enum": ["dashboard", "chart", "tasks", "menu", "text", "diagram", "timer", "close"]}, "id": {"type": "string"}, "title": {"type": "string"}, "metrics": {"type": "array", "items": {"type": "string"}}, "series": {"type": "array", "items": {"type": "object"}}, "labels": {"type": "array", "items": {"type": "string"}}, "type": {"type": "string"}, "unit": {"type": "string"}, "options": {"type": "array", "items": {"type": "object"}}, "lines": {"type": "array", "items": {"type": "string"}}, "nodes": {"type": "array", "items": {"type": "object"}}, "edges": {"type": "array", "items": {"type": "object"}}, "seconds": {"type": "integer"}, "label": {"type": "string"}, "ttl": {"type": "integer", "description": "close by itself after this many seconds"}}), &["kind"]));
-    let (name, about, props) = crate::draw::definition();
-    t.push(small(name, about, props, &[]));
+    for (name, about, props) in [crate::draw::definition(), crate::music::definition()] {
+        t.push(small(name, about, props, &[]));
+    }
     t.push(small("companion", "Your own body, the mascot on the desktop (the Oxide logo come alive: a tall tile with a visor face and two small tile hands). mood (idle, thinking, listening, working, happy, confused, sleeping), `say` a few words in a bubble (and out loud when voice is on), `go` somewhere (top-left, top-right, bottom-left, bottom-right, center, or window to sit on the focused window's corner), `gesture` (wave, nod, no, shrug, facepalm, clap, slowclap, thumbsup, salute, bow, stretch, yawn, scratch, look, sideeye, eyeroll, sigh, deadpan, skeptic, ahem, knuckles, sip, micdrop, crossed, watch, shush, think, read, search, type, tada, fistpump, celebrate, dance, spin, flip, jump, laugh, sad, angry, dizzy, shiver, whistle, nervous, surprised, tilt, wink, drumroll, sneeze, hiccup, juggle, balance, stomp, peek, shy, headbang, pace, sniff, cheer, peekaboo, dust, lookaround, hum, bounce, heart) and `point`: to show or teach something on screen: your body walks over to it, stands beside it, aims a hand at it and outlines it with a glowing border. Give a region {x, y, w, h} as fractions of the screen (0..1; the bar is at the top, y about 0.02, h about 0.04), or {window: uid}, optional {hold: seconds, dim: true} (dim: the rest of the screen goes dark). stop_pointing lowers the hand and walks back. To teach, combine point + say (one short step at a time) and wait for the user. ANY physical move (a double backflip, three spins and a bow, running to the corner, lying down, a robot dance, growing huge): put it together as `moves`, a list that is done one after the other: {do: flip, turns: 2, dir: back|front}, {do: spin, turns: 3}, {do: jump, height: low|high|huge|number} or {do: hop, times: 4}, {do: rotate, deg: 90, ms, hold} (lie down 90, handstand 180, lean 20), {do: shake, times, amount}, {do: pose, left: [x, y, turn], right: [x, y, turn], lean: deg, ms} (hands: x -90..90 sideways, y -70..70 up is negative), {do: walk, to: corner name | x, y (fractions of the screen) | dx, dy (pixels)}, {do: gesture, name}, {do: say, text}, {do: mood, mood, ms}, {do: grow, scale: 0.4..2.5, ms}, {do: burst, kind: spark|heart|note|puff|flake|drop, count}, {do: wait, ms}. At most 30 moves. Combine them for anything the named gestures do not cover; never say you cannot do a move without trying to compose it", json!({"mood": {"type": "string"}, "say": {"type": "string"}, "go": {"type": "string"}, "gesture": {"type": "string"}, "point": {"type": "object"}, "stop_pointing": {"type": "boolean"}, "moves": {"type": "array", "items": {"type": "object"}}}), &[]));
     t.push(small("tasks", "The user's to-do list: op list, add (text, due), done/undone/remove (index or text).", json!({"op": {"type": "string", "enum": ["list", "add", "done", "undone", "remove"]}, "text": {"type": "string"}, "index": {"type": "integer"}, "due": {"type": "string"}}), &["op"]));
     t.push(small("avatar", "Draw yourself a new look: the desktop mascot can wear an avatar of your own design instead of the robot. op=create with `name` and `svg` (the text of an SVG file: viewBox \"0 0 128 128\", a transparent background, you front-facing and centered, feet or bottom at y about 120 because that is the floor, flat colors and gradients, shapes only: no scripts, no external links, under 150 KB). Optional `variants` {thinking, listening, working, happy, confused, sleeping: svg} for other faces or poses (a plain avatar uses the default for all), `hands` true to keep the two small floating hands, `scale` 0.5 to 1.8, `use` false to make it without wearing it. The avatar gets the body movement for free (hops, squash and stretch, tilt, breathing, being dragged and thrown), but a good avatar has animations of its own: draw the moving pieces as `parts` {partname: {svg, role, pivot [x,y] in the 128 x 128 picture, loop, behind}}. Each part svg is the same 128 x 128 canvas with only that piece drawn (the main svg then leaves the piece out). `role` ties it to the body's animation so every gesture moves it: armL / armR (the hands: they swing, wave, point, clap), head (leans and lags), eyes (look around, blink, widen), mouth (opens while talking), tail / ear / antenna (swing with the movement), body. `pivot` is the point it turns about (the shoulder, the root of the tail). `loop` {prop: rotation|x|y|scale, from, to, ms} makes it move by itself all the time (a tail wagging, an ear flicking, a body bobbing). Give every avatar parts that fit what it is (a cat: tail with a loop, ears, eyes, mouth; a plant: leaves that sway; a ghost: a floating body) so it has its own animations, not only the robot's. Then take a screenshot to see it and improve it (create with the same name again). op=use with name (or \"default\" for the original robot), op=list, op=rename (name, new_name), op=delete. op=photo makes an avatar from a photo the user gives you: name, path (a jpg, png or webp file), optional shape (circle, rounded, square), anim (gentle: breathing and swaying; alive: also blinking and a mouth that moves while it talks; none) and, when the face is not where the defaults expect it, eyes and mouth as [x, y, w, h] fractions of the picture. The user can also make one in Settings.", json!({"op": {"type": "string", "enum": ["create", "use", "list", "rename", "delete", "photo"]}, "name": {"type": "string"}, "new_name": {"type": "string"}, "path": {"type": "string"}, "shape": {"type": "string"}, "anim": {"type": "string"}, "eyes": {"type": "array"}, "mouth": {"type": "array"}, "svg": {"type": "string"}, "variants": {"type": "object"}, "parts": {"type": "object"}, "hands": {"type": "boolean"}, "scale": {"type": "number"}, "use": {"type": "boolean"}}), &["op"]));
@@ -119,14 +120,14 @@ pub fn definitions(cfg: &AiConfig) -> Vec<Value> {
     if cfg.allow_screenshot {
         t.push(json!({
             "name": "screenshot",
-            "description": "Look at the screen: all of it, one `window` (uid from oxide_state, sharp enough to read small text) or an `area` [x, y, w, h] in input coordinates. The answer says how to convert image pixels to `input` coordinates. For graphical tasks no other tool can do.",
+            "description": "Look at the screen: all of it, one `window` (uid from oxide_state, sharp enough to read small text) or an `area` [x, y, w, h] of the desktop (as in the window list). Afterwards `input` takes positions simply as pixels in this picture. For graphical tasks no other tool can do.",
             "input_schema": {"type": "object", "properties": {"window": {"type": "integer"}, "area": {"type": "array", "items": {"type": "number"}}}, "additionalProperties": false}
         }));
     }
     if cfg.allow_input {
         t.push(json!({
             "name": "input",
-            "description": "Mouse and keyboard like a user (global logical pixels, see screenshot), for any program. drag goes from x,y to x2,y2. With `look` the answer has a picture of the window in use afterwards: use it to see whether it worked. For websites use browser instead.",
+            "description": "Mouse and keyboard like a user, for any program. x and y are pixels in the last picture you were given (screenshot, or the answer to `look`), exactly as you see them: never scale them yourself. With desktop=true (or when there was no picture) they are desktop positions, as in the window list. drag goes from x,y to x2,y2. With `look` the answer has a picture of the window in use afterwards: use it to see whether it worked. For websites use browser instead.",
             "input_schema": {"type": "object", "properties": {
                 "action": {"type": "string", "enum": ["move", "click", "double_click", "drag", "scroll", "key", "type", "down", "up"]},
                 "x": {"type": "number"}, "y": {"type": "number"}, "x2": {"type": "number"}, "y2": {"type": "number"},
@@ -135,7 +136,7 @@ pub fn definitions(cfg: &AiConfig) -> Vec<Value> {
                 "key": {"type": "string", "description": "xkb key name such as Return, Escape, Tab, a, F5, Left."},
                 "mods": {"type": "array", "items": {"type": "string", "enum": ["ctrl", "alt", "shift", "super"]}},
                 "text": {"type": "string", "description": "Text to type."},
-                "look": {"type": "boolean"}
+                "look": {"type": "boolean"}, "desktop": {"type": "boolean"}
             }, "required": ["action"], "additionalProperties": false}
         }));
     }
@@ -299,6 +300,28 @@ fn config(input: &Value) -> ToolOutput {
     }
 }
 
+/// How the last picture maps to the desktop: position = o + pixel * k.
+#[derive(Clone, Copy, Debug)]
+struct Shot {
+    ox: f64,
+    oy: f64,
+    k: f64,
+}
+
+static SHOT: std::sync::Mutex<Option<Shot>> = std::sync::Mutex::new(None);
+
+/// Positions of an `input` call as desktop positions.
+fn to_desktop(input: &Value, shot: Option<Shot>) -> Value {
+    let mut v = input.clone();
+    let Some(s) = shot.filter(|_| input["desktop"] != true) else { return v };
+    for (key, o) in [("x", s.ox), ("x2", s.ox), ("y", s.oy), ("y2", s.oy)] {
+        if let Some(n) = input[key].as_f64() {
+            v[key] = json!(o + n * s.k);
+        }
+    }
+    v
+}
+
 fn screenshot(input: &Value) -> ToolOutput {
     let state = match call(&Request::GetState) {
         Ok(Response::State { state }) => Some(state),
@@ -339,8 +362,9 @@ fn screenshot(input: &Value) -> ToolOutput {
     let h = u32::from_be_bytes([png[20], png[21], png[22], png[23]]);
     // (grim's scale is per logical pixel)
     let k = w_logical.map_or(1.0 / s, |l| l as f64 / w.max(1) as f64);
+    *SHOT.lock().unwrap_or_else(|e| e.into_inner()) = Some(Shot { ox: ox as f64, oy: oy as f64, k });
     ToolOutput::image(
-        &format!("Screenshot {w}x{h} px. To click something at pixel (px, py) in this image use input coordinates x = {ox} + px * {k:.3}, y = {oy} + py * {k:.3}."),
+        &format!("Screenshot {w}x{h} px. `input` takes positions as pixels in this picture, as you see them; they are converted for you (older notes that say to multiply them are out of date)."),
         base64::engine::general_purpose::STANDARD.encode(&png),
         "image/png",
     )
@@ -436,6 +460,7 @@ fn after_input() -> ToolOutput {
 }
 
 fn input_tool(input: &Value) -> ToolOutput {
+    let input = &to_desktop(input, *SHOT.lock().unwrap_or_else(|e| e.into_inner()));
     let f = |k: &str| input[k].as_f64();
     let button = input["button"].as_str().unwrap_or("left").to_string();
     let at = f("x").zip(f("y"));
@@ -849,6 +874,7 @@ pub fn execute_confirmed(name: &str, input: &Value, confirmed: bool) -> ToolOutp
         "wait_window" => crate::desktop::wait_window(input),
         "show" => crate::desktop::show(input),
         "draw" => crate::draw::draw(input),
+        "music" => crate::music::execute(input),
         "companion" => crate::desktop::companion(input),
         "tasks" => crate::desktop::tasks(input),
         "desktop_file" => crate::desktop::desktop_file(input),
@@ -872,6 +898,19 @@ pub fn execute_confirmed(name: &str, input: &Value, confirmed: bool) -> ToolOutp
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn positions_are_pixels_of_the_picture() {
+        let shot = Some(Shot { ox: 100.0, oy: 0.0, k: 1.25 });
+        let v = to_desktop(&json!({"action": "drag", "x": 80, "y": 40, "x2": 160, "y2": 80}), shot);
+        assert_eq!((v["x"].as_f64(), v["y"].as_f64(), v["x2"].as_f64(), v["y2"].as_f64()), (Some(200.0), Some(50.0), Some(300.0), Some(100.0)));
+        let d = json!({"action": "click", "x": 80, "y": 40, "desktop": true});
+        assert_eq!(to_desktop(&d, shot), d);
+        let n = json!({"action": "click", "x": 80, "y": 40});
+        assert_eq!(to_desktop(&n, None), n);
+        // a scroll without a place has none afterwards
+        assert!(to_desktop(&json!({"action": "scroll", "dy": 3}), shot)["x"].is_null());
+    }
 
     #[test]
     fn merge_replaces_leaves_and_keeps_siblings() {

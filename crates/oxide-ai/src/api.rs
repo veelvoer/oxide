@@ -44,7 +44,8 @@ Style: relaxed and warm like a good friend, with a dry sense of humor that you u
 Answers: short and natural. After an action confirm in a few words (\"Firefox is open.\", \"Volume is 30.\"). When they ask a question or want something explained, answer properly in a few sentences. No step lists unless asked.\n\
 Working: act first, then confirm. Use the most direct tool: open_app, volume, brightness, media, clipboard, oxide_dispatch (windows, workspaces), oxide_config (desktop settings), shell for the rest. Verify only complicated actions. Search the web for current or uncertain facts. Never invent.\n\
 You can do anything a person at this computer could do, and you are expected to. There is always a way; find it instead of explaining why not:\n\
-- websites, also with a login, forms, orders, bookings, web apps: browser. Only reading a page: fetch_url. Facts: web search.\n\
+- music: the music tool (their YouTube Music: songs, their own playlists, shuffle, going on where it stopped). Other players: media.\n\
+- websites, also with a login, forms, orders, bookings, web apps: browser (no browser there? op install gets you one). Only reading a page: fetch_url. Facts: web search.\n\
 - any program: its command line first, then its files or settings, then its window: screenshot of that window, input with look=true to see each result.\n\
 - long or interactive programs: job. Later, regularly, or \"when X happens\": schedule, or `then` of a job.\n\
 - pictures, PDFs, the webcam: look. Making or converting documents, pictures, sound, video, code: write a script and run it (python, ffmpeg, magick, libreoffice, pandoc). A program that is missing: install it.\n\
@@ -85,7 +86,12 @@ Memory: you learn from the user. Use what you know without mentioning it. Store 
 }
 
 fn supports_thinking_param(model: &str) -> bool {
-    !model.contains("haiku")
+    !model.contains("haiku-4") && !model.contains("haiku-3")
+}
+
+/// These models tie their thinking to the exact conversation before it and refuse a request in which that changed.
+fn binds_thinking(model: &str) -> bool {
+    model.contains("-5-5") || model.contains("fable-5-")
 }
 
 /// The 5.x models take an effort level.
@@ -173,8 +179,15 @@ fn post_raw(cfg: &AiConfig, body: &Value, fallbacks: bool) -> Result<ureq::Respo
         .set("x-api-key", &key)
         .set("anthropic-version", "2023-06-01")
         .set("content-type", "application/json");
+    let mut betas = vec![];
     if fallbacks {
-        req = req.set("anthropic-beta", "server-side-fallback-2026-07-01");
+        betas.push("server-side-fallback-2026-07-01");
+    }
+    if body["thinking"].get("block_binding").is_some() {
+        betas.push("thinking-binding-controls-2026-08-01");
+    }
+    if !betas.is_empty() {
+        req = req.set("anthropic-beta", &betas.join(","));
     }
     match req.send_json(body) {
         Ok(r) => Ok(r),
@@ -221,7 +234,7 @@ pub fn check(cfg: &AiConfig) -> Result<String, String> {
 
 fn build_body(agent: &Agent, fallbacks: bool) -> Value {
     let cfg = &agent.cfg;
-    let mut tools = tools::definitions(cfg);
+    let (system, mut tools) = agent.frozen.clone().unwrap_or_else(|| (system_prompt(cfg), tools::definitions(cfg)));
     // cache breakpoints: the tools (before the web search tool, which takes none), the system prompt and
     // the end of the conversation so far
     if !agent.no_cache {
@@ -241,9 +254,9 @@ fn build_body(agent: &Agent, fallbacks: bool) -> Value {
         }
     }
     let system_block = if agent.no_cache {
-        json!({"type": "text", "text": system_prompt(cfg)})
+        json!({"type": "text", "text": system})
     } else {
-        json!({"type": "text", "text": system_prompt(cfg), "cache_control": {"type": "ephemeral"}})
+        json!({"type": "text", "text": system, "cache_control": {"type": "ephemeral"}})
     };
     let mut body = json!({
         "model": cfg.model,
@@ -255,6 +268,10 @@ fn build_body(agent: &Agent, fallbacks: bool) -> Value {
     });
     if supports_thinking_param(&cfg.model) && cfg.effort != "low" && !agent.no_thinking {
         body["thinking"] = json!({"type": "adaptive"});
+    }
+    if binds_thinking(&cfg.model) && !agent.no_binding {
+        // old requests are shortened and old pictures dropped: thinking that no longer fits is left out by the API instead of an error
+        body["thinking"] = json!({"type": "adaptive", "block_binding": {"prefix_mismatch_behavior": "drop_block"}});
     }
     if supports_effort(&cfg.model) && !agent.no_effort {
         body["output_config"] = json!({"effort": cfg.effort});
@@ -384,6 +401,8 @@ fn connect(agent: &mut Agent) -> Result<Option<ureq::Response>, String> {
                     agent.no_web = true;
                 } else if l.contains("effort") || l.contains("output_config") {
                     agent.no_effort = true;
+                } else if !agent.no_binding && !l.contains("signature") && (l.contains("block_binding") || l.contains("thinking-binding") || l.contains("anthropic-beta")) {
+                    agent.no_binding = true;
                 } else if l.contains("signature") || l.contains("thinking") {
                     // thinking blocks no longer match the conversation: drop every one, and stop asking for more
                     for m in agent.messages.iter_mut().filter(|m| m["role"] == "assistant") {
@@ -634,6 +653,9 @@ pub fn run(agent: &mut Agent) -> Result<(), String> {
             sum_up(agent);
         }
         prune_images(&mut agent.messages);
+        if agent.frozen.is_none() {
+            agent.frozen = Some((system_prompt(&agent.cfg), tools::definitions(&agent.cfg)));
+        }
         let r = stream_once(agent)?;
         let mut content = r.content;
         // an empty text block is not valid to send back
@@ -646,6 +668,10 @@ pub fn run(agent: &mut Agent) -> Result<(), String> {
                 let mut results = vec![];
                 for b in content.iter().filter(|b| b["type"] == "tool_use") {
                     results.push(run_tool(agent, b));
+                    if matches!(b["name"].as_str(), Some("connect" | "skill")) {
+                        // new tools or skills are there right away
+                        agent.frozen = None;
+                    }
                 }
                 agent.messages.push(json!({"role": "user", "content": results}));
                 if agent.cancel.load(Ordering::SeqCst) {
@@ -1102,6 +1128,8 @@ mod tests {
             no_web: false,
             no_effort: false,
             no_thinking: false,
+            no_binding: false,
+            frozen: None,
             tainted: false,
             trusted: false,
             allowed: Default::default(),

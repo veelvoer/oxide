@@ -128,44 +128,65 @@ fn shape(s: &mut Value, ids: &mut Vec<String>) -> Result<(), String> {
 /// The ids that were drawn since the last new page of this process, so that later calls can refer to them.
 static IDS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
-/// The lesson as the shell wants it, or what is wrong with it.
-fn lesson(input: &Value, ids: &mut Vec<String>) -> Result<Value, String> {
+/// The lesson as the shell wants it and what had to be left out; Err: there is nothing to draw at all. One wrong shape does not
+/// stop the rest: the user is waiting for a drawing.
+fn lesson(input: &Value, ids: &mut Vec<String>) -> Result<(Value, Vec<String>), String> {
     let mut steps = input["steps"].as_array().cloned().unwrap_or_default();
+    // shapes without steps are one step
+    if steps.is_empty() && input["draw"].is_array() {
+        steps.push(json!({"say": input["say"], "draw": input["draw"]}));
+    }
     if steps.is_empty() {
         return Err("steps is required: [{say, draw: [shapes]}]".into());
     }
+    let mut left = vec![];
     if steps.len() > MAX_STEPS {
-        return Err(format!("{MAX_STEPS} steps at most in one call"));
+        left.push(format!("only the first {MAX_STEPS} steps (send the rest with more=true)"));
+        steps.truncate(MAX_STEPS);
     }
-    if let Some(on) = input["on"].as_str().filter(|o| !["board", "screen"].contains(o)) {
-        return Err(format!("on must be board or screen, not {on}"));
-    }
+    let on = if input["on"] == "screen" { "screen" } else { "board" };
     if input["more"].as_bool() != Some(true) {
         ids.clear();
     }
-    for (i, st) in steps.iter_mut().enumerate() {
+    let mut out = vec![];
+    let mut drawn = 0;
+    for (i, mut st) in steps.into_iter().enumerate() {
         let n = i + 1;
         if !st.is_object() {
-            return Err(format!("step {n} must be an object"));
+            left.push(format!("step {n}: not an object"));
+            continue;
         }
-        if let Some(shapes) = st["draw"].as_array_mut() {
-            if shapes.len() > MAX_SHAPES {
-                return Err(format!("step {n} has {} shapes; {MAX_SHAPES} at most", shapes.len()));
+        let shapes = match st["draw"].take() {
+            Value::Array(a) => a,
+            v @ Value::Object(_) => vec![v],
+            _ => vec![],
+        };
+        let mut good = vec![];
+        for (j, mut s) in shapes.into_iter().enumerate() {
+            if good.len() >= MAX_SHAPES {
+                left.push(format!("step {n}: only {MAX_SHAPES} shapes"));
+                break;
             }
-            for (j, s) in shapes.iter_mut().enumerate() {
-                shape(s, ids).map_err(|e| format!("step {n}, shape {}: {e}. Nothing was drawn; send the call again.", j + 1))?;
+            match shape(&mut s, ids) {
+                Ok(()) => good.push(s),
+                Err(e) => left.push(format!("step {n}, shape {}: {e}", j + 1)),
             }
-        } else if !st["draw"].is_null() {
-            return Err(format!("step {n}: draw must be a list of shapes"));
         }
         if st["erase"].is_string() {
             st["erase"] = json!([st["erase"]]);
         }
-        if st["draw"].is_null() && st["say"].as_str().is_none_or(|s| s.trim().is_empty()) && st["clear"].as_bool() != Some(true) && st["erase"].is_null() {
-            return Err(format!("step {n} is empty: give it something to say or draw"));
+        let says = st["say"].as_str().is_some_and(|s| !s.trim().is_empty());
+        if good.is_empty() && !says && st["clear"] != true && !st["erase"].is_array() {
+            continue;
         }
+        drawn += good.len() + usize::from(says);
+        st["draw"] = json!(good);
+        out.push(st);
     }
-    Ok(json!({"title": input["title"], "on": input["on"], "more": input["more"].as_bool() == Some(true), "steps": steps}))
+    if out.is_empty() || (drawn == 0 && !left.is_empty()) {
+        return Err(format!("Nothing could be drawn: {}", if left.is_empty() { "the steps are empty; give them something to say or draw".into() } else { left.join("; ") }));
+    }
+    Ok((json!({"title": input["title"], "on": on, "more": input["more"].as_bool() == Some(true), "steps": out}), left))
 }
 
 pub fn draw(input: &Value) -> ToolOutput {
@@ -176,11 +197,12 @@ pub fn draw(input: &Value) -> ToolOutput {
     let mut ids = IDS.lock().unwrap_or_else(|e| e.into_inner());
     let mut now = ids.clone();
     match lesson(input, &mut now) {
-        Ok(spec) => {
+        Ok((spec, left)) => {
             *ids = now;
             let n = spec["steps"].as_array().map_or(0, Vec::len);
             crate::emit(json!({"type": "draw", "spec": spec}));
-            crate::desktop::ok(format!("{n} step(s) on their way; you draw and say them now, after what is already there. Go on with more=true if the explanation is not finished; otherwise end with one short line (do not repeat the explanation)."))
+            let note = if left.is_empty() { String::new() } else { format!(" Left out: {}. Draw what matters of it again with more=true.", left.join("; ")) };
+            crate::desktop::ok(format!("{n} step(s) on their way; you draw and say them now, after what is already there.{note} Go on with more=true if it is not finished; otherwise end with one short line (do not repeat the explanation)."))
         }
         Err(e) => crate::desktop::err(e),
     }
@@ -196,11 +218,13 @@ mod tests {
         let good = json!({"title": "Qubits", "steps": [
             {"say": "A coin.", "draw": [{"kind": "circle", "id": "coin", "x": "200", "y": 200, "r": 60, "label": "bit"}, {"kind": "text", "text": 5, "x": 1, "y": 2}]},
             {"say": "Look.", "erase": "coin", "draw": [{"kind": "ring", "on": "coin"}]}]});
-        // text must be words
-        assert!(lesson(&good, &mut ids).is_err());
+        // text must be words: that one is left out, the rest is drawn
+        let (l, left) = lesson(&good, &mut ids).unwrap();
+        assert_eq!((l["steps"][0]["draw"].as_array().unwrap().len(), left.len()), (1, 1));
         let mut good = good;
         good["steps"][0]["draw"][1]["text"] = json!("|0⟩");
-        let l = lesson(&good, &mut ids).unwrap();
+        let (l, left) = lesson(&good, &mut ids).unwrap();
+        assert!(left.is_empty());
         assert_eq!(l["steps"][0]["draw"][0]["x"], json!(200.0));
         assert_eq!(l["steps"][1]["erase"], json!(["coin"]));
         assert_eq!(ids, ["coin"]);

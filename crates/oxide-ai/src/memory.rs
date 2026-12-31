@@ -128,8 +128,18 @@ pub fn remove_exact(fact: &str) {
 
 // ---- lessons: how to do things on this computer with fewer steps, learned from earlier mistakes
 
+/// What it had to learn about a shortcoming that is gone: following it now would do harm (scaling a position twice, refusing a flip).
+fn outdated(lesson: &str) -> bool {
+    let l = lesson.to_lowercase();
+    let scale = (l.contains("coordinate") || l.contains("position")) && (l.contains("multipl") || l.contains("scal") || l.contains("1.25"));
+    let flip = l.contains("flip") && (l.contains("only") || l.contains("cannot") || l.contains("do not promise"));
+    let draw = l.contains("draw") && (l.contains("empty step") || l.contains("rejects an"));
+    scale || flip || draw
+}
+
 pub fn lessons() -> Vec<String> {
-    std::fs::read_to_string(AiConfig::lessons_path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    let all: Vec<String> = std::fs::read_to_string(AiConfig::lessons_path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    all.into_iter().filter(|l| !outdated(l)).collect()
 }
 
 fn save_lessons(l: &[String]) {
@@ -187,6 +197,16 @@ pub fn chat_clear() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lessons_about_what_was_fixed_are_dropped() {
+        for l in ["Screenshots are 1536x864 px; multiply screenshot pixel coordinates by 1.25 to get input click coordinates.", "Scale screenshot pixel coordinates by 1.25 before sending input clicks.", "The gesture tool only performs a single flip and cannot choose its direction, so do not promise backflips or double flips.", "Give every draw step something to draw or say; an empty step makes the whole draw call fail."] {
+            assert!(outdated(l), "{l}");
+        }
+        for l in ["Kitty windows for ytmusic-tui show up as 'ytmusic' in wait_window.", "Check click positions against a fresh screenshot before repeating a click that missed."] {
+            assert!(!outdated(l), "{l}");
+        }
+    }
 
     #[test]
     fn the_lookup_finds_what_matches_and_stays_small() {

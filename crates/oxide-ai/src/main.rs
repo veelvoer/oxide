@@ -12,6 +12,7 @@ mod browser;
 mod draw;
 mod jobs;
 mod mcp;
+mod music;
 mod schedule;
 mod skills;
 mod desktop;
@@ -70,6 +71,11 @@ pub struct Agent {
     pub no_web: bool,
     pub no_effort: bool,
     pub no_thinking: bool,
+    /// the API does not know the setting that skips thinking it can no longer check
+    pub no_binding: bool,
+    /// the system prompt and the tools of the request in progress: they stay the same while it runs (thinking is tied to them, and
+    /// what is learned in the background would change them halfway)
+    pub frozen: Option<(String, Vec<serde_json::Value>)>,
     /// this request brought in text from outside (web, clipboard, screen): nothing is learned from it
     pub tainted: bool,
     /// "Allow all" was pressed for this request
@@ -91,7 +97,7 @@ pub struct Agent {
 
 impl Agent {
     fn new(rx: Receiver<Incoming>, cancel: Arc<AtomicBool>) -> Self {
-        Self { cfg: AiConfig::load(), rx, cancel, messages: vec![], next_id: 1, turn_usd: 0.0, total_usd: 0.0, trace: vec![], no_cache: false, no_web: false, no_effort: false, no_thinking: false, tainted: false, trusted: false, allowed: Default::default(), unattended: false, context: 0, later: Default::default(), quit: false, bg_usd: Arc::new(std::sync::Mutex::new(0.0)), learning: None }
+        Self { cfg: AiConfig::load(), rx, cancel, messages: vec![], next_id: 1, turn_usd: 0.0, total_usd: 0.0, trace: vec![], no_cache: false, no_web: false, no_effort: false, no_thinking: false, no_binding: false, frozen: None, tainted: false, trusted: false, allowed: Default::default(), unattended: false, context: 0, later: Default::default(), quit: false, bg_usd: Arc::new(std::sync::Mutex::new(0.0)), learning: None }
     }
 
     pub fn id(&mut self) -> u64 {
@@ -204,6 +210,7 @@ impl Agent {
         }
         emit(json!({"type": "turn_start"}));
         self.turn_usd = 0.0;
+        self.frozen = None;
         self.trace.clear();
         self.tainted = false;
         if let Ok(mut s) = self.bg_usd.lock() {

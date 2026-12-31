@@ -19,7 +19,7 @@ the result and tries another way when one fails.
 
 | You say | It uses |
 |---|---|
-| "Book a table for four on Friday", "fill in this form", "what is in my mail?" | a **browser window of its own** (any Chromium-based browser) that it operates while you watch. It keeps you logged in: log in there once yourself. Files it downloads go to your Downloads. |
+| "Book a table for four on Friday", "fill in this form", "what is in my mail?" | a **browser window of its own** (any Chromium-based browser; without one it offers to download its own) that it operates while you watch. It keeps you logged in: log in there once yourself. Files it downloads go to your Downloads. |
 | "Install Blender and make it my default for .blend files" | commands; what needs administrator rights opens the password window |
 | "Convert these photos", "make a PDF of this", "write a script that ..." | programs and scripts, long ones in the background |
 | "What does this letter say?", "look at this picture", "take a photo" | pictures, PDFs, the clipboard and the webcam |
@@ -75,6 +75,7 @@ What runs without asking in **safe** mode:
 | `browser` | reading on, once the site is allowed for this request | the first use of each website; **every** button that buys, sends, posts, deletes or confirms something, every upload, every address in your own network |
 | `job` | reading, stopping | starting (like `shell`), typing into a program |
 | `schedule`, `connect` | list | planning something, connecting or removing a service |
+| `music` | everything (YouTube Music: play, playlists, shuffle, go on) | |
 | `look` | pictures and PDFs in Documents, Downloads, Desktop, Pictures, Music, Videos | other files, the clipboard, the webcam |
 | `ask`, `skill` | always (saving a how-to asks after it read something from outside) | |
 | connected services | tools the service marks as read-only | everything else |

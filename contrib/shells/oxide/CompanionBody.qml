@@ -457,7 +457,8 @@ Item {
     onMoodChanged: {
         const wasAsleep = lastMood === "sleeping";
         lastMood = mood;
-        if (busyGesture && !pointing) cancelGesture();
+        // a trick is finished first: the mood changes all the time while the assistant answers, and that cut every trick short
+        if (busyGesture && !pointing && mood === "sleeping") cancelGesture();
         applyMood(); wake();
         if (wasAsleep && mood !== "sleeping" && !pointing) Qt.callLater(() => root.play("stretch"));
     }
@@ -788,7 +789,7 @@ Item {
         switch (m.do) {
         case "flip": case "spin": {
             // the longer the turn, the longer the air: a body in the air for `air` seconds needs a push of 1650 x air
-            const spin = m.do === "spin", air = Math.min(1.6, spin ? Math.max(0.45, 0.4 + 0.3 * (turns - 1)) : Math.max(0.5, 0.45 + 0.42 * (turns - 1))), v = 1650 * air;
+            const spin = m.do === "spin", air = Math.min(0.95, 0.52 + (spin ? 0.08 : 0.13) * (turns - 1)), v = 1650 * air;
             const sign = m.dir === "front" || m.dir === "right" ? 1 : -1;
             run([[0, () => { tsq = -0.22; R(36, 18); L(-36, 18); }],
                  [150, () => { tsq = 0.08; jump(v); if (spin) { spinAnim.to = 360 * turns * (sign > 0 ? 1 : -1); spinAnim.duration = air * 800 * Theme.motionScale; spinAnim.restart(); } else { flipAnim.to = sign * 360 * turns; flipAnim.duration = air * 920 * Theme.motionScale; flipAnim.restart(); } R(34, -10, -60, 1); L(-34, -10, 60, 1); }],

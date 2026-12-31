@@ -24,7 +24,7 @@ pub fn definition() -> Value {
         "name": "browser",
         "description": "A real browser window you operate, with its own profile that stays logged in. For everything on websites that fetch_url cannot do: pages that need JavaScript or a login, forms, bookings, orders, web apps (mail, calendar, shops, maps, documents). `open` gives the page as text in which everything usable has a number, e.g. [12] button \"Add to cart\"; use the numbers with click, type and choose. Every action answers with the page as it is afterwards. Numbers change with every answer: use the newest. When a login, captcha or payment detail is needed, use the ask tool to let the user do it in the window, never ask for a password in the chat.",
         "input_schema": {"type": "object", "properties": {
-            "op": {"type": "string", "enum": ["open", "read", "click", "type", "choose", "key", "scroll", "back", "forward", "tabs", "tab", "new_tab", "close_tab", "screenshot", "click_at", "upload", "wait", "close"],
+            "op": {"type": "string", "enum": ["open", "read", "click", "type", "choose", "key", "scroll", "back", "forward", "tabs", "tab", "new_tab", "close_tab", "screenshot", "click_at", "upload", "wait", "close", "install"],
                 "description": "read: the page again (`from` = character position for the next part of a long page). type: text into field `n` (replaces what is there; enter=true submits). choose: option `text` of select `n`. key: press e.g. Enter, Escape, ArrowDown, Tab. scroll: `dy` pixels. tab: go to tab `n`. click_at: `x`,`y` in screenshot pixels, for things without a number. upload: file `path` into file field `n`. wait: up to `seconds` until `text` is on the page."},
             "url": {"type": "string"}, "n": {"type": "integer"}, "text": {"type": "string"}, "enter": {"type": "boolean"}, "key": {"type": "string"},
             "dy": {"type": "number"}, "x": {"type": "number"}, "y": {"type": "number"}, "path": {"type": "string"}, "seconds": {"type": "number"}, "from": {"type": "integer"}
@@ -52,7 +52,77 @@ fn find() -> Option<std::path::PathBuf> {
     if let Some(b) = std::env::var_os("OXIDE_AI_BROWSER") {
         return Some(b.into());
     }
-    BROWSERS.iter().find_map(|b| crate::tools::on_path(b))
+    BROWSERS.iter().find_map(|b| crate::tools::on_path(b)).or_else(own)
+}
+
+// ---- its own browser: on a computer without a Chromium-based one (only Firefox) it gets Google's "Chrome for Testing", in a folder
+// of its own, without administrator rights
+const VERSIONS: &str = "https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions-with-downloads.json";
+const FROM: &str = "https://storage.googleapis.com/chrome-for-testing-public/";
+
+fn own_dir() -> std::path::PathBuf {
+    let base = std::env::var_os("XDG_DATA_HOME").map(std::path::PathBuf::from).unwrap_or_else(|| crate::tools::expand_home("~/.local/share").into());
+    base.join("oxide/browser")
+}
+
+fn own() -> Option<std::path::PathBuf> {
+    let (dir, next) = (own_dir(), own_dir().with_extension("next"));
+    // a newer one was fetched while the last one was in use
+    if next.join("ready").exists() {
+        let old = dir.with_extension("old");
+        let _ = std::fs::remove_dir_all(&old);
+        let _ = std::fs::rename(&dir, &old);
+        let _ = std::fs::rename(&next, &dir);
+        let _ = std::fs::remove_dir_all(&old);
+    }
+    Some(dir.join("chrome-linux64/chrome")).filter(|p| p.is_file() && dir.join("ready").exists())
+}
+
+/// Fetch it into `<dir>.next`; it is moved into place when it is used next.
+fn fetch_own() -> Result<String, String> {
+    if !cfg!(target_arch = "x86_64") {
+        return Err("there is no ready browser for this processor; install the package `chromium`".into());
+    }
+    let net = ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(15)).timeout_read(Duration::from_secs(60)).build();
+    let v: Value = net.get(VERSIONS).call().map_err(|e| format!("the browser could not be looked up: {e}"))?.into_json().map_err(|e| e.to_string())?;
+    let stable = &v["channels"]["Stable"];
+    let version = stable["version"].as_str().unwrap_or("?").to_string();
+    let url = stable["downloads"]["chrome"].as_array().and_then(|l| l.iter().find(|d| d["platform"] == "linux64")).and_then(|d| d["url"].as_str()).filter(|u| u.starts_with(FROM)).ok_or("the browser's address was not found")?.to_string();
+    let dir = own_dir().with_extension("next");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let zip = dir.join("chrome.zip");
+    let r = (|| {
+        let resp = net.get(&url).call().map_err(|e| format!("the download failed: {e}"))?;
+        let size: u64 = resp.header("content-length").and_then(|s| s.parse().ok()).unwrap_or(0);
+        let mut f = std::fs::File::create(&zip).map_err(|e| e.to_string())?;
+        let got = std::io::copy(&mut resp.into_reader(), &mut f).map_err(|e| format!("the download stopped: {e}"))?;
+        if size > 0 && got != size {
+            return Err("the download is not complete".to_string());
+        }
+        let (z, d) = (zip.display().to_string(), dir.display().to_string());
+        let unpacked = [("unzip", vec!["-q", &z, "-d", &d]), ("bsdtar", vec!["-xf", &z, "-C", &d])].iter().any(|(bin, args)| crate::tools::on_path(bin).is_some() && Command::new(bin).args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success()));
+        if !unpacked || !dir.join("chrome-linux64/chrome").is_file() {
+            return Err("it could not be unpacked (install `unzip`)".to_string());
+        }
+        let _ = std::fs::remove_file(&zip);
+        std::fs::write(dir.join("ready"), &version).map_err(|e| e.to_string())
+    })();
+    if let Err(e) = r {
+        let _ = std::fs::remove_dir_all(&dir);
+        return Err(e);
+    }
+    Ok(version)
+}
+
+/// An old browser is not safe on the web: after two weeks a new one is fetched in the background, for the next time.
+fn renew_own() {
+    let old = std::fs::metadata(own_dir().join("ready")).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|a| a > Duration::from_secs(14 * 86400));
+    if old && !own_dir().with_extension("next").exists() {
+        std::thread::spawn(|| {
+            let _ = fetch_own();
+        });
+    }
 }
 
 fn profile_dir() -> std::path::PathBuf {
@@ -62,7 +132,7 @@ fn profile_dir() -> std::path::PathBuf {
 
 impl Browser {
     fn start() -> Result<Self, String> {
-        let bin = find().ok_or("No Chromium-based browser is installed (Chromium, Chrome, Brave, Vivaldi or Edge). Install one, e.g. the package `chromium`, to use websites.")?;
+        let bin = find().ok_or("There is no browser here that you can operate (Firefox cannot be). Call browser with op install: the user is asked, then you get one of your own in under a minute. After that go on with what you were doing.")?;
         let dir = profile_dir();
         std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         #[cfg(unix)]
@@ -403,6 +473,7 @@ pub fn gate(input: &Value) -> Option<(String, String, bool)> {
             }
             Some((format!("site:{host}"), format!("Use the website {host}"), false))
         }
+        "install" => Some((String::new(), "Download a browser for the assistant (Chrome for Testing from Google, about 170 MB, in your home folder)".into(), false)),
         _ => None,
     }
 }
@@ -414,6 +485,15 @@ pub fn execute(input: &Value) -> ToolOutput {
         *g = None;
         return ToolOutput::ok("closed");
     }
+    if op == "install" {
+        if let Some(p) = find() {
+            return ToolOutput::ok(format!("there is a browser already: {}", p.display()));
+        }
+        return match fetch_own() {
+            Ok(v) => ToolOutput::ok(format!("installed (version {v}); go on with op open")),
+            Err(e) => ToolOutput::err(e),
+        };
+    }
     // the user closed the window: start again
     if g.as_mut().is_some_and(|b| b.child.try_wait().ok().flatten().is_some() || b.send_for(None, "Browser.getVersion", json!({}), Duration::from_secs(5)).is_err()) {
         *g = None;
@@ -423,7 +503,10 @@ pub fn execute(input: &Value) -> ToolOutput {
             return ToolOutput::err("the browser is not open: start with op open and a url");
         }
         match Browser::start() {
-            Ok(b) => *g = Some(b),
+            Ok(b) => {
+                *g = Some(b);
+                renew_own();
+            }
             Err(e) => return ToolOutput::err(e),
         }
     }

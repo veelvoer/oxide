@@ -262,7 +262,7 @@ fn safe_mode_asks(name: &str, input: &Value) -> bool {
     let op = input["op"].as_str();
     match name {
         // looking, and desktop actions undone with one more move
-        "oxide_state" | "system_info" | "wait" | "wait_window" | "volume" | "brightness" | "media" | "reminder" | "notify" | "companion" | "show" | "draw" | "tasks" | "arrange" | "remember" | "ask" | "skill" => false,
+        "oxide_state" | "system_info" | "wait" | "wait_window" | "volume" | "brightness" | "media" | "music" | "reminder" | "notify" | "companion" | "show" | "draw" | "tasks" | "arrange" | "remember" | "ask" | "skill" => false,
         // starting is like the shell; looking at and stopping its own programs is free, typing into one is not
         "job" => match op {
             Some("start") => !is_safe_command(input["command"].as_str().unwrap_or("")),

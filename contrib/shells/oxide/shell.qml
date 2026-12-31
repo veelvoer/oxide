@@ -128,6 +128,8 @@ ShellRoot {
         function closeMenus(): void { root.closeMenus(); }
         function openConsole(): void { root.openConsole(); }
         function closeConsole(): void { root.closeConsole(); }
+        // the assistant's `music` tool: {do: play, items, index | shuffle, on | pause | next | previous | stop | resume | login}
+        function music(cmd: string): void { let m; try { m = JSON.parse(cmd); } catch (e) { return; } Music.command(m); }
         function lock(): void { root.closeMenus(); lockScreen.lock(); }
         function unlock(): void { lockScreen.unlocked(); }
         function editLock(): void { root.closeMenus(); lockEditor.open(); }
