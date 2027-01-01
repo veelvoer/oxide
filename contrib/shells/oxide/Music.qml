@@ -49,10 +49,10 @@ Singleton {
     function need(key) { if (!lists[key] && !pending[key]) load(key); }
     function open(item) { put("lists", "open", undefined); load("open", { id: item.id, title: item.title }); }
     function search(q) { put("lists", "search", undefined); load("search", { q: q }); }
-    function play(items, index) {
+    function play(items, index, at) {
         for (const p of Mpris.players.values) if (p.isPlaying && p.canPause && (p.identity || "").toLowerCase() !== "mpv") p.pause();
         put("errors", "player", undefined);
-        send({ cmd: "play", items: items, index: index });
+        send({ cmd: "play", items: items, index: index, at: at || 0 });
     }
     function toggle() { if (player.active) send({ cmd: "toggle" }); else if (other) other.togglePlaying(); else if (resumeSong) resume(); }
     function next() { if (player.active) send({ cmd: "next" }); else if (other && other.canGoNext) other.next(); }
@@ -60,7 +60,9 @@ Singleton {
 
     function command(m) {
         switch (m.do) {
-        case "play": if (m.items && m.items.length > 0) play(m.items, m.index || 0); break;
+        case "play": if (m.items && m.items.length > 0) play(m.items, m.index || 0, m.at || 0); break;
+        case "seek": if (player.active) send({ cmd: "seek", to: m.to }); break;
+        case "jump": if (player.active) send({ cmd: "jump", index: m.index }); break;
         case "shuffle": setShuffle(!!m.on); break;
         case "pause": toggle(); break;
         case "next": next(); break;

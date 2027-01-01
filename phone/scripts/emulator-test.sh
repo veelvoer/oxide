@@ -99,5 +99,31 @@ shot 11-clip-tile; case "$(top)" in *ClipActivity*) bad "the clipboard activity 
 sh_ "cmd statusbar add-tile $PKG/.ClipTileService"; sleep 1
 sh_ "cmd statusbar click-tile $PKG/.ClipTileService"; sleep 4
 shot 12-tile; check_log "clipboard"
+
+say "music on the phone itself: YouTube Music's page in the background, without a PC"
+MCMD() { sh_ "am start-foreground-service -n $PKG/.MusicService -a cmd --es j '$1'" >/dev/null; }
+MLOG() { adb logcat -d -s oxide-music:I </dev/null | tr -d '\r' | grep -v "^-"; }
+adb logcat -c </dev/null
+MCMD '{"do":"list","key":"search","arg":"queen","arg2":"songs"}'
+for _ in $(seq 1 30); do sleep 3; MLOG | grep -qE "list search|no search|page=consent" && break; done
+MCMD '{"do":"play","items":[{"kind":"song","id":"fJ9rUzIMcZQ","title":"Bohemian Rhapsody","sub":"Queen"},{"kind":"song","id":"HgzGwKwLmgM","title":"Do Not Stop Me Now","sub":"Queen"}]}'
+for _ in $(seq 1 20); do sleep 3; MLOG | grep -qE "playing=true|ad=true|cannot play" && break; done
+MLOG | tail -25 | cut -c1-200
+MLOG | grep -q "loaded music.youtube.com" || bad "YouTube Music's page did not load"
+MLOG | grep -q "page=ready" || bad "the player in the page was not found"
+MLOG | grep -q "list search" || bad "the search gave no list"
+if MLOG | grep -qE "playing=true"; then
+  say "it plays; closing the app must not stop it"
+  open_app; close_app; sleep 4
+  [ -n "$(sh_ pidof $PKG:music)" ] || bad "the music ended with the app"
+  sh_ dumpsys media_session | grep -A12 "Oxide" | grep -iE "state=|active=|description" | head -5
+  sh_ cmd statusbar expand-notifications; sleep 3; shot 13-music-notification; sh_ cmd statusbar collapse
+  sh_ dumpsys notification --noredact | grep -A3 "pkg=$PKG" | head -4
+else
+  echo "NOTE: nothing played here (YouTube does not trust a data centre's address, or only an ad loads): see the log above"
+fi
+open_app; sh_ "am start -W -n $PKG/.OxideActivity -a dev.oxide.remote.MUSIC" >/dev/null; sleep 12; shot 14-music; check_open "music page"
+sh_ "am start -W -n $PKG/.MusicLoginActivity" >/dev/null; sleep 12; shot 15-music-login; sh_ input keyevent KEYCODE_BACK; sleep 2
+MCMD '{"do":"stop"}'; check_log "music"
 [ $FAIL = 0 ] && say "all good" || { say "log"; adb logcat -d -b system,main,events </dev/null | tr -d '\r' | grep -E "$PKG|am_(kill|proc|crash|anr|relaunch|destroy|finish)|wm_(relaunch|destroy|finish)" | grep -v "chatty" | tail -40 | cut -c1-220; }
 exit $FAIL

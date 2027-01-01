@@ -3,6 +3,8 @@ pub mod app;
 pub mod bridge;
 pub mod icon_metrics;
 pub mod jstream;
+pub mod music;
+pub mod music_ui;
 pub mod net;
 pub mod platform;
 pub mod share;

@@ -126,6 +126,7 @@ public class OxideActivity extends NativeActivity {
     private String pairLink = "";
 
     private synchronized void handlePairLink(Intent intent) {
+        if (intent != null && "dev.oxide.remote.MUSIC".equals(intent.getAction())) openMusic = true;
         if (intent == null || !Intent.ACTION_VIEW.equals(intent.getAction())) return;
         String d = intent.getDataString();
         if (d != null && d.startsWith("oxide-pair:") && d.length() < 512) pairLink = d;
@@ -421,6 +422,123 @@ public class OxideActivity extends NativeActivity {
         } catch (Exception e) {
             return "";
         }
+    }
+
+    // ------------------------------------------------------------------ music (MusicService, in a process of its own)
+
+    private android.os.Messenger music;
+    private boolean musicBound;
+    private final java.util.ArrayList<String> musicWaiting = new java.util.ArrayList<>();
+    private final StringBuilder musicEvents = new StringBuilder();
+    private final StringBuilder musicPart = new StringBuilder();
+    private volatile boolean openMusic;
+    private final android.os.Messenger musicInbox = new android.os.Messenger(new android.os.Handler(android.os.Looper.getMainLooper(), m -> {
+        if (m.what == MusicService.EVENT) {
+            if (m.arg1 == 0) musicPart.setLength(0);
+            musicPart.append(m.getData().getString("j", ""));
+            if (m.arg1 == m.arg2 - 1) synchronized (musicEvents) {
+                // nobody looks (the app is in the background): only what came last matters
+                if (musicEvents.length() > 4_000_000) musicEvents.setLength(0);
+                musicEvents.append(musicPart).append('\n');
+            }
+        }
+        return true;
+    }));
+
+    private final android.content.ServiceConnection musicLink = new android.content.ServiceConnection() {
+        @Override
+        public void onServiceConnected(android.content.ComponentName n, android.os.IBinder b) {
+            music = new android.os.Messenger(b);
+            android.os.Message hello = android.os.Message.obtain(null, MusicService.HELLO);
+            hello.replyTo = musicInbox;
+            try {
+                music.send(hello);
+            } catch (android.os.RemoteException e) {
+                music = null;
+                return;
+            }
+            java.util.ArrayList<String> w = new java.util.ArrayList<>(musicWaiting);
+            musicWaiting.clear();
+            for (String s : w) musicSendNow(s);
+        }
+
+        @Override
+        public void onServiceDisconnected(android.content.ComponentName n) {
+            music = null;
+        }
+    };
+
+    private void musicSendNow(String json) {
+        if (!musicBound) {
+            try {
+                musicBound = bindService(new Intent(this, MusicService.class), musicLink, BIND_AUTO_CREATE);
+            } catch (Exception e) {
+                android.util.Log.w("oxide-remote", "music: " + e);
+            }
+        }
+        if (music == null) {
+            if (musicWaiting.size() < 50) musicWaiting.add(json);
+            return;
+        }
+        android.os.Message m = android.os.Message.obtain(null, MusicService.CMD);
+        Bundle d = new Bundle();
+        d.putString("j", json);
+        m.setData(d);
+        try {
+            music.send(m);
+        } catch (android.os.RemoteException e) {
+            music = null;
+        }
+    }
+
+    /** A command for the music player (JSON, see MusicService.command); the first one starts it. */
+    public void musicSend(String json) {
+        runOnUiThread(() -> musicSendNow(json));
+    }
+
+    /** What the player said since the last call: one JSON text per line. */
+    public String musicPoll() {
+        synchronized (musicEvents) {
+            if (musicEvents.length() == 0) return "";
+            String s = musicEvents.toString();
+            musicEvents.setLength(0);
+            return s;
+        }
+    }
+
+    public void musicLogin(boolean consent) {
+        runOnUiThread(() -> {
+            askNotifications();
+            startActivity(new Intent(this, MusicLoginActivity.class).putExtra("consent", consent));
+        });
+    }
+
+    private void askNotifications() {
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[] { "android.permission.POST_NOTIFICATIONS" }, 41);
+        }
+    }
+
+    /** Asked once, when music starts: without it there are no controls on the lock screen. */
+    public void musicPermission() {
+        runOnUiThread(this::askNotifications);
+    }
+
+    public int hour() {
+        return java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);
+    }
+
+    /** The app was opened from the music notification, once. */
+    public boolean takeOpenMusic() {
+        boolean o = openMusic;
+        openMusic = false;
+        return o;
+    }
+
+    /** A cover (Google's picture servers only), for Rust. */
+    public byte[] fetchPicture(String url) {
+        byte[] b = MusicService.fetch(url);
+        return b == null ? new byte[0] : b;
     }
 
     public int[] updateStatus() {

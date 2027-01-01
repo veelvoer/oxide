@@ -263,7 +263,7 @@ fn session(mut c: TcpStream, sh: Shared, phone_id: String, mut from_phone: Ciphe
                 ToPc::ClipboardGet => reply(ToPhone::Clipboard { text: arboard::Clipboard::new().and_then(|mut c| c.get_text()).unwrap_or_default(), auto: false })?,
                 // the assistant lives on the Linux desktop
                 ToPc::Ask { .. } => done(Err("The assistant is only available on Oxide (Linux) PCs.".into()))?,
-                ToPc::AskConfirm { .. } | ToPc::AskCancel | ToPc::AskReset | ToPc::Features { .. } => {}
+                ToPc::AskConfirm { .. } | ToPc::AskCancel | ToPc::AskReset | ToPc::Features { .. } | ToPc::Music { .. } | ToPc::Windows | ToPc::Apps => {}
                 ToPc::File(m) => {
                     if let Some(a) = incoming.get_or_insert_with(receiver).msg(&m) {
                         reply(ToPhone::File(a))?

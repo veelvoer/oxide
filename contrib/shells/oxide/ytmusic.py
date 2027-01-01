@@ -6,7 +6,7 @@ It uses your Google login (cmd "login" opens a browser window to sign in, see yt
 Without a login the home page and search still work, the library does not. mpv (with yt-dlp) plays the sound.
 
 commands: {"cmd":"shuffle","on":true|false} {"cmd":"resume"} {"cmd":"login"|"logout"|"status"} {"cmd":"home"|"library"|"liked"} {"cmd":"search","q":..} {"cmd":"open","id":..,"title":..}
-          {"cmd":"play","items":[..],"index":0} {"cmd":"toggle"|"next"|"prev"|"stop"} {"cmd":"seek","by":10}
+          {"cmd":"play","items":[..],"index":0} {"cmd":"toggle"|"next"|"prev"|"stop"} {"cmd":"seek","by":10} {"cmd":"seek","to":61.5} {"cmd":"jump","index":3}
 events:   {"ev":"login","state":"in"|"out"|"waiting"|"failed","text":..} {"ev":"list","key":..,"title":..,"items":[{kind,id,title,sub,art}]} {"ev":"state",..} {"ev":"error","key":..,"text":..}
 """
 import hashlib
@@ -269,6 +269,9 @@ class Player:
         self.seek_to = 0.0                 # after a resume: where in the song
         self.saved_at = 0.0
         self.saved_index = -1
+        self.noted = False
+        self.saved_paused: tuple[bool, float] | None = None
+        self.running = True                # (false in the last thing that is written down)
         self.st: Json = {"pos": 0.0, "dur": 0.0, "paused": False, "index": -1, "idle": True, "loading": False}
         self.path = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}", f"oxide-music-{os.getpid()}.sock")
 
@@ -368,6 +371,14 @@ class Player:
              loading=self.st["loading"], index=i, count=len(self.queue), shuffle=self.shuffle)
         if song:
             self.save(False)
+            self.noted = True
+        elif self.noted:
+            # stopped, or the queue is at its end: the phone app should not think that it still plays
+            self.noted = False
+            d = read_saved()
+            if d:
+                d["active"] = False
+                write_saved(d)
 
     def save(self, force: bool = True) -> None:
         """What plays, in what order and how far, in a file: after a restart the music goes on from there."""
@@ -375,12 +386,15 @@ class Player:
         if not (0 <= i < len(self.queue)) or self.st["idle"]:
             return
         now = time.monotonic()
-        if not force and i == self.saved_index and now - self.saved_at < 5:
+        # (at once when the song changes or is paused: the phone app reads this too)
+        if not force and i == self.saved_index and (self.st["paused"], self.st["dur"]) == self.saved_paused and now - self.saved_at < 5:
             return
+        self.saved_paused = (self.st["paused"], self.st["dur"])
         self.saved_at = now
         self.saved_index = i
         write_saved({"v": 1, "shuffle": self.shuffle, "queue": [keep_song(x) for x in self.queue], "base": [keep_song(x) for x in self.base],
-                     "index": i, "pos": self.st["pos"], "dur": self.st["dur"], "title": self.title, "time": int(time.time())})
+                     "index": i, "pos": self.st["pos"], "dur": self.st["dur"], "title": self.title, "time": round(time.time(), 2),
+                     "active": self.running, "paused": self.st["paused"], "pid": os.getpid()})
 
     def announce(self) -> None:
         d = read_saved()
@@ -460,6 +474,7 @@ class Player:
         self.send("playlist-play-index", i)
 
     def quit(self) -> None:
+        self.running = False
         self.save()
         self.send("quit")
         if self.proc:
@@ -518,6 +533,7 @@ def handle(player: Player, m: Json) -> None:
     elif c == "open":
         fetch("open", m.get("title", ""), "browse", {"browseId": m.get("id", "")})
     elif c == "play":
+        player.seek_to = float(m.get("at") or 0)
         player.play(m.get("items", []), m.get("index", 0))
     elif c == "shuffle":
         player.set_shuffle(bool(m.get("on")))
@@ -531,7 +547,16 @@ def handle(player: Player, m: Json) -> None:
         # like every player: back to the start first, the song before after that
         player.send("playlist-prev") if player.st["pos"] < 4 else player.send("seek", 0, "absolute")
     elif c == "seek":
-        player.send("seek", m.get("by", 10), "relative")
+        if "to" in m:
+            player.send("seek", m["to"], "absolute")
+            player.st["pos"] = float(m["to"])
+            player.save()
+        else:
+            player.send("seek", m.get("by", 10), "relative")
+    elif c == "jump":
+        if 0 <= m.get("index", -1) < len(player.queue):
+            player.send("set_property", "pause", False)
+            player.send("playlist-play-index", m["index"])
     elif c == "stop":
         player.send("stop")
 
@@ -540,7 +565,6 @@ def main() -> None:
     player = Player()
 
     def goodbye(*_: Any) -> None:
-        player.save()
         player.quit()
         os._exit(0)
 

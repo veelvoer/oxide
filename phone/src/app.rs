@@ -33,11 +33,15 @@ enum Tab {
     Control,
     /// talk to the PC's assistant
     Assistant,
+    /// the open windows and the programs
+    Apps,
 }
 
 #[derive(PartialEq, Clone, Copy)]
 enum Page {
     Home,
+    /// music, on this phone or on a PC
+    Music,
     Add,
     Settings,
     Pc(usize),
@@ -89,6 +93,10 @@ struct Live {
     ask_confirm: Option<(u64, String, bool)>,
     /// the tool the assistant is using now
     ask_tool: String,
+    windows: Option<Vec<oxide_remote_proto::Window>>,
+    apps: Option<Vec<oxide_remote_proto::AppEntry>>,
+    app_query: String,
+    last_windows: Instant,
 }
 
 /// The newest app version on GitHub: (version, APK address).
@@ -155,7 +163,9 @@ pub struct App {
     /// "Send to": what another app shared with this one
     share: Option<Sheet>,
     update: Update,
-    last_view: Option<(Page, Tab)>,
+    music: crate::music::Music,
+    screens: crate::music_ui::Screens,
+    last_view: Option<(Page, Tab, u64)>,
     epoch: u64,
 }
 
@@ -211,7 +221,7 @@ fn newest_apk(feed: &str) -> Option<(String, String)> {
 impl App {
     pub fn new(ctx: &egui::Context, dir: PathBuf) -> Self {
         fonts(ctx);
-        let mut store = Store::load(dir);
+        let mut store = Store::load(dir.clone());
         // the name PCs show for this phone: the phone's own name rather than "Phone"
         if store.phone_name == "Phone" {
             if let Some(n) = platform::device_name() {
@@ -221,6 +231,8 @@ impl App {
         }
         let mut a = Self {
             store,
+            music: crate::music::Music::new(ctx, dir.clone()),
+            screens: Default::default(),
             page: Page::Home,
             tab: Tab::Screen,
             scanning: None,
@@ -253,10 +265,6 @@ impl App {
         // wireless debugging turns itself off on another network or after a restart: switch it back on
         if a.store.show_on_pc && platform::can_show_on_pc() {
             platform::set_show_on_pc(true);
-        }
-        if a.store.pcs.is_empty() {
-            a.page = Page::Add;
-            a.scan();
         }
         a.check_update();
         a
@@ -395,6 +403,10 @@ impl App {
             ask_busy: false,
             ask_confirm: None,
             ask_tool: String::new(),
+            windows: None,
+            apps: None,
+            app_query: String::new(),
+            last_windows: Instant::now() - Duration::from_secs(60),
         });
         self.page = Page::Pc(i);
         if self.store.last_pc != self.store.pcs[i].id {
@@ -453,7 +465,7 @@ impl App {
     pub fn frame(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         // another page (or tab): its cards arrive again
-        let key = (self.page, self.tab);
+        let key = (self.page, self.tab, if self.page == Page::Music { self.screens.view() } else { 0 });
         if self.last_view != Some(key) {
             self.last_view = Some(key);
             self.epoch += 1;
@@ -463,6 +475,24 @@ impl App {
         self.poll(&ctx);
         self.opened_with_link();
         self.shared_with();
+        self.music.poll();
+        if platform::take_open_music() {
+            self.exit_full();
+            if matches!(self.page, Page::Pc(_)) {
+                self.close_pc();
+            }
+            self.page = Page::Music;
+            self.screens.big = true;
+        }
+        if std::mem::take(&mut self.screens.go) && self.page != Page::Music {
+            if matches!(self.page, Page::Pc(_)) {
+                self.close_pc();
+            }
+            self.page = Page::Music;
+        }
+        if let Some(t) = self.music.say.take() {
+            self.say(t);
+        }
         let p = pal();
         let full_rect = ui.max_rect();
         ui.painter().rect_filled(full_rect, 0.0, p.bg);
@@ -479,7 +509,7 @@ impl App {
         }
 
         let [top, bottom, left, right, kb] = self.insets;
-        let nav = matches!(self.page, Page::Pc(_));
+        let nav = matches!(self.page, Page::Pc(_) | Page::Home | Page::Music);
         let nav_h = if nav { 76.0 + bottom } else { 0.0 };
         let bottom_space = if kb > 0.0 { kb } else if nav { nav_h } else { bottom };
         let inner = Rect::from_min_max(
@@ -488,25 +518,48 @@ impl App {
         );
         ui.scope_builder(egui::UiBuilder::new().max_rect(inner), |ui| match self.page {
             Page::Home => self.home(ui),
+            Page::Music => self.screens.page(ui, &mut self.music),
             Page::Add => self.add(ui),
             Page::Settings => self.settings(ui),
             Page::Pc(i) => self.pc(ui, i),
         });
-        if nav && kb <= 0.0 {
-            let items = [(ic::MONITOR, "Screen"), (ic::MOUSE, "Remote"), (ic::CHART, "Stats"), (ic::SLIDERS, "Control"), (ic::SPARKLE, "Assistant")];
+        // what plays, above the bar (not over the picture of a PC's screen, nor the touchpad)
+        let quiet = matches!(self.page, Page::Pc(_)) && matches!(self.tab, Tab::Screen | Tab::Remote | Tab::Assistant);
+        if nav && kb <= 0.0 && !quiet {
+            self.screens.mini(&ctx, &mut self.music, nav_h, full_rect);
+        }
+        if nav && kb <= 0.0 && !matches!(self.page, Page::Pc(_)) {
+            let items = [(ic::MONITOR, "PCs"), (ic::MUSIC, "Music")];
+            if let Some(n) = ui::nav_bar(ui, &items, usize::from(self.page == Page::Music), bottom) {
+                self.page = [Page::Home, Page::Music][n];
+            }
+        } else if nav && kb <= 0.0 {
+            let items = [(ic::MONITOR, "Screen"), (ic::MOUSE, "Remote"), (ic::WINDOW, "Apps"), (ic::SLIDERS, "Control"), (ic::SPARKLE, "Assistant")];
             let sel = match self.tab {
                 Tab::Screen => 0,
                 Tab::Remote => 1,
-                Tab::Stats => 2,
-                Tab::Control => 3,
+                Tab::Apps => 2,
+                Tab::Control | Tab::Stats => 3,
                 Tab::Assistant => 4,
             };
             if let Some(n) = ui::nav_bar(ui, &items, sel, bottom) {
-                self.tab = [Tab::Screen, Tab::Remote, Tab::Stats, Tab::Control, Tab::Assistant][n];
+                self.tab = [Tab::Screen, Tab::Remote, Tab::Apps, Tab::Control, Tab::Assistant][n];
             }
         }
         if self.page == Page::Home && !self.store.pcs.is_empty() {
-            self.fab(&ctx, bottom + 16.0, right + 16.0);
+            let up = if self.music.state().song.is_some() { crate::music_ui::MINI } else { 0.0 };
+            self.fab(&ctx, nav_h + 16.0 + up, right + 16.0);
+        }
+        if nav {
+            self.screens.big(&ctx, &mut self.music, full_rect, self.insets);
+        }
+        if self.page == Page::Music || nav {
+            let online = self.online.lock().unwrap().clone();
+            let pcs = crate::music_ui::Pcs { list: self.store.pcs.iter().map(|p| (p, matches!(online.get(&p.id), Some(Some(_))))).collect(), phone_id: &self.store.phone_id };
+            self.screens.sheets(&ctx, &mut self.music, &pcs, bottom);
+        }
+        if self.page == Page::Music {
+            self.probe();
         }
         self.overlays(&ctx);
     }
@@ -573,9 +626,14 @@ impl App {
             self.exit_full();
             return;
         }
+        if matches!(self.page, Page::Music | Page::Home | Page::Pc(_)) && (self.page == Page::Music || self.screens.big) && self.screens.back() {
+            return;
+        }
         match self.page {
+            Page::Pc(_) if self.tab == Tab::Stats => self.tab = Tab::Control,
             Page::Pc(_) => self.close_pc(),
-            Page::Add if !self.store.pcs.is_empty() => {
+            Page::Music => self.page = Page::Home,
+            Page::Add => {
                 self.pairing = None;
                 self.page = Page::Home;
             }
@@ -763,6 +821,8 @@ impl App {
                     self.toast = Some(("Got the PC's clipboard".into(), Instant::now()));
                 }
                 Event::Msg(ToPhone::Assistant { json }) => assistant_event(l, &json),
+                Event::Msg(ToPhone::Windows { list }) => l.windows = Some(list),
+                Event::Msg(ToPhone::Apps { list }) => l.apps = Some(list),
                 Event::File(r) => {
                     self.toast = Some((r.map_or_else(|e| format!("A file from the PC was not saved: {e}"), |n| format!("{n} is in Downloads")), Instant::now()));
                     platform::haptic(2);
@@ -867,8 +927,8 @@ impl App {
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 ui.add_space(8.0);
-                ui.label(RichText::new("Oxide Remote").font(semibold(28.0)).color(p.text));
-                ui.label(RichText::new("Your computers").size(15.0).color(p.muted));
+                ui.label(RichText::new(hello()).size(15.0).color(p.muted));
+                ui.label(RichText::new("Your computers").font(semibold(28.0)).color(p.text));
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if tap(&ui::icon_button(ui, ic::GEAR, p.text, None)) {
@@ -879,6 +939,7 @@ impl App {
         ui.add_space(10.0);
         let online = self.online.lock().unwrap().clone();
         let mut open = None;
+        let mut to = None;
         let mut wake = None;
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             // a new version of the app
@@ -962,9 +1023,18 @@ impl App {
                     ui.horizontal(|ui| {
                         match state {
                             Some(Some(_)) => {
-                                if tap(&ui::button(ui, Kind::Filled, Some(ic::MONITOR), "Connect", 0.0)) {
+                                if tap(&ui::button(ui, Kind::Filled, None, "Connect", 0.0)) {
                                     open = Some(i);
                                 }
+                                // straight to a page of it
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    for (g, t) in [(ic::SPARKLE, Tab::Assistant), (ic::SLIDERS, Tab::Control), (ic::WINDOW, Tab::Apps), (ic::MOUSE, Tab::Remote)] {
+                                        if tap(&ui::icon_button_sized(ui, g, p.text, Some(p.raised), 44.0, 21.0)) {
+                                            to = Some(t);
+                                            open = Some(i);
+                                        }
+                                    }
+                                });
                             }
                             _ => {
                                 if !pc.macs.is_empty() && tap(&ui::button(ui, Kind::Tonal, Some(ic::LIGHTNING), "Wake up", 0.0)) {
@@ -982,13 +1052,14 @@ impl App {
                 }
                 ui.add_space(12.0);
             }
-            ui.add_space(96.0);
+            ui.add_space(96.0 + crate::music_ui::MINI);
         });
         if let Some(i) = wake {
             self.wake(i);
         }
         if let Some(i) = open {
             self.open_pc(i);
+            self.tab = to.unwrap_or(Tab::Screen);
         }
     }
 
@@ -1445,6 +1516,7 @@ impl App {
             Tab::Screen => self.screen(ui),
             Tab::Remote => self.remote(ui),
             Tab::Stats => self.stats(ui),
+            Tab::Apps => self.apps(ui),
             Tab::Control => self.control(ui),
             Tab::Assistant => self.assistant(ui),
         }
@@ -2280,8 +2352,30 @@ impl App {
             sends.push(ToPc::Stats);
         }
         let act = |n: &str, a: Option<String>| ToPc::Action { name: n.into(), arg: a };
+        let (mut numbers, mut player) = (false, false);
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             ui.add_space(4.0);
+            if let Some(s) = &l.stats {
+                let r = ui::tap_card(ui, egui::Id::unique("numbers"), |ui| {
+                    ui.columns(4, |cols| {
+                        let mem = s.mem_used as f32 / s.mem_total.max(1) as f32;
+                        let disk = s.disks.first().map_or(0.0, |d| d.used as f32 / d.total.max(1) as f32);
+                        let last = match (s.battery, s.gpu) {
+                            (Some(b), _) => ("Battery", b / 100.0, if b < 20.0 { p.bad } else { p.good }),
+                            (_, Some(g)) => ("GPU", g / 100.0, p.accent),
+                            _ => ("Swap", s.swap_used as f32 / s.swap_total.max(1) as f32, p.accent),
+                        };
+                        for (k, (name, v, c)) in [("CPU", s.cpu / 100.0, p.accent), ("Memory", mem, if mem > 0.9 { p.bad } else { p.accent }), ("Disk", disk, if disk > 0.92 { p.bad } else { p.accent }), last].into_iter().enumerate() {
+                            cols[k].vertical_centered(|ui| {
+                                ui::ring(ui, v, c, 64.0, &format!("{:.0}", v * 100.0), "");
+                                ui.label(RichText::new(name).size(12.5).color(p.muted));
+                            });
+                        }
+                    });
+                });
+                numbers = tap(&r);
+                ui.add_space(10.0);
+            }
             ui::card(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui::icon(ui, ic::WAVE, 20.0, p.accent);
@@ -2316,6 +2410,12 @@ impl App {
                     ui::icon(ui, ic::SPEAKER, 20.0, p.muted);
                 });
             });
+            if l.info.as_ref().is_some_and(|i| i.features.iter().any(|f| f == "music")) {
+                ui.add_space(8.0);
+                if tap(&ui::button(ui, Kind::Tonal, Some(ic::MUSIC), "Choose music for this PC", ui.available_width())) {
+                    player = true;
+                }
+            }
             ui::section(ui, "Workspaces");
             ui::card(ui, |ui| {
                 let cur = l.stats.as_ref().and_then(|s| s.workspace);
@@ -2406,6 +2506,146 @@ impl App {
         if let Some(c) = confirm {
             self.confirm = Some(Confirm::Power(c));
         }
+        if numbers {
+            self.tab = Tab::Stats;
+        }
+        if player {
+            if let Page::Pc(i) = self.page {
+                if let Some(pc) = self.store.pcs.get(i) {
+                    self.music.use_player(Some((pc, &self.store.phone_id)));
+                }
+                self.close_pc();
+                self.page = Page::Music;
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ windows and programs
+
+    /// What is open on the PC (tap: to the front) and everything that can be started.
+    fn apps(&mut self, ui: &mut Ui) {
+        let p = pal();
+        let mut sends: Vec<ToPc> = vec![];
+        let mut screen = false;
+        let Some(l) = &mut self.live else { return };
+        if l.info.as_ref().is_some_and(|i| !i.features.iter().any(|f| f == "windows")) {
+            ui::empty_state(ui, ic::WINDOW, "Not on this PC", "Windows and programs need the Oxide desktop, 0.46 or newer, on the PC.", p.muted);
+            return;
+        }
+        if l.connected.is_some() && l.last_windows.elapsed() > Duration::from_secs(2) {
+            l.last_windows = Instant::now();
+            sends.push(ToPc::Windows);
+            if l.apps.is_none() {
+                sends.push(ToPc::Apps);
+            }
+        }
+        ui.ctx().request_repaint_after(Duration::from_secs(2));
+        let w = ui.available_width();
+        ui::field(ui, &mut l.app_query, "Find a program", w);
+        ui.add_space(6.0);
+        let q = l.app_query.trim().to_lowercase();
+        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            if q.is_empty() {
+                ui::section(ui, "Open");
+                match &l.windows {
+                    None => {
+                        ui.vertical_centered(|ui| ui::spinner(ui, 30.0));
+                    }
+                    Some(v) if v.is_empty() => {
+                        ui.label(RichText::new("Nothing is open").size(15.0).color(p.muted));
+                    }
+                    Some(v) => {
+                        let mut gone = None;
+                        for win in v {
+                            let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 62.0), Sense::click());
+                            ui.painter().rect_filled(rect, 18.0, if win.focused { p.container } else { p.card });
+                            if resp.is_pointer_button_down_on() {
+                                ui.painter().rect_filled(rect, 18.0, p.text.gamma_multiply(0.07));
+                            }
+                            let (fg, soft) = if win.focused { (p.on_container, p.on_container.gamma_multiply(0.75)) } else { (p.text, p.muted) };
+                            let no = Rect::from_center_size(Pos2::new(rect.left() + 28.0, rect.center().y), vec2(32.0, 32.0));
+                            ui.painter().rect_filled(no, 10.0, if win.focused { p.accent } else { p.raised });
+                            ui.painter().text(no.center(), Align2::CENTER_CENTER, win.workspace.to_string(), semibold(15.0), if win.focused { p.on_accent } else { p.text });
+                            let tw = rect.width() - 56.0 - 52.0;
+                            let a = ui::ellipsis(ui, &nice(&win.app), medium(15.5), fg, tw);
+                            let b = ui::ellipsis(ui, &win.title, egui::FontId::proportional(13.0), soft, tw);
+                            let y = rect.center().y - (a.size().y + b.size().y) / 2.0;
+                            let ah = a.size().y;
+                            ui.painter().galley(Pos2::new(rect.left() + 56.0, y), a, fg);
+                            ui.painter().galley(Pos2::new(rect.left() + 56.0, y + ah), b, soft);
+                            let x = ui.interact(Rect::from_center_size(Pos2::new(rect.right() - 26.0, rect.center().y), vec2(48.0, 58.0)), resp.id.with("close"), Sense::click());
+                            ui::icon_at(ui, x.rect.center(), ic::CLOSE, 18.0, soft, false);
+                            if tap(&x) {
+                                sends.push(ToPc::Action { name: "window_close".into(), arg: Some(win.id.to_string()) });
+                                gone = Some(win.id);
+                            } else if tap(&resp) {
+                                sends.push(ToPc::Action { name: "dispatch".into(), arg: Some(serde_json::json!({"type": "focus_window", "arg": win.id}).to_string()) });
+                                screen = true;
+                            }
+                        }
+                        if gone.is_some() {
+                            // (asked again at once: a program may want to save first)
+                            l.last_windows = Instant::now() - Duration::from_millis(1400);
+                        }
+                    }
+                }
+                ui::section(ui, "Programs");
+            }
+            let list: Vec<&oxide_remote_proto::AppEntry> = l.apps.iter().flatten().filter(|a| q.is_empty() || a.name.to_lowercase().contains(&q) || a.id.to_lowercase().contains(&q)).collect();
+            if l.apps.is_some() && list.is_empty() {
+                ui.label(RichText::new("No program with that name").size(15.0).color(p.muted));
+            }
+            let gap = 8.0;
+            let w = (ui.available_width() - gap) / 2.0;
+            for two in list.chunks(2) {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = gap;
+                    for a in two {
+                        let (rect, resp) = ui.allocate_exact_size(vec2(w, 52.0), Sense::click());
+                        if !ui.is_rect_visible(rect) {
+                            continue;
+                        }
+                        ui.painter().rect_filled(rect, 16.0, p.card);
+                        if resp.is_pointer_button_down_on() {
+                            ui.painter().rect_filled(rect, 16.0, p.text.gamma_multiply(0.07));
+                        }
+                        let c = Pos2::new(rect.left() + 26.0, rect.center().y);
+                        ui.painter().circle_filled(c, 15.0, p.container);
+                        ui.painter().text(c, Align2::CENTER_CENTER, a.name.chars().next().unwrap_or(' ').to_uppercase().to_string(), semibold(14.5), p.on_container);
+                        let g = ui::ellipsis(ui, &a.name, medium(14.5), p.text, rect.width() - 58.0);
+                        ui.painter().galley(Pos2::new(rect.left() + 50.0, rect.center().y - g.size().y / 2.0), g, p.text);
+                        if tap(&resp) {
+                            sends.push(ToPc::Action { name: "launch".into(), arg: Some(a.id.clone()) });
+                            screen = true;
+                        }
+                    }
+                });
+            }
+            ui.add_space(crate::music_ui::MINI + 20.0);
+        });
+        for m in sends {
+            self.send(m);
+        }
+        if screen {
+            // to see it
+            self.tab = Tab::Screen;
+        }
+    }
+}
+
+/// "org.mozilla.firefox" as "Firefox"
+fn nice(app: &str) -> String {
+    let n = app.rsplit('.').find(|p| !p.is_empty() && !p.eq_ignore_ascii_case("desktop")).unwrap_or(app);
+    let mut c = n.chars();
+    c.next().map_or_else(|| "Program".into(), |f| f.to_uppercase().collect::<String>() + c.as_str())
+}
+
+/// The greeting above the PCs, by the phone's clock.
+fn hello() -> &'static str {
+    match platform::hour() {
+        5..=11 => "Good morning",
+        12..=17 => "Good afternoon",
+        _ => "Good evening",
     }
 }
 

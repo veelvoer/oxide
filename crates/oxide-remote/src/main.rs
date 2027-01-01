@@ -8,10 +8,12 @@
 //!   oxide-remoted perm ID NAME on|off  a permission of one phone (input, media, power, run, unlock, clipboard, files)
 //!   oxide-remoted legacy on|off  accept v1 pairing from old phone apps (off: it can be cracked by an attacker in the middle)
 mod actions;
+mod apps;
 mod assistant;
 mod capture;
 mod clipsync;
 mod files;
+mod music;
 mod reach;
 mod server;
 mod stats;

@@ -138,6 +138,8 @@ pub fn need(msg: &ToPc) -> Need {
         ToPc::File(FileMsg::Ack { .. } | FileMsg::Done { .. }) => Need::Nothing,
         ToPc::File(_) => Need::Files,
         ToPc::ScreenStart { .. } | ToPc::PointerTo { .. } | ToPc::PointerBy { .. } | ToPc::Click { .. } | ToPc::ButtonState { .. } | ToPc::Scroll { .. } | ToPc::Key { .. } | ToPc::Text { .. } => Need::Input,
+        ToPc::Music { .. } => Need::Media,
+        ToPc::Windows | ToPc::Apps => Need::Input,
         ToPc::ClipboardGet => Need::Clipboard,
         // the assistant can run commands on the PC
         ToPc::Ask { .. } | ToPc::AskConfirm { .. } => Need::Run,
@@ -145,7 +147,8 @@ pub fn need(msg: &ToPc) -> Need {
             "lock" | "suspend" | "reboot" | "shutdown" | "logout" | "wake" => Need::Power,
             "unlock" => Need::Unlock,
             "media_play_pause" | "media_next" | "media_prev" | "volume" | "volume_up" | "volume_down" | "mute" | "brightness_up" | "brightness_down" => Need::Media,
-            "workspace" | "notify" | "screenshot" => Need::Input,
+            // ("launch" starts an installed program by its id, like a click in the launcher; "run" is any command)
+            "workspace" | "notify" | "screenshot" | "window_close" | "launch" => Need::Input,
             "open_url" => {
                 let a = arg.as_deref().unwrap_or("").trim().to_ascii_lowercase();
                 if a.starts_with("https://") || a.starts_with("http://") {

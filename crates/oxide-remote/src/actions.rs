@@ -39,6 +39,11 @@ pub fn output_geometry(name: Option<&str>) -> Option<(f64, f64, f64, f64)> {
     Some((o.x as f64, o.y as f64, o.width as f64, o.height as f64))
 }
 
+/// Start a program the way a shortcut does (with the desktop's environment).
+pub fn start(cmd: &str) -> Result<(), String> {
+    oxide(Request::Dispatch { action: oxide_config::Action::Exec(cmd.to_string()) }).or_else(|_| spawn("sh", &["-c", cmd]))
+}
+
 pub fn action(name: &str, arg: Option<&str>) -> Result<(), String> {
     match name {
         "lock" => run("oxide-ctl", &["lock"]).or_else(|_| run("loginctl", &["lock-session"])),
@@ -86,9 +91,11 @@ pub fn action(name: &str, arg: Option<&str>) -> Result<(), String> {
         "brightness_up" => run("brightnessctl", &["set", "+10%"]),
         "brightness_down" => run("brightnessctl", &["set", "10%-"]),
         "screenshot" => spawn("sh", &["-c", "grim - | wl-copy -t image/png"]),
+        "window_close" => crate::apps::close(arg.unwrap_or("")),
+        "launch" => crate::apps::start(arg.unwrap_or("")),
         "run" => {
             let c = arg.filter(|a| !a.trim().is_empty()).ok_or("nothing to run")?;
-            oxide(Request::Dispatch { action: oxide_config::Action::Exec(c.to_string()) }).or_else(|_| spawn("sh", &["-c", c]))
+            start(c)
         }
         "open_url" => spawn("xdg-open", &[arg.ok_or("no address")?]),
         "notify" => spawn("notify-send", &["-a", "Oxide Remote", "From your phone", arg.unwrap_or("")]),

@@ -69,6 +69,24 @@ pub mod ic {
     pub const UPDOWN: &str = "\u{E098}";
     pub const COMMAND: &str = "\u{E1C4}";
     pub const TABS: &str = "\u{E778}";
+    pub const HEART: &str = "\u{E2A8}";
+    pub const SHUFFLE: &str = "\u{E422}";
+    pub const REPEAT: &str = "\u{E3F6}";
+    pub const REPEAT_ONE: &str = "\u{E3F8}";
+    pub const QUEUE: &str = "\u{E6AC}";
+    pub const PLAYLIST: &str = "\u{E6AA}";
+    pub const HOUSE: &str = "\u{E2C2}";
+    pub const RADIO: &str = "\u{E77E}";
+    pub const LYRICS: &str = "\u{E75C}";
+    pub const TIMER: &str = "\u{E492}";
+    pub const DEVICES: &str = "\u{EBA4}";
+    pub const CARET_DOWN: &str = "\u{E136}";
+    pub const MUSIC: &str = "\u{E340}";
+    pub const USER: &str = "\u{E4C2}";
+    pub const SIGN_OUT: &str = "\u{E42A}";
+    pub const LIST_PLUS: &str = "\u{E2F8}";
+    pub const ROCKET: &str = "\u{E3FE}";
+    pub const DISC: &str = "\u{ECAC}";
 }
 
 pub fn tap(r: &Response) -> bool {
@@ -713,4 +731,57 @@ pub fn snackbar(ctx: &egui::Context, text: &str, bottom: f32) {
 
 pub fn spinner(ui: &mut Ui, size: f32) {
     ui.add(egui::Spinner::new().size(size).color(pal().accent));
+}
+
+/// A sheet from the bottom over a darkened screen. True: it was closed (tapped beside it).
+pub fn sheet(ctx: &egui::Context, id: &str, bottom: f32, f: impl FnOnce(&mut Ui)) -> bool {
+    let p = pal();
+    let screen = ctx.content_rect();
+    let mut close = false;
+    let t = spring(ctx, egui::Id::unique(("sheet-in", id)), 1.0, 420.0, 0.85).clamp(0.0, 1.0);
+    egui::Area::new(egui::Id::unique(("sheet-scrim", id))).order(egui::Order::Foreground).fixed_pos(screen.min).show(ctx, |ui| {
+        let (rect, resp) = ui.allocate_exact_size(screen.size(), Sense::click_and_drag());
+        ui.painter().rect_filled(rect, 0.0, Color32::from_black_alpha((120.0 * t) as u8));
+        close |= resp.clicked() || resp.drag_stopped() && resp.drag_delta().y > 4.0;
+    });
+    egui::Area::new(egui::Id::unique(("sheet", id))).order(egui::Order::Tooltip).anchor(Align2::CENTER_BOTTOM, vec2(0.0, (1.0 - t) * 80.0)).show(ctx, |ui| {
+        egui::Frame::new()
+            .fill(mix(p.card, p.raised, 0.3))
+            .corner_radius(egui::CornerRadius { nw: 28, ne: 28, sw: 0, se: 0 })
+            .inner_margin(egui::Margin { left: 20, right: 20, top: 12, bottom: 20 + bottom as i8 })
+            .show(ui, |ui| {
+                ui.set_width(screen.width() - 40.0);
+                ui.vertical_centered(|ui| {
+                    let (h, _) = ui.allocate_exact_size(vec2(36.0, 4.0), Sense::hover());
+                    ui.painter().rect_filled(h, 2.0, p.line);
+                });
+                ui.add_space(8.0);
+                egui::ScrollArea::vertical().max_height(screen.height() * 0.7).show(ui, |ui| f(ui));
+            });
+    });
+    close
+}
+
+/// A line to choose in a sheet.
+pub fn sheet_item(ui: &mut Ui, glyph: &str, text: &str, color: Color32, on: bool) -> bool {
+    let p = pal();
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 52.0), Sense::click());
+    if on {
+        ui.painter().rect_filled(rect, 14.0, p.container);
+    }
+    if resp.is_pointer_button_down_on() {
+        ui.painter().rect_filled(rect, 14.0, p.text.gamma_multiply(0.08));
+    }
+    let c = if on { p.on_container } else { color };
+    icon_at(ui, Pos2::new(rect.left() + 24.0, rect.center().y), glyph, 22.0, c, on);
+    let g = ellipsis(ui, text, medium(16.0), c, rect.width() - 64.0);
+    ui.painter().galley(Pos2::new(rect.left() + 52.0, rect.center().y - g.size().y / 2.0), g, c);
+    tap(&resp)
+}
+
+/// One line of text, cut off with "…" where it does not fit.
+pub fn ellipsis(ui: &Ui, text: &str, font: FontId, color: Color32, width: f32) -> std::sync::Arc<egui::Galley> {
+    let mut job = egui::text::LayoutJob::simple_singleline(text.to_string(), font, color);
+    job.wrap = egui::text::TextWrapping::truncate_at_width(width.max(10.0));
+    ui.fonts_mut(|f| f.layout_job(job))
 }

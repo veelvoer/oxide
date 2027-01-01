@@ -160,6 +160,8 @@ fn session(mut c: TcpStream, sh: Shared, phone_id: String, mut from_phone: Ciphe
     let acked = Arc::new(AtomicU64::new(0));
     let mut screen_output: Option<String> = None;
     let mut watching = false;
+    // the phone is told what music plays (until it is gone)
+    let mut music_stop: Option<Arc<AtomicBool>> = None;
     let mut assistant = crate::assistant::Assistant::default();
     // clipboard sync: while it is on (Settings > Phone) a change of this PC's clipboard goes to the phone; what the phone sent
     // is remembered, so it does not come straight back
@@ -243,7 +245,7 @@ fn session(mut c: TcpStream, sh: Shared, phone_id: String, mut from_phone: Ciphe
                             let p = oxide_config::theme::palette(&oxide_config::Config::load().unwrap_or_default().theme);
                             vec![p.bg, p.surface, p.text, p.muted, p.accent, p.ink]
                         },
-                        features: vec![files::FEATURE.into()],
+                        features: if oxide { vec![files::FEATURE.into(), crate::music::FEATURE.into(), "windows".into()] } else { vec![files::FEATURE.into()] },
                     }))?
                 }
                 ToPc::Stats => {
@@ -318,6 +320,19 @@ fn session(mut c: TcpStream, sh: Shared, phone_id: String, mut from_phone: Ciphe
                         reply(ToPhone::File(a))?
                     }
                 }
+                ToPc::Music { json } => {
+                    if serde_json::from_str::<serde_json::Value>(&json).is_ok_and(|v| v["do"] == "watch") {
+                        if music_stop.is_none() {
+                            let (to, stop) = (sender.clone(), Arc::new(AtomicBool::new(false)));
+                            music_stop = Some(stop.clone());
+                            crate::music::watch(move |m| to.json(m), stop);
+                        }
+                    } else if let Err(e) = crate::music::command(&json) {
+                        done(Err(e))?
+                    }
+                }
+                ToPc::Windows => reply(ToPhone::Windows { list: crate::apps::windows() })?,
+                ToPc::Apps => reply(ToPhone::Apps { list: crate::apps::list() })?,
                 ToPc::AskReset => {
                     let _ = assistant.send(&sender, serde_json::json!({"type": "reset"}));
                 }
@@ -325,6 +340,9 @@ fn session(mut c: TcpStream, sh: Shared, phone_id: String, mut from_phone: Ciphe
         }
     })();
     streaming.stop();
+    if let Some(s) = music_stop {
+        s.store(true, Ordering::Relaxed);
+    }
     // the link dropped during a drag: the button must not stay down
     for button in held.take() {
         let _ = actions::input(InputCmd::Button { button, pressed: false });

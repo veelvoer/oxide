@@ -171,6 +171,55 @@ mod imp {
         .unwrap_or_default()
     }
 
+    /// The hour of the day where the phone is.
+    pub fn hour() -> i32 {
+        static SLOT: std::sync::Mutex<Option<(std::time::Instant, i32)>> = std::sync::Mutex::new(None);
+        cached(&SLOT, || call(|env, a| env.call_method(a, "hour", "()I", &[])?.i()).unwrap_or(12))
+    }
+
+    /// A command for the phone's music player (MusicService.java), as JSON.
+    pub fn music_send(json: &str) {
+        void_str("musicSend", json)
+    }
+
+    /// What the music player said since the last call: one JSON text per line.
+    pub fn music_poll() -> String {
+        call(|env, a| {
+            let o = env.call_method(a, "musicPoll", "()Ljava/lang/String;", &[])?.l()?;
+            string(env, o)
+        })
+        .unwrap_or_default()
+    }
+
+    /// Google's sign-in page for YouTube Music; `consent`: only YouTube's question about cookies.
+    pub fn music_login(consent: bool) {
+        void_bool("musicLogin", consent)
+    }
+
+    pub fn music_permission() {
+        call(|env, a| env.call_method(a, "musicPermission", "()V", &[]).map(|_| ()));
+    }
+
+    /// The app was opened from the music notification, once.
+    pub fn take_open_music() -> bool {
+        call(|env, a| env.call_method(a, "takeOpenMusic", "()Z", &[])?.z()).unwrap_or(false)
+    }
+
+    /// The phone plays music by itself (the desktop window only steers PCs).
+    pub fn has_music() -> bool {
+        true
+    }
+
+    /// A cover from YouTube Music's picture servers.
+    pub fn fetch_picture(url: &str) -> Option<Vec<u8>> {
+        call(|env, a| {
+            let js = env.new_string(url)?;
+            let o = env.call_method(a, "fetchPicture", "(Ljava/lang/String;)[B", &[JValue::Object(&js)])?.l()?;
+            env.convert_byte_array(jni::objects::JByteArray::from(o))
+        })
+        .filter(|b| !b.is_empty())
+    }
+
     pub fn to_background() {
         call(|env, a| env.call_method(a, "toBackground", "()V", &[]).map(|_| ()));
     }
@@ -355,6 +404,98 @@ mod imp {
         String::new()
     }
     pub fn to_background() {}
+
+    // ---- music: in the desktop window there is no player of its own. For trying the screens: OXIDE_MUSIC_FIXTURE is a file with
+    // answers ({"key:arg:arg2": answer}), and a player that only pretends
+    fn fixture() -> Option<&'static serde_json::Value> {
+        static F: std::sync::OnceLock<Option<serde_json::Value>> = std::sync::OnceLock::new();
+        F.get_or_init(|| serde_json::from_str(&std::fs::read_to_string(std::env::var("OXIDE_MUSIC_FIXTURE").ok()?).ok()?).ok()).as_ref()
+    }
+
+    pub fn hour() -> i32 {
+        static H: std::sync::OnceLock<i32> = std::sync::OnceLock::new();
+        *H.get_or_init(|| std::process::Command::new("date").arg("+%H").output().ok().and_then(|o| String::from_utf8_lossy(&o.stdout).trim().parse().ok()).unwrap_or(12))
+    }
+
+    pub fn has_music() -> bool {
+        fixture().is_some()
+    }
+
+    #[derive(Default)]
+    struct Fake {
+        out: String,
+        queue: Vec<serde_json::Value>,
+        index: usize,
+        playing: bool,
+        pos: f64,
+        since: Option<std::time::Instant>,
+        shuffle: bool,
+        repeat: i64,
+        sleep: i64,
+        rev: u64,
+    }
+    static FAKE: std::sync::Mutex<Option<Fake>> = std::sync::Mutex::new(None);
+
+    pub fn music_send(json: &str) {
+        use serde_json::{json, Value};
+        let Some(fix) = fixture() else { return };
+        let Ok(c) = serde_json::from_str::<Value>(json) else { return };
+        let mut g = FAKE.lock().unwrap();
+        let f = g.get_or_insert_with(Default::default);
+        let at = f.pos + f.since.filter(|_| f.playing).map_or(0.0, |t| t.elapsed().as_secs_f64());
+        (f.pos, f.since) = (at, Some(std::time::Instant::now()));
+        match c["do"].as_str().unwrap_or("") {
+            "list" => {
+                let t = |k: &str| c[k].as_str().unwrap_or("").to_string();
+                let k = [format!("{}:{}:{}", t("key"), t("arg"), t("arg2")), format!("{}:{}", t("key"), t("arg")), format!("{}:", t("key")), t("key")];
+                let mut a = k.iter().find_map(|k| fix.get(k)).cloned().unwrap_or(json!({"t": "fail", "text": "Not in the test file"}));
+                for k in ["key", "arg", "arg2"] {
+                    a[k] = json!(t(k));
+                }
+                f.out += &format!("{a}\n");
+            }
+            "play" => {
+                f.queue = c["items"].as_array().cloned().unwrap_or_default();
+                f.index = f.queue.iter().position(|s| s["id"] == c["id"]).unwrap_or(0);
+                f.shuffle = c["shuffle"].as_bool().unwrap_or(f.shuffle);
+                (f.playing, f.pos, f.rev) = (true, c["at"].as_f64().unwrap_or(0.0), f.rev + 1);
+            }
+            "toggle" => f.playing = !f.playing,
+            "pause" => f.playing = false,
+            "seek" => f.pos = c["to"].as_f64().unwrap_or(0.0),
+            "next" | "prev" | "jump" => {
+                let n = f.queue.len().max(1);
+                f.index = match c["do"].as_str() { Some("next") => (f.index + 1) % n, Some("prev") => (f.index + n - 1) % n, _ => c["index"].as_u64().unwrap_or(0) as usize % n };
+                (f.playing, f.pos) = (true, 0.0);
+            }
+            "shuffle" => f.shuffle = c["on"] == true,
+            "repeat" => f.repeat = c["mode"].as_i64().unwrap_or(0),
+            "sleep" => f.sleep = c["minutes"].as_i64().unwrap_or(0),
+            _ => {}
+        }
+        let login = fix["login"] == true;
+        f.out += &format!("{}\n", json!({"t": "queue", "rev": f.rev, "items": f.queue}));
+        f.out += &format!("{}\n", json!({"t": "state", "page": "ready", "login": login, "playing": f.playing, "wanted": f.playing, "pos": f.pos, "dur": 217.0, "index": f.index, "count": f.queue.len(),
+            "shuffle": f.shuffle, "repeat": f.repeat, "endless": true, "sleep": f.sleep, "rev": f.rev, "song": f.queue.get(f.index), "ad": std::env::var_os("OXIDE_MUSIC_AD").is_some(), "skip": true}));
+    }
+
+    pub fn music_poll() -> String {
+        FAKE.lock().unwrap().as_mut().map(|f| std::mem::take(&mut f.out)).unwrap_or_default()
+    }
+    pub fn music_login(_: bool) {}
+    pub fn music_permission() {}
+    pub fn take_open_music() -> bool {
+        false
+    }
+
+    pub fn fetch_picture(url: &str) -> Option<Vec<u8>> {
+        let host = url.strip_prefix("https://")?.split('/').next()?;
+        if ![".googleusercontent.com", ".ytimg.com", ".ggpht.com"].iter().any(|d| host.ends_with(d)) {
+            return None;
+        }
+        let out = std::process::Command::new("curl").args(["-sf", "--max-time", "12", "--max-filesize", "4000000", "-H", "Accept: image/jpeg", "--", url]).output().ok()?;
+        out.status.success().then_some(out.stdout)
+    }
     /// For trying the share sheet in the desktop window: OXIDE_REMOTE_SHARE is the JSON that Android would give.
     pub fn take_share() -> String {
         static ONCE: std::sync::Once = std::sync::Once::new();

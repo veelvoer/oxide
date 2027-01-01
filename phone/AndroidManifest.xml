@@ -12,6 +12,9 @@
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <!-- music on the phone goes on when the app is closed (MusicService) -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- granted once from the PC (oxide-ctl phone setup): lets "Show this phone on my PCs" switch wireless debugging -->
@@ -25,6 +28,14 @@
         android:extractNativeLibs="false"
         android:usesCleartextTraffic="true"
         android:theme="@style/Theme.OxideRemote">
+        <service android:name=".MusicService" android:exported="false" android:process=":music" android:foregroundServiceType="mediaPlayback" />
+        <activity
+            android:name=".MusicLoginActivity"
+            android:exported="false"
+            android:process=":music"
+            android:configChanges="orientation|keyboardHidden|screenSize|smallestScreenSize|screenLayout|uiMode"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
         <activity
             android:name=".OxideActivity"
             android:exported="true"

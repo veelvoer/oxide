@@ -144,6 +144,12 @@ pub enum ToPc {
     File(files::FileMsg),
     /// Forget the conversation.
     AskReset,
+    /// The PC's music player: a command as JSON ({"do": "watch"} first: then the PC tells what plays). Only for a PC whose
+    /// `PcInfo::features` has "music".
+    Music { json: String },
+    /// The open windows ([`ToPhone::Windows`]) and the programs that can be started ([`ToPhone::Apps`]); feature "windows".
+    Windows,
+    Apps,
 }
 
 /// Answers and events from the PC (encrypted).
@@ -166,6 +172,29 @@ pub enum ToPhone {
     Assistant { json: String },
     /// A file for the phone, or the answers to one from the phone (see `files`). Only for a phone that said it can.
     File(files::FileMsg),
+    /// What the PC's music player plays, or its queue (the JSON of the phone's own player, see the app's MusicService).
+    Music { json: String },
+    Windows { list: Vec<Window> },
+    Apps { list: Vec<AppEntry> },
+}
+
+/// An open window on the PC.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Window {
+    pub id: u64,
+    pub app: String,
+    pub title: String,
+    pub workspace: u32,
+    pub focused: bool,
+}
+
+/// A program that can be started on the PC.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct AppEntry {
+    pub id: String,
+    pub name: String,
 }
 
 /// The PC's addresses on the internet and the ntfy server where it leaves an encrypted note when they change.
