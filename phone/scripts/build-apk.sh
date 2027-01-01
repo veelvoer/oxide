@@ -2,6 +2,7 @@
 # Builds OxideRemote-<version>.apk without Gradle: cargo-ndk for the Rust code, aapt2 for the manifest and
 # resources, javac + d8 for the small Java part (system bars, colors, full screen, updates), zipalign + apksigner.
 # OXIDE_TEST_BUILD=1: any signing key is fine (CI); ABI=x86_64: for an emulator.
+# OXIDE_DEBUGGABLE=1: only for emulator-test.sh (the music player takes a test page then); never for a release.
 # Signing: OXIDE_KS, OXIDE_KS_PASS, OXIDE_KEY_ALIAS, OXIDE_KEY_PASS (release), otherwise the Android debug key.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -20,7 +21,7 @@ rm -rf $B && mkdir -p $B/apk/lib/$ABI
 cargo ndk -t "$ABI" -o $B/jniLibs build --lib --profile "${PROFILE:-release}"
 "$BT/aapt2" compile --dir res -o $B/res.zip
 "$BT/aapt2" link -o $B/base.apk -I "$JAR" --manifest AndroidManifest.xml --min-sdk-version 26 --target-sdk-version 35 \
-  ${OXIDE_TEST_BUILD:+--debug-mode} --version-code "$CODE" --version-name "$VERSION" $B/res.zip
+  ${OXIDE_DEBUGGABLE:+--debug-mode} --version-code "$CODE" --version-name "$VERSION" $B/res.zip
 # the Java part: a JDK (javac) from JAVA_HOME, ~/.local/jdk or the PATH
 JAVAC="$(ls "${JAVA_HOME:-/nonexistent}"/bin/javac ~/.local/jdk/*/bin/javac 2>/dev/null | head -1 || true)"
 JAVAC="${JAVAC:-javac}"

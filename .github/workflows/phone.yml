@@ -38,7 +38,7 @@ jobs:
         run: cargo test --locked --lib --profile fast
         working-directory: phone
       - name: Phone app for the emulator
-        run: ABI=x86_64 PROFILE=fast OXIDE_TEST_BUILD=1 bash scripts/build-apk.sh
+        run: ABI=x86_64 PROFILE=fast OXIDE_DEBUGGABLE=1 OXIDE_TEST_BUILD=1 bash scripts/build-apk.sh
         working-directory: phone
       - name: Watch app
         run: OXIDE_TEST_BUILD=1 bash scripts/build-apk.sh
