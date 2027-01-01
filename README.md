@@ -102,3 +102,7 @@ Oxide is GPL-3.0-or-later (see [LICENSE](LICENSE)). It builds on [smithay](https
 (MIT; a patched copy lives in `vendor/smithay`), Quickshell, egui, IBM Plex (OFL) and
 [Lucide](https://lucide.dev) icons (ISC). The bundled wallpapers are real photographs from Wikimedia Commons
 under their own licenses: see [contrib/wallpapers/CREDITS.md](contrib/wallpapers/CREDITS.md).
+
+## Author
+
+Oxide is made by [Warre](https://github.com/veelvoer), with help from Claude.
