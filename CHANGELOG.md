@@ -17,6 +17,11 @@ On the PC: the music player tells the phone at once when it is paused or changes
 
 Needs Oxide 0.46 on the PC for the windows, the programs and its music; the music on the phone itself needs no PC at all.
 
+**How much of this was tried.** On an Android 14 emulator: YouTube Music's page in the background, search, Google's sign-in page, and
+with a stand-in for the page the playing itself (the app closed, the next song, media keys, the screen off, the notification). In a test
+window against a test desktop: every screen with real lists from YouTube Music, moving the music to the PC, windows and programs. Not
+tried: a real account (so neither your playlists nor a whole song from YouTube on a phone), and a real phone.
+
 ## 0.45.0
 
 ### The assistant can do more, and trips less

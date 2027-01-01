@@ -6,6 +6,8 @@ PCs, and wakes the ones that are off with Wake-on-LAN.
 | | |
 |---|---|
 | **Screen** | the PC's screen live (JPEG stream, up to 30 fps; only the newest frame is ever on its way, so there is no lag build-up). Control it as a touchpad (drag moves the pointer, tap clicks, long press right-clicks, two fingers scroll) or tap directly where you want to click. Type with the phone keyboard; Esc, Tab, Enter, arrows, Super and Alt+Tab are one tap away. |
+| **Music** | YouTube Music on the phone itself, without a PC (see below), or on a PC: *Play on* moves what plays. |
+| **Apps** | the PC's open windows (tap: to the front, ✕: close) and every installed program to start. Needs Oxide 0.46 on the PC. |
 | **Stats** | CPU (total and per core, with a one-minute graph), memory and swap, network speed, temperatures (CPU, GPU, SSD), GPU load, battery, disks, the busiest programs, uptime. |
 | **Control** | play/pause/next/previous and volume, switch workspaces, send text to the PC's clipboard or fetch it, open an app or a web address on the PC, show a notification, lock, sleep, restart, shut down. |
 | **Full screen** | the expand button shows the PC's screen on the whole phone, in landscape, without the phone's bars. Pinch to zoom, two fingers move the zoomed picture. A touch on the little handle at the top shows the toolbar: exit, keyboard, touchpad or tap, Super, Alt+Tab, Esc. |
@@ -91,6 +93,21 @@ file, and 256 MB always stays free.
 
 Settings > My watch > *Let my watch connect*: the Wear OS app (docs/WEAR.md) then uses this phone as its connection to
 your PCs, over Bluetooth, so the watch needs no Wi-Fi. *Pair a watch* shows a 6-digit code for the watch.
+
+## Music
+
+The *Music* page needs no PC. Press the person at the top and **Sign in** with your Google account; without it you can search and get
+recommendations, but there are no playlists, and YouTube may refuse to play.
+
+* **How it works:** YouTube Music's own web page runs hidden in the app and plays; the app only has its own screens and buttons for
+  it. The sign-in is on Google's page, the app does not see your password, and the login stays in the app's own storage on the phone.
+* **Ads** are YouTube's: none with YouTube Premium, otherwise there are some. The app shows them as what they are, with *Skip ad* when
+  YouTube allows it.
+* **Internet** is needed; songs are not kept on the phone.
+* It goes on when the app is closed. Pause or stop it in the notification or on the lock screen.
+* **Play on** (at the bottom of the big player): this phone, or a PC that is on. What plays goes along. The PC plays it with its own
+  player and its own login (the console's Music page).
+* When YouTube changes its page it can stop working until an update of the app.
 
 ## Assistant
 

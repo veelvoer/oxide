@@ -639,7 +639,10 @@ impl Screens {
                     self.swipe = 0.0;
                 }
                 let c = Rect::from_center_size(area.center() + vec2(off * 0.6, 0.0), Vec2::splat(s * pulse));
-                ui.painter().rect_filled(c.translate(vec2(0.0, 10.0)).expand(2.0), 30.0, Color32::from_black_alpha(if p.dark { 70 } else { 35 }));
+                for k in 1..=6u8 {
+                    // a soft shadow: a few faint ones over each other
+                    ui.painter().rect_filled(c.translate(vec2(0.0, 8.0)).expand(f32::from(k) * 3.0), 28.0 + f32::from(k) * 3.0, Color32::from_black_alpha(if p.dark { 16 } else { 7 }));
+                }
                 cover(ui, m, &song.art, c, 28.0, "");
                 if st.ad {
                     ui.painter().rect_filled(c, 28.0, Color32::from_black_alpha(165));
