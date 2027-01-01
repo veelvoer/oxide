@@ -112,16 +112,28 @@ MLOG | tail -25 | cut -c1-200
 MLOG | grep -q "loaded music.youtube.com" || bad "YouTube Music's page did not load"
 MLOG | grep -q "page=ready" || bad "the player in the page was not found"
 MLOG | grep -q "list search" || bad "the search gave no list"
-if MLOG | grep -qE "playing=true"; then
-  say "it plays; closing the app must not stop it"
-  open_app; close_app; sleep 4
-  [ -n "$(sh_ pidof $PKG:music)" ] || bad "the music ended with the app"
-  sh_ dumpsys media_session | grep -A12 "Oxide" | grep -iE "state=|active=|description" | head -5
-  sh_ cmd statusbar expand-notifications; sleep 3; shot 13-music-notification; sh_ cmd statusbar collapse
-  sh_ dumpsys notification --noredact | grep -A3 "pkg=$PKG" | head -4
-else
-  echo "NOTE: nothing played here (YouTube does not trust a data centre's address, or only an ad loads): see the log above"
-fi
+MLOG | grep -q "playing=true" || echo "NOTE: YouTube itself played nothing here (it does not trust a data centre without a sign-in), see the log above"
+say "the player itself, with a stand-in for YouTube's page: it goes on without the app, to the next song, and the lock screen steers it"
+(cd "$(dirname "$0")/testpage" && exec python3 -m http.server 8099 >/dev/null 2>&1) & WEB=$!
+adb reverse tcp:8099 tcp:8099 >/dev/null; adb logcat -c </dev/null
+state_() { sh_ dumpsys media_session | grep -A25 "package=$PKG" | grep -m1 -oE "state=(PLAYING|PAUSED|BUFFERING|[A-Z]+)\(?[0-9]*"; }
+song_() { sh_ dumpsys media_session | grep -A30 "package=$PKG" | grep -m1 "description="; }
+MCMD '{"do":"stop"}'; sleep 2; MCMD '{"do":"test_page","url":"http://localhost:8099/"}'; sleep 6
+MCMD '{"do":"endless","on":false}'
+MCMD '{"do":"play","items":[{"kind":"song","id":"aaaaaaaaaaa","title":"First song","sub":"Test"},{"kind":"song","id":"bbbbbbbbbbb","title":"Second song","sub":"Test"}]}'
+open_app; sh_ "am start -W -n $PKG/.OxideActivity -a dev.oxide.remote.MUSIC" >/dev/null; sleep 4; shot 13-playing; echo "$(state_) $(song_)"
+MLOG | grep -q "playing=true" || bad "the player page does not play"
+close_app
+[ -n "$(sh_ pidof $PKG:music)" ] || bad "the music ended with the app"
+echo "after closing the app: $(state_) $(song_)"
+song_ | grep -q "Second song" || bad "it did not go on to the next song with the app closed"
+MCMD '{"do":"jump","index":0}'; sleep 3; sh_ input keyevent KEYCODE_MEDIA_PAUSE; sleep 3; echo "pause key: $(state_)"; state_ | grep -q PAUSED || bad "the pause key does not pause"
+sh_ input keyevent KEYCODE_MEDIA_PLAY; sleep 3; echo "play key: $(state_)"; state_ | grep -q PLAYING || bad "the play key does not play"
+sh_ input keyevent KEYCODE_MEDIA_NEXT; sleep 3; song_ | grep -q "Second song" || bad "the next key does not skip"
+sh_ input keyevent KEYCODE_SLEEP; sleep 5; state_ | grep -q PLAYING || bad "it stops when the screen goes off"
+sh_ input keyevent KEYCODE_WAKEUP; sleep 2; shot 13-lock-screen; sh_ wm dismiss-keyguard; sleep 2
+sh_ cmd statusbar expand-notifications; sleep 3; shot 13-notification; sh_ cmd statusbar collapse; sleep 1
+MLOG | tail -20 | cut -c1-160; kill $WEB 2>/dev/null
 open_app; sh_ "am start -W -n $PKG/.OxideActivity -a dev.oxide.remote.MUSIC" >/dev/null; sleep 12; shot 14-music; check_open "music page"
 sh_ "am start -W -n $PKG/.MusicLoginActivity" >/dev/null; sleep 12; shot 15-music-login; sh_ input keyevent KEYCODE_BACK; sleep 2
 MCMD '{"do":"stop"}'; check_log "music"

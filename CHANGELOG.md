@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.46.0
+
+### Phone app 0.12: a music player of its own, and everything closer
+
+* **Music on the phone, without a PC.** A new *Music* page: your playlists, likes, albums and history, recommendations, search,
+  lyrics, "songs like this", the queue, shuffle, repeat and a sleep timer. It goes on when you close the app, with controls on the
+  lock screen, and the PC can be off. Sign in once with your Google account, on Google's own page.
+* **Move the music:** *Play on* sends what plays to one of your PCs, or back, and it goes on from the same second.
+* It uses YouTube Music's own player, so it has YouTube's rules: **no ads with YouTube Premium, ads without it**, and it needs internet.
+* **PCs and Music** at the bottom of the app, and a small player above them wherever you are.
+* **Your PC's windows and programs:** see what is open, bring it to the front, close it, or start any installed program.
+* **Quick buttons** on every PC (touchpad, programs, control, assistant), and the PC's numbers on top of *Control*.
+
+On the PC: the music player tells the phone at once when it is paused or changes songs.
+
+Needs Oxide 0.46 on the PC for the windows, the programs and its music; the music on the phone itself needs no PC at all.
+
 ## 0.45.0
 
 ### The assistant can do more, and trips less

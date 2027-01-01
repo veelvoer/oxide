@@ -87,6 +87,8 @@ pub struct Playing {
     pub page: String,
     pub login: bool,
     pub error: String,
+    /// YouTube wants an account before it plays
+    pub need_login: bool,
     pub playing: bool,
     /// it should play (it may still be loading)
     pub wanted: bool,

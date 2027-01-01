@@ -20,7 +20,7 @@ rm -rf $B && mkdir -p $B/apk/lib/$ABI
 cargo ndk -t "$ABI" -o $B/jniLibs build --lib --profile "${PROFILE:-release}"
 "$BT/aapt2" compile --dir res -o $B/res.zip
 "$BT/aapt2" link -o $B/base.apk -I "$JAR" --manifest AndroidManifest.xml --min-sdk-version 26 --target-sdk-version 35 \
-  --version-code "$CODE" --version-name "$VERSION" $B/res.zip
+  ${OXIDE_TEST_BUILD:+--debug-mode} --version-code "$CODE" --version-name "$VERSION" $B/res.zip
 # the Java part: a JDK (javac) from JAVA_HOME, ~/.local/jdk or the PATH
 JAVAC="$(ls "${JAVA_HOME:-/nonexistent}"/bin/javac ~/.local/jdk/*/bin/javac 2>/dev/null | head -1 || true)"
 JAVAC="${JAVAC:-javac}"

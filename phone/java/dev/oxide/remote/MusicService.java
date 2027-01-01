@@ -164,7 +164,7 @@ public class MusicService extends Service {
             @Override
             public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
                 // it stays on YouTube and Google
-                return !ours(r.getUrl().getHost());
+                return !ours(r.getUrl().getHost()) && !r.getUrl().toString().startsWith(home);
             }
 
             @Override
@@ -177,7 +177,7 @@ public class MusicService extends Service {
                     return;
                 }
                 android.util.Log.i("oxide-music", "loaded " + host);
-                if (host.equals("music.youtube.com")) v.evaluateJavascript(script(), null);
+                if (host.equals("music.youtube.com") || url.startsWith(home) && !PAGE.equals(home)) v.evaluateJavascript(script(), null);
             }
 
             @Override
@@ -200,8 +200,11 @@ public class MusicService extends Service {
         // it is never on the screen, but the page wants to know how big it is
         web.measure(View.MeasureSpec.makeMeasureSpec(1000, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(700, View.MeasureSpec.EXACTLY));
         web.layout(0, 0, 1000, 700);
-        web.loadUrl(PAGE);
+        web.loadUrl(home);
     }
+
+    /** The page with the player; another one only in a test build (scripts/emulator-test.sh). */
+    private String home = PAGE;
 
     /** The desktop site: the one for phones wants to open the YouTube Music app. */
     static String agent(String own) {
@@ -235,7 +238,7 @@ public class MusicService extends Service {
 
     private void reload() {
         if (web == null || pageReady && "ready".equals(page)) return;
-        web.loadUrl(PAGE);
+        web.loadUrl(home);
     }
 
     private void destroyWeb() {
@@ -328,6 +331,7 @@ public class MusicService extends Service {
             if (playing && !ad) {
                 badInARow = 0;
                 error = "";
+                needLogin = false;
             }
             if (!wanted && playing) js("ox.pause()");
             else if (wanted && before && !playing && !buffering && !ad && pos > 0 && dur > 0 && pos < dur - 2) {
@@ -353,10 +357,16 @@ public class MusicService extends Service {
         else {
             wanted = false;
             playing = buffering = false;
+            if ("LOGIN_REQUIRED".equals(o.optString("status")) && !login) {
+                needLogin = true;
+                error = "Sign in to play this";
+            }
         }
         state();
         show();
     }
+
+    private boolean needLogin;
 
     // ------------------------------------------------------------------ the queue
 
@@ -444,6 +454,8 @@ public class MusicService extends Service {
         JSONObject c = current();
         if (c == null) return;
         wanted = true;
+        error = "";
+        needLogin = false;
         loadedHere = false;
         playing = false;
         buffering = true;
@@ -756,6 +768,7 @@ public class MusicService extends Service {
         put(o, "page", page);
         put(o, "login", login);
         put(o, "error", error);
+        put(o, "need_login", needLogin);
         put(o, "wanted", wanted);
         put(o, "playing", playing);
         put(o, "buffering", buffering);
@@ -856,13 +869,18 @@ public class MusicService extends Service {
             case "reload":
                 pageReady = false;
                 page = "loading";
-                if (web != null) web.loadUrl(PAGE);
+                if (web != null) web.loadUrl(home);
                 state();
                 break;
             case "logout":
                 CookieManager.getInstance().removeAllCookies(ok -> ui.post(() -> command("{\"do\":\"reload\"}")));
                 break;
             case "state": sentRevision = -1; state(); break;
+            case "test_page":
+                if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) == 0) break;
+                home = o.optString("url", PAGE);
+                command("{\"do\":\"reload\"}");
+                break;
             default:
         }
     }

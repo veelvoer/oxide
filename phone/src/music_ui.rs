@@ -538,7 +538,9 @@ impl Screens {
                 ui::icon_at(ui, play.rect.center(), if st.wanted { ic::PAUSE } else { ic::PLAY }, 25.0, p.text, true);
             }
             ui::icon_at(ui, next.rect.center(), ic::NEXT, 22.0, p.text, true);
-            if tap(&play) {
+            if tap(&play) && st.need_login && !st.wanted {
+                self.sheet = Some(Sheet::Account);
+            } else if play.clicked() {
                 m.toggle();
             } else if tap(&next) {
                 m.send(json!({"do": "next"}));
@@ -727,7 +729,11 @@ impl Screens {
             ui::icon_at(ui, pl.rect.center(), if st.wanted { ic::PAUSE } else { ic::PLAY }, 34.0, p.on_accent, true);
         }
         if tap(&pl) {
-            m.toggle();
+            if st.need_login && !st.wanted {
+                self.sheet = Some(Sheet::Account);
+            } else {
+                m.toggle();
+            }
         }
         let nx = b(ui, Pos2::new(cx + gap, ctl), "next", 60.0);
         ui::icon_at(ui, nx.rect.center(), ic::NEXT, 32.0, p.text, true);
